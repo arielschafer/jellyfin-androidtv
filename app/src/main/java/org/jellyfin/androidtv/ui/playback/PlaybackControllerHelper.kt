@@ -11,6 +11,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.jellyfin.androidtv.ui.playback.segment.MediaSegmentAction
 import org.jellyfin.androidtv.ui.playback.segment.MediaSegmentRepository
+import org.jellyfin.androidtv.ui.playback.subtitle.getStoredSubtitleDelay
 import org.jellyfin.androidtv.util.sdk.end
 import org.jellyfin.androidtv.util.sdk.start
 import org.jellyfin.sdk.api.client.ApiClient
@@ -39,6 +40,18 @@ fun PlaybackController.getLiveTvChannel(
 		}
 	}
 }
+
+val PlaybackController.isBurningSubtitles: Boolean
+	get() = burningSubs
+
+val PlaybackController.playerPositionMs: Long
+	get() = mVideoManager?.currentPosition ?: 0L
+
+var PlaybackController.subtitleDelayMs: Long
+	get() = mVideoManager?.subtitleDelay ?: 0L
+	set(value) {
+		mVideoManager?.subtitleDelay = value
+	}
 
 @OptIn(UnstableApi::class)
 fun PlaybackController.disableDefaultSubtitles() {
@@ -162,6 +175,7 @@ fun PlaybackController.setSubtitleIndex(index: Int, force: Boolean = false) {
 						.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
 						.build()
 				}
+				subtitleDelayMs = getStoredSubtitleDelay()
 			}
 
 			stream.deliveryMethod == SubtitleDeliveryMethod.DROP || stream.deliveryMethod == null -> {

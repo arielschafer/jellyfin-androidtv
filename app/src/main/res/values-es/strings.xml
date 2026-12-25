@@ -710,4 +710,17 @@
     <string name="tv_provider_enabled_description">Mostrar canales y recomendaciones de Jellyfin en la pantalla de inicio de Android TV</string>
     <string name="tv_provider_enabled">Integrar con Android TV Home</string>
     <string name="lbl_3d">3D</string>
+    <string name="subtitle_delay_title">Sincronizar subtítulos</string>
+    <string name="subtitle_delay_saved">Se guarda para este video</string>
+    <string name="subtitle_delay_hint">Ajustar con izquierda y derecha, o marcar cuándo se escucha una frase y cuándo se lee.</string>
+    <string name="subtitle_delay_hint_read">Ahora presionar “La leo” cuando aparezca esa frase.</string>
+    <string name="subtitle_delay_hint_heard">Ahora presionar “La escucho” cuando se diga esa frase.</string>
+    <string name="subtitle_delay_earlier">Antes</string>
+    <string name="subtitle_delay_later">Después</string>
+    <string name="subtitle_delay_mark_heard">La escucho</string>
+    <string name="subtitle_delay_mark_read">La leo</string>
+    <string name="subtitle_delay_reset">Restablecer</string>
+    <string name="subtitle_delay_done">Listo</string>
+    <string name="subtitle_delay_no_subtitle">Primero hay que elegir un subtítulo</string>
+    <string name="subtitle_delay_burned_in">Este subtítulo está grabado en la imagen y no se puede ajustar</string>
 </resources>

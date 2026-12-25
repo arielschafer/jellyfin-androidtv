@@ -74,6 +74,9 @@ android {
 			// Use different application id to run release and debug at the same time
 			applicationIdSuffix = ".debug"
 
+			// Use a fixed signature when available so new builds can be installed as update
+			signingConfigs.findByName("release")?.let { signingConfig = it }
+
 			// Set package names used in various XML files
 			resValue("string", "app_id", namespace + applicationIdSuffix)
 			resValue("string", "app_search_suggest_authority", "${namespace + applicationIdSuffix}.content")

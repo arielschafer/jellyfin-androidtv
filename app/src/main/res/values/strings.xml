@@ -699,4 +699,17 @@
     <string name="truehd">TrueHD</string>
     <string name="eac3_atmos">DD+ Atmos</string>
     <string name="truehd_atmos">TrueHD Atmos</string>
+    <string name="subtitle_delay_title">Sync subtitles</string>
+    <string name="subtitle_delay_saved">Saved for this video</string>
+    <string name="subtitle_delay_hint">Use left and right to adjust. Or mark when you hear a line and when you read it.</string>
+    <string name="subtitle_delay_hint_read">Now press “I read it” when that line appears.</string>
+    <string name="subtitle_delay_hint_heard">Now press “I hear it” when that line is spoken.</string>
+    <string name="subtitle_delay_earlier">Earlier</string>
+    <string name="subtitle_delay_later">Later</string>
+    <string name="subtitle_delay_mark_heard">I hear it</string>
+    <string name="subtitle_delay_mark_read">I read it</string>
+    <string name="subtitle_delay_reset">Reset</string>
+    <string name="subtitle_delay_done">Done</string>
+    <string name="subtitle_delay_no_subtitle">Select a subtitle first</string>
+    <string name="subtitle_delay_burned_in">This subtitle is part of the image and can’t be adjusted</string>
 </resources>

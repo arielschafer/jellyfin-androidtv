@@ -51,6 +51,7 @@ import org.jellyfin.androidtv.data.compat.StreamInfo;
 import org.jellyfin.androidtv.preference.UserPreferences;
 import org.jellyfin.androidtv.preference.constant.BufferLength;
 import org.jellyfin.androidtv.preference.constant.ZoomMode;
+import org.jellyfin.androidtv.ui.playback.subtitle.SubtitleDelayRenderersFactory;
 import org.jellyfin.sdk.api.client.ApiClient;
 import org.jellyfin.sdk.model.api.MediaStream;
 import org.jellyfin.sdk.model.api.MediaStreamType;
@@ -84,6 +85,7 @@ public class VideoManager {
     private PlayerView mExoPlayerView;
     private Handler mHandler = new Handler();
 
+    private SubtitleDelayRenderersFactory subtitleDelayRenderersFactory;
     private long mMetaDuration = -1;
     private long lastExoPlayerPosition = -1;
     private boolean nightModeEnabled;
@@ -243,11 +245,13 @@ public class VideoManager {
             DefaultMediaSourceFactory mediaSourceFactory = new DefaultMediaSourceFactory(dataSourceFactory, assExtractorsFactory);
             mediaSourceFactory.setSubtitleParserFactory(assSubtitleParserFactory);
             exoPlayerBuilder.setMediaSourceFactory(mediaSourceFactory);
-            exoPlayerBuilder.setRenderersFactory(new AssRenderersFactory(assHandler, defaultRendererFactory));
+            subtitleDelayRenderersFactory = new SubtitleDelayRenderersFactory(new AssRenderersFactory(assHandler, defaultRendererFactory));
         } else {
-            exoPlayerBuilder.setRenderersFactory(defaultRendererFactory);
+            subtitleDelayRenderersFactory = new SubtitleDelayRenderersFactory(defaultRendererFactory);
             exoPlayerBuilder.setMediaSourceFactory(new DefaultMediaSourceFactory(dataSourceFactory, extractorsFactory));
         }
+
+        exoPlayerBuilder.setRenderersFactory(subtitleDelayRenderersFactory);
 
         BufferLength bufferLength = userPreferences.get(UserPreferences.Companion.getBufferLength());
         DefaultLoadControl loadControl;
@@ -580,6 +584,15 @@ public class VideoManager {
             return false;
         }
         return true;
+    }
+
+    public long getSubtitleDelay() {
+        return subtitleDelayRenderersFactory.getDelayMs();
+    }
+
+    public void setSubtitleDelay(long delayMs) {
+        Timber.d("Setting subtitle delay: %d ms", delayMs);
+        subtitleDelayRenderersFactory.setDelayMs(delayMs);
     }
 
     public float getPlaybackSpeed() {
