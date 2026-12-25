@@ -1,5 +1,6 @@
 package org.jellyfin.androidtv.ui.settings
 
+import org.jellyfin.androidtv.casa.CasaAjustes
 import org.jellyfin.androidtv.preference.constant.BitstreamAudioFormat
 import org.jellyfin.androidtv.preference.constant.HdrFormat
 import org.jellyfin.androidtv.ui.navigation.RouteComposable
@@ -64,6 +65,7 @@ import org.jellyfin.sdk.model.serializer.toUUIDOrNull
 
 object Routes {
 	const val MAIN = "/"
+	const val CASA = "/casa"
 	const val AUTHENTICATION = "/authentication"
 	const val AUTHENTICATION_FROM_LOGIN = "/authentication+login"
 	const val AUTHENTICATION_SERVER = "/authentication/server/{serverId}"
@@ -125,6 +127,9 @@ object Routes {
 val routes = mapOf<String, RouteComposable>(
 	Routes.MAIN to {
 		SettingsMainScreen()
+	},
+	Routes.CASA to {
+		CasaAjustes()
 	},
 	Routes.AUTHENTICATION to {
 		SettingsAuthenticationScreen(false)

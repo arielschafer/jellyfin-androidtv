@@ -1,0 +1,182 @@
+package org.jellyfin.androidtv.casa
+
+import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
+import org.jellyfin.androidtv.ui.base.LocalTextStyle
+import org.jellyfin.androidtv.ui.base.Text
+import org.jellyfin.androidtv.ui.base.form.Checkbox
+import org.jellyfin.androidtv.ui.base.form.RadioButton
+import org.jellyfin.androidtv.ui.base.list.ListButton
+import org.jellyfin.androidtv.ui.base.list.ListSection
+import org.jellyfin.androidtv.ui.settings.composable.SettingsColumn
+import org.koin.compose.koinInject
+
+@Composable
+fun CasaAjustes() {
+	val casa = koinInject<CasaApi>()
+	val catalogo = koinInject<Catalogo>()
+	val scope = rememberCoroutineScope()
+	val conectada by casa.conectada.collectAsState()
+
+	var direccion by remember { mutableStateOf(casa.direccion) }
+	var usuario by remember { mutableStateOf("") }
+	var clave by remember { mutableStateOf("") }
+	var habitacion by remember { mutableStateOf(casa.habitacion) }
+	var modoLuces by remember { mutableStateOf(casa.modoLuces) }
+	var inicioNuevo by remember { mutableStateOf(casa.inicioNuevo) }
+	var estado by remember { mutableStateOf<String?>(null) }
+	var conectando by remember { mutableStateOf(false) }
+
+	SettingsColumn {
+		item {
+			ListSection(
+				overlineContent = { Text("CINE EN CASA") },
+				headingContent = { Text("Casa") },
+				captionContent = {
+					Text(estado ?: if (conectada) "Conectada a ${casa.direccion}" else "Conectar con un usuario de Home Assistant")
+				},
+			)
+		}
+
+		if (!conectada) {
+			item { Campo("Dirección", direccion, { direccion = it }, KeyboardType.Uri) }
+			item { Campo("Usuario", usuario, { usuario = it }, KeyboardType.Text) }
+			item { Campo("Contraseña", clave, { clave = it }, KeyboardType.Password) }
+			item {
+				ListButton(
+					headingContent = { Text(if (conectando) "Conectando…" else "Conectar") },
+					enabled = !conectando && usuario.isNotBlank() && clave.isNotEmpty(),
+					onClick = {
+						conectando = true
+						estado = null
+						scope.launch {
+							intentar { casa.conectar(direccion, usuario, clave) }
+								.onSuccess { catalogo.olvidar() }
+								.onFailure { estado = it.mensajeCasa() }
+							clave = ""
+							conectando = false
+						}
+					},
+				)
+			}
+		} else {
+			item {
+				ListButton(
+					headingContent = { Text("Probar") },
+					captionContent = { Text("Lee el panel de la habitación") },
+					onClick = {
+						scope.launch {
+							estado = intentar { casa.panel() }.fold(
+								{ if (it.controles.isEmpty()) "No hay un panel para esa habitación" else "Funciona: ${it.nombre} ${it.temperatura}" },
+								{ it.mensajeCasa() },
+							)
+						}
+					},
+				)
+			}
+			item {
+				Campo("Habitación", habitacion, {
+					habitacion = it
+					casa.habitacion = it.trim().lowercase()
+				}, KeyboardType.Text)
+			}
+		}
+
+		item { ListSection(headingContent = { Text("Luces al empezar un video") }) }
+		items(ModoLuces.entries) { modo ->
+			ListButton(
+				headingContent = { Text(modo.texto) },
+				trailingContent = { RadioButton(checked = modoLuces == modo) },
+				onClick = {
+					modoLuces = modo
+					casa.modoLuces = modo
+				},
+			)
+		}
+
+		item { ListSection(headingContent = { Text("Pantalla de inicio") }) }
+		item {
+			ListButton(
+				headingContent = { Text("Usar el inicio nuevo") },
+				captionContent = { Text("Al desactivarlo vuelve el inicio de Jellyfin") },
+				trailingContent = { Checkbox(checked = inicioNuevo) },
+				onClick = {
+					inicioNuevo = !inicioNuevo
+					casa.inicioNuevo = inicioNuevo
+				},
+			)
+		}
+
+		if (conectada) item {
+			ListButton(
+				headingContent = { Text("Desconectar") },
+				onClick = { scope.launch { casa.desconectar() } },
+			)
+		}
+	}
+}
+
+@Composable
+private fun Campo(nombre: String, valor: String, onValor: (String) -> Unit, tipo: KeyboardType) {
+	val interactionSource = remember { MutableInteractionSource() }
+	val focused by interactionSource.collectIsFocusedAsState()
+
+	Column(
+		modifier = Modifier
+			.fillMaxWidth()
+			.padding(horizontal = 12.dp, vertical = 4.dp),
+		verticalArrangement = Arrangement.spacedBy(4.dp),
+	) {
+		Text(nombre, color = CasaColores.textoSuave, fontSize = 13.sp)
+		BasicTextField(
+			value = valor,
+			onValueChange = onValor,
+			singleLine = true,
+			interactionSource = interactionSource,
+			textStyle = LocalTextStyle.current.copy(color = Color.White, fontSize = 15.sp),
+			cursorBrush = SolidColor(Color.White),
+			visualTransformation = if (tipo == KeyboardType.Password) PasswordVisualTransformation() else VisualTransformation.None,
+			keyboardOptions = KeyboardOptions(
+				autoCorrectEnabled = false,
+				keyboardType = tipo,
+				imeAction = ImeAction.Next,
+				showKeyboardOnFocus = true,
+			),
+			modifier = Modifier.fillMaxWidth(),
+			decorationBox = { campo ->
+				Box(
+					Modifier
+						.border(2.dp, if (focused) Color.White else CasaColores.pista, RoundedCornerShape(10.dp))
+						.padding(12.dp)
+				) { campo() }
+			},
+		)
+	}
+}

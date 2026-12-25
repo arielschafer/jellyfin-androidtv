@@ -29,6 +29,16 @@ fun SettingsMainScreen() {
 
 		item {
 			ListButton(
+				leadingContent = { Icon(painterResource(R.drawable.ic_house), contentDescription = null) },
+				headingContent = { Text("Casa") },
+				captionContent = { Text("Luces, panel, descargas y subtítulos") },
+				onClick = { router.push(Routes.CASA) },
+				modifier = Modifier.focusKey(Routes.CASA),
+			)
+		}
+
+		item {
+			ListButton(
 				leadingContent = { Icon(painterResource(R.drawable.ic_users), contentDescription = null) },
 				headingContent = { Text(stringResource(R.string.pref_login)) },
 				onClick = { router.push(Routes.AUTHENTICATION) },

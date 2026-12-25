@@ -1,0 +1,499 @@
+package org.jellyfin.androidtv.casa
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import org.jellyfin.androidtv.util.apiclient.getUrl
+import org.jellyfin.androidtv.util.apiclient.itemBackdropImages
+import org.jellyfin.androidtv.util.apiclient.itemImages
+import org.jellyfin.androidtv.util.apiclient.parentBackdropImages
+import org.jellyfin.androidtv.util.apiclient.parentImages
+import org.jellyfin.sdk.api.client.ApiClient
+import org.jellyfin.sdk.api.client.extensions.itemsApi
+import org.jellyfin.sdk.api.client.extensions.tvShowsApi
+import org.jellyfin.sdk.api.client.extensions.userViewsApi
+import org.jellyfin.sdk.model.api.BaseItemDto
+import org.jellyfin.sdk.model.api.BaseItemKind
+import org.jellyfin.sdk.model.api.CollectionType
+import org.jellyfin.sdk.model.api.ImageType
+import org.jellyfin.sdk.model.api.ItemFields
+import org.jellyfin.sdk.model.api.ItemFilter
+import org.jellyfin.sdk.model.api.ItemSortBy
+import org.jellyfin.sdk.model.api.MediaType
+import org.jellyfin.sdk.model.api.SortOrder
+import java.net.URLEncoder
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+enum class Seccion(val texto: String) {
+	BUSCAR("Buscar"),
+	INICIO("Inicio"),
+	SERIES("Series"),
+	PELICULAS("Películas"),
+	MI_CINE("Mi cine"),
+}
+
+enum class TipoTitulo(val ruta: String, val descubrir: String) {
+	SERIE("tv", "discover/tv"),
+	PELICULA("movie", "discover/movies"),
+}
+
+enum class EstadoTitulo { DISPONIBLE, DESCARGABLE, PEDIDO, SIN_ESTRENAR, AGENDADO }
+
+data class Titulo(
+	val clave: String,
+	val tipo: TipoTitulo?,
+	val tmdb: Int?,
+	val nombre: String,
+	val detalle: String,
+	val resumen: String,
+	val imagen: String?,
+	val fondo: String?,
+	val estado: EstadoTitulo,
+	val progreso: Float? = null,
+	val item: BaseItemDto? = null,
+	val sobrelinea: String? = null,
+)
+
+data class Fila(val clave: String, val titulo: String, val titulos: List<Titulo>)
+
+private data class Plataforma(val nombre: String, val id: Int, val red: Int?)
+private data class Plataformas(val region: String, val lista: List<Plataforma>, val excluir: List<Int>) {
+	val todas get() = lista.joinToString("%7C") { it.id.toString() }
+}
+
+private data class Genero(val nombre: String, val serie: Int?, val pelicula: Int?, val palabras: List<String>)
+
+private val GENEROS = listOf(
+	Genero("suspenso", 9648, 53, listOf("suspens", "thriller", "mister", "myster")),
+	Genero("comedia", 35, 35, listOf("comed")),
+	Genero("acción", 10759, 28, listOf("acci", "action")),
+	Genero("ciencia ficción", 10765, 878, listOf("ciencia fic", "science fiction", "sci-fi")),
+	Genero("drama", 18, 18, listOf("drama")),
+	Genero("crimen", 80, 80, listOf("crim")),
+	Genero("terror", null, 27, listOf("terror", "horror")),
+	Genero("animación", 16, 16, listOf("animaci", "animation")),
+	Genero("documentales", 99, 99, listOf("documental", "documentary")),
+)
+
+private const val MAX_FILA = 24
+private const val PAGINAS_EXCLUIDAS = 5
+private const val CACHE_MS = 30 * 60 * 1000L
+private const val STATUS_PENDING = 2
+private const val STATUS_PROCESSING = 3
+private const val STATUS_PARTIAL = 4
+private const val STATUS_AVAILABLE = 5
+private const val TICKS_PER_MINUTE = 600_000_000L
+
+private val formatoFecha = DateTimeFormatter.ofPattern("d 'de' MMMM", Locale.forLanguageTag("es-AR"))
+private val formatoFechaLarga = DateTimeFormatter.ofPattern("d 'de' MMMM 'de' yyyy", Locale.forLanguageTag("es-AR"))
+
+fun String.fecha(): LocalDate? = runCatching { LocalDate.parse(take(10)) }.getOrNull()
+fun LocalDate.enTexto(): String = format(if (year == LocalDate.now().year) formatoFecha else if (isBefore(LocalDate.now().plusMonths(9))) formatoFecha else formatoFechaLarga)
+
+/**
+ * Combines the Jellyfin library with the titles from Seerr.
+ */
+class Catalogo(
+	private val api: ApiClient,
+	private val casa: CasaApi,
+) {
+	private val limite = Semaphore(6)
+	private val mutex = Mutex()
+	private val cache = mutableMapOf<String, Pair<Long, List<JsonObject>>>()
+	private var plataformas: Plataformas? = null
+	private var excluidos: Set<String>? = null
+	private var biblioteca: Map<String, BaseItemDto> = emptyMap()
+
+	// Last known content, used to show a screen without waiting
+	private val ultimas = mutableMapOf<Seccion, List<Fila>>()
+	val ultimoFoco = mutableMapOf<Seccion, Pair<String, String>>()
+
+	var ultimaBusqueda = ""
+
+	fun ultimas(seccion: Seccion) = ultimas[seccion].orEmpty()
+
+	suspend fun olvidar() = mutex.withLock {
+		cache.clear()
+		ultimas.clear()
+		plataformas = null
+		excluidos = null
+	}
+
+	// Seerr
+
+	suspend fun seerr(ruta: String): JsonObject = limite.withPermit {
+		val respuesta = casa.script("cine_seerr", buildJsonObject { put("ruta", ruta) })
+		if (!respuesta.booleano("ok")) throw CasaException("Seerr no responde")
+		respuesta.objeto("datos") ?: JsonObject(emptyMap())
+	}
+
+	private suspend fun resultados(ruta: String): List<JsonObject> {
+		mutex.withLock { cache[ruta] }?.let { (momento, lista) ->
+			if (System.currentTimeMillis() - momento < CACHE_MS) return lista
+		}
+		val lista = intentar { seerr(ruta).lista("results") }.getOrNull() ?: return emptyList()
+		mutex.withLock { cache[ruta] = System.currentTimeMillis() to lista }
+		return lista
+	}
+
+	suspend fun descargar(tipo: TipoTitulo, tmdb: Int, temporada: Int?): Boolean {
+		val respuesta = casa.script("cine_descargar", buildJsonObject {
+			put("tipo", tipo.ruta)
+			put("tmdb", tmdb)
+			if (temporada != null) put("temporada", temporada)
+		})
+		// The state of the title changed, so ask for it again
+		if (respuesta.booleano("ok")) {
+			mutex.withLock { cache.clear() }
+			casa.pedidos += "${tipo.ruta}:$tmdb"
+		}
+		return respuesta.booleano("ok")
+	}
+
+	private suspend fun plataformas(): Plataformas = plataformas ?: run {
+		val datos = casa.script("cine_plataformas")
+		Plataformas(
+			region = datos.texto("region") ?: "AR",
+			lista = datos.lista("plataformas").mapNotNull { Plataforma(it.texto("nombre") ?: return@mapNotNull null, it.numero("id") ?: return@mapNotNull null, it.numero("red")) },
+			excluir = (datos["excluir"] as? kotlinx.serialization.json.JsonArray).orEmpty().mapNotNull { it.toString().toIntOrNull() },
+		).also { plataformas = it }
+	}
+
+	/**
+	 * The most popular titles of the platforms that should be hidden, even when they are available somewhere else too.
+	 */
+	private suspend fun excluidos(plataformas: Plataformas): Set<String> = excluidos ?: coroutineScope {
+		if (plataformas.excluir.isEmpty()) return@coroutineScope emptySet<String>()
+		val ids = plataformas.excluir.joinToString("%7C")
+		TipoTitulo.entries.flatMap { tipo ->
+			(1..PAGINAS_EXCLUIDAS).map { pagina ->
+				async {
+					resultados("${tipo.descubrir}?page=$pagina&watchProviders=$ids&watchRegion=${plataformas.region}&sortBy=popularity.desc")
+						.mapNotNull { claveSeerr(tipo, it.numero("id")) }
+				}
+			}
+		}.awaitAll().flatten().toSet()
+	}.also { if (it.isNotEmpty()) excluidos = it }
+
+	private fun claveSeerr(tipo: TipoTitulo, id: Int?) = id?.let { "${tipo.ruta}:$it" }
+
+	fun deSeerr(datos: JsonObject, tipo: TipoTitulo): Titulo? {
+		val id = datos.numero("id") ?: return null
+		val clave = claveSeerr(tipo, id) ?: return null
+		biblioteca[clave]?.let { return deJellyfin(it) }
+
+		val fecha = (datos.texto("firstAirDate") ?: datos.texto("releaseDate"))?.fecha()
+		val media = datos.objeto("mediaInfo")
+		val status = media?.numero("status") ?: 0
+		val pedido = status == STATUS_PENDING || status == STATUS_PROCESSING
+		val sinEstrenar = fecha == null || fecha.isAfter(LocalDate.now())
+		val descarga = media?.lista("downloadStatus")?.mapNotNull { bajada ->
+			val total = bajada.numeroLargo("size") ?: return@mapNotNull null
+			val falta = bajada.numeroLargo("sizeLeft") ?: return@mapNotNull null
+			if (total > 0) total to falta else null
+		}.orEmpty()
+		val progreso = descarga.takeIf { it.isNotEmpty() }?.let { lista -> 1f - lista.sumOf { it.second }.toFloat() / lista.sumOf { it.first } }
+
+		return Titulo(
+			clave = clave,
+			tipo = tipo,
+			tmdb = id,
+			nombre = datos.texto("name") ?: datos.texto("title") ?: return null,
+			detalle = when {
+				progreso != null -> "Descargando, ${(progreso * 100).toInt()}%"
+				sinEstrenar && fecha == null -> "Sin fecha de estreno"
+				sinEstrenar && pedido -> "Se baja sola el ${fecha?.enTexto()}"
+				sinEstrenar -> "Estrena el ${fecha?.enTexto()}"
+				pedido -> "Pedido, en camino"
+				else -> fecha?.year?.toString().orEmpty()
+			},
+			resumen = datos.texto("overview").orEmpty(),
+			imagen = (datos.texto("backdropPath") ?: datos.texto("posterPath"))?.let { "https://image.tmdb.org/t/p/w500$it" },
+			fondo = datos.texto("backdropPath")?.let { "https://image.tmdb.org/t/p/w1280$it" },
+			estado = when {
+				sinEstrenar && pedido -> EstadoTitulo.AGENDADO
+				sinEstrenar -> EstadoTitulo.SIN_ESTRENAR
+				pedido -> EstadoTitulo.PEDIDO
+				status == STATUS_PARTIAL || status == STATUS_AVAILABLE -> EstadoTitulo.PEDIDO
+				else -> EstadoTitulo.DESCARGABLE
+			},
+			progreso = progreso,
+			sobrelinea = if (tipo == TipoTitulo.SERIE) "Serie" else "Película",
+		)
+	}
+
+	private fun JsonObject.numeroLargo(key: String) = texto(key)?.toDoubleOrNull()?.toLong()
+
+	// Jellyfin
+
+	fun deJellyfin(item: BaseItemDto, seguir: Boolean = false): Titulo {
+		val tipo = when (item.type) {
+			BaseItemKind.SERIES -> TipoTitulo.SERIE
+			BaseItemKind.MOVIE -> TipoTitulo.PELICULA
+			else -> null
+		}
+		val episodio = item.type == BaseItemKind.EPISODE
+		val fondo = item.itemBackdropImages.firstOrNull() ?: item.parentBackdropImages.firstOrNull()
+		val imagen = when {
+			episodio -> item.parentImages[ImageType.THUMB] ?: fondo ?: item.itemImages[ImageType.PRIMARY]
+			else -> item.itemImages[ImageType.THUMB] ?: fondo ?: item.itemImages[ImageType.PRIMARY]
+		}
+		val codigo = if (episodio) "T${item.parentIndexNumber ?: 1}:E${item.indexNumber ?: 1}" else null
+		val posicion = item.userData?.playbackPositionTicks ?: 0L
+		val duracion = item.runTimeTicks ?: 0L
+		val quedan = if (duracion > 0 && posicion > 0) ((duracion - posicion) / TICKS_PER_MINUTE).toInt().coerceAtLeast(1) else null
+		val quedanTexto = quedan?.let { if (it >= 60) "quedan ${it / 60} h ${it % 60} min" else "quedan $it min" }
+
+		return Titulo(
+			clave = tipo?.let { claveSeerr(it, item.tmdb()) } ?: item.id.toString(),
+			tipo = tipo,
+			tmdb = item.tmdb(),
+			nombre = (if (episodio) item.seriesName else item.name) ?: item.name.orEmpty(),
+			detalle = when {
+				seguir -> listOfNotNull(codigo, quedanTexto).joinToString(", ").replaceFirstChar { it.uppercase() }
+				item.type == BaseItemKind.SERIES -> item.childCount?.takeIf { it > 0 }?.let { if (it == 1) "1 temporada" else "$it temporadas" }
+				else -> null
+			}?.takeIf { it.isNotBlank() } ?: item.productionYear?.toString().orEmpty(),
+			resumen = item.overview.orEmpty(),
+			imagen = imagen?.getUrl(api, fillWidth = 500),
+			fondo = fondo?.getUrl(api, maxWidth = 1280),
+			estado = EstadoTitulo.DISPONIBLE,
+			progreso = if (seguir && duracion > 0 && posicion > 0) (posicion.toFloat() / duracion).coerceIn(0f, 1f) else null,
+			item = item,
+			sobrelinea = when {
+				episodio -> listOfNotNull(codigo, item.name).joinToString(" ")
+				tipo == TipoTitulo.SERIE -> "Serie"
+				tipo == TipoTitulo.PELICULA -> "Película"
+				else -> null
+			},
+		)
+	}
+
+	private fun BaseItemDto.tmdb() = providerIds?.get("Tmdb")?.toIntOrNull()
+
+	private val campos = setOf(
+		ItemFields.PROVIDER_IDS,
+		ItemFields.GENRES,
+		ItemFields.OVERVIEW,
+		ItemFields.CHILD_COUNT,
+		ItemFields.DATE_CREATED,
+		ItemFields.PRIMARY_IMAGE_ASPECT_RATIO,
+	)
+
+	private suspend fun cargarBiblioteca(): List<BaseItemDto> {
+		val items = withContext(Dispatchers.IO) {
+			api.itemsApi.getItems(
+				recursive = true,
+				includeItemTypes = setOf(BaseItemKind.MOVIE, BaseItemKind.SERIES),
+				fields = campos,
+				sortBy = setOf(ItemSortBy.DATE_CREATED),
+				sortOrder = setOf(SortOrder.DESCENDING),
+				imageTypeLimit = 1,
+				enableTotalRecordCount = false,
+			).content.items
+		}
+		biblioteca = items.mapNotNull { item ->
+			val tipo = if (item.type == BaseItemKind.SERIES) TipoTitulo.SERIE else TipoTitulo.PELICULA
+			claveSeerr(tipo, item.tmdb())?.let { it to item }
+		}.toMap()
+		return items
+	}
+
+	private suspend fun seguirViendo(): List<Titulo> = coroutineScope {
+		val empezados = async(Dispatchers.IO) {
+			api.itemsApi.getResumeItems(limit = MAX_FILA, fields = campos, mediaTypes = setOf(MediaType.VIDEO), imageTypeLimit = 1, enableTotalRecordCount = false).content.items
+		}
+		val siguientes = async(Dispatchers.IO) {
+			api.tvShowsApi.getNextUp(limit = MAX_FILA, fields = campos, imageTypeLimit = 1, enableResumable = false).content.items
+		}
+		val primeros = empezados.await()
+		val series = primeros.mapNotNull { it.seriesId }.toSet()
+		(primeros + siguientes.await().filter { it.seriesId !in series }).map { deJellyfin(it, seguir = true) }
+	}
+
+	private suspend fun miLista(): List<Titulo> = withContext(Dispatchers.IO) {
+		api.itemsApi.getItems(
+			recursive = true,
+			filters = setOf(ItemFilter.IS_FAVORITE),
+			includeItemTypes = setOf(BaseItemKind.MOVIE, BaseItemKind.SERIES),
+			fields = campos,
+			imageTypeLimit = 1,
+		).content.items
+	}.map { deJellyfin(it) }
+
+	private suspend fun bibliotecas(): List<Titulo> = withContext(Dispatchers.IO) {
+		api.userViewsApi.getUserViews().content.items
+	}.filter { it.collectionType != CollectionType.PLAYLISTS }.map { deJellyfin(it).copy(detalle = "") }
+
+	/**
+	 * Titles requested with this app that are not available yet.
+	 */
+	private suspend fun pedidos(): List<Titulo> = coroutineScope {
+		casa.pedidos.map { clave ->
+			async {
+				val tipo = TipoTitulo.entries.firstOrNull { clave.startsWith("${it.ruta}:") } ?: return@async null
+				clave to intentar { deSeerr(seerr("${tipo.ruta}/${clave.substringAfter(':')}"), tipo) }.getOrNull()
+			}
+		}.awaitAll().filterNotNull()
+	}.let { lista ->
+		val listos = lista.filter { (_, titulo) -> titulo?.estado == EstadoTitulo.DISPONIBLE }.map { it.first }
+		if (listos.isNotEmpty()) casa.pedidos -= listos.toSet()
+		lista.mapNotNull { it.second }.filter { it.estado != EstadoTitulo.DISPONIBLE }
+	}
+
+	// Rows
+
+	/**
+	 * Alternate titles that can be played with titles that need to be downloaded.
+	 */
+	private fun mezclar(propios: List<Titulo>, otros: List<Titulo>): List<Titulo> {
+		val (tengo, faltan) = (propios + otros).distinctBy { it.clave }.partition { it.estado == EstadoTitulo.DISPONIBLE }
+		return buildList {
+			addAll(tengo.take(2))
+			val resto = tengo.drop(2)
+			for (index in 0 until maxOf(resto.size, faltan.size)) {
+				faltan.getOrNull(index)?.let(::add)
+				resto.getOrNull(index)?.let(::add)
+			}
+		}.take(MAX_FILA)
+	}
+
+	private suspend fun descubrir(tipos: List<TipoTitulo>, excluidos: Set<String>, filtro: (TipoTitulo) -> String?): List<Titulo> = coroutineScope {
+		val listas = tipos.map { tipo ->
+			async {
+				val ruta = filtro(tipo) ?: return@async emptyList()
+				resultados("${tipo.descubrir}?page=1&$ruta").mapNotNull { deSeerr(it, tipo) }
+			}
+		}.awaitAll()
+		// Interleave series and movies
+		(0 until (listas.maxOfOrNull { it.size } ?: 0))
+			.flatMap { index -> listas.mapNotNull { it.getOrNull(index) } }
+			.filter { it.estado == EstadoTitulo.DISPONIBLE || it.clave !in excluidos }
+			.distinctBy { it.clave }
+	}
+
+	private fun desde(tipo: TipoTitulo, fecha: LocalDate) =
+		if (tipo == TipoTitulo.SERIE) "firstAirDateGte=$fecha" else "primaryReleaseDateGte=$fecha"
+
+	/**
+	 * Emits the rows of a section, the list grows while more rows are loaded.
+	 */
+	fun filas(seccion: Seccion): Flow<List<Fila>> = flow {
+		val filas = mutableListOf<Fila>()
+		suspend fun agregar(clave: String, titulo: String, titulos: List<Titulo>) {
+			if (titulos.isEmpty()) return
+			filas += Fila(clave, titulo, titulos.distinctBy { it.clave })
+			emit(filas.toList())
+		}
+
+		val tipos = when (seccion) {
+			Seccion.SERIES -> listOf(TipoTitulo.SERIE)
+			Seccion.PELICULAS -> listOf(TipoTitulo.PELICULA)
+			else -> TipoTitulo.entries
+		}
+		val items = cargarBiblioteca()
+		val propios = items.map { deJellyfin(it) }.filter { it.tipo in tipos }
+
+		if (seccion == Seccion.INICIO || seccion == Seccion.MI_CINE) {
+			agregar("seguir", "Seguir viendo", intentar { seguirViendo() }.getOrDefault(emptyList()))
+		}
+		if (seccion == Seccion.MI_CINE) {
+			agregar("lista", "Mi lista", intentar { miLista() }.getOrDefault(emptyList()))
+		}
+		agregar("recientes", "Agregados recientemente", propios.take(MAX_FILA))
+
+		val conSeerr = casa.conectada.value
+		val plataformas = if (conSeerr) intentar { plataformas() }.getOrNull() else null
+		val ocultos = if (plataformas != null) excluidos(plataformas) else emptySet()
+		val hoy = LocalDate.now()
+
+		if (seccion == Seccion.MI_CINE) {
+			if (plataformas != null) {
+				val pedidos = pedidos()
+				agregar("pedidos", "En camino", pedidos)
+			}
+			agregar("series", "Mis series", propios.filter { it.tipo == TipoTitulo.SERIE })
+			agregar("peliculas", "Mis películas", propios.filter { it.tipo == TipoTitulo.PELICULA })
+			agregar("bibliotecas", "Bibliotecas", intentar { bibliotecas() }.getOrDefault(emptyList()))
+		} else {
+			if (plataformas != null) {
+				val region = "watchRegion=${plataformas.region}&sortBy=popularity.desc"
+				agregar("novedades", "Novedades", mezclar(emptyList(), descubrir(tipos, ocultos) { tipo ->
+					"watchProviders=${plataformas.todas}&$region&${desde(tipo, hoy.minusMonths(6))}"
+				}))
+				for (plataforma in plataformas.lista) {
+					agregar("plataforma-${plataforma.id}", "En ${plataforma.nombre}", mezclar(emptyList(), descubrir(tipos, ocultos) { tipo ->
+						"watchProviders=${plataforma.id}&$region&${desde(tipo, hoy.minusYears(3))}"
+					}))
+				}
+				if (TipoTitulo.SERIE in tipos) {
+					val proximas = plataformas.lista.mapNotNull { it.red }.flatMap { red ->
+						descubrir(listOf(TipoTitulo.SERIE), ocultos) { "network=$red&firstAirDateGte=${hoy.plusDays(1)}&sortBy=popularity.desc" }
+					}
+					agregar("proximamente", "Próximamente", proximas.filter {
+						it.estado == EstadoTitulo.SIN_ESTRENAR || it.estado == EstadoTitulo.AGENDADO
+					})
+				}
+			}
+
+			for (genero in GENEROS) {
+				val mios = propios.filter { titulo ->
+					titulo.item?.genres.orEmpty().any { nombre -> genero.palabras.any { nombre.contains(it, ignoreCase = true) } }
+				}
+				val otros = if (plataformas == null) emptyList() else descubrir(tipos, ocultos) { tipo ->
+					val id = if (tipo == TipoTitulo.SERIE) genero.serie else genero.pelicula
+					id?.let { "genre=$it&watchProviders=${plataformas.todas}&watchRegion=${plataformas.region}&sortBy=popularity.desc" }
+				}
+				val prefijo = when (seccion) {
+					Seccion.SERIES -> "Series: "
+					Seccion.PELICULAS -> "Películas: "
+					else -> ""
+				}
+				agregar("genero-${genero.nombre}", (prefijo + genero.nombre).replaceFirstChar { it.uppercase() }, mezclar(mios, otros))
+			}
+		}
+
+		ultimas[seccion] = filas.toList()
+	}
+
+	suspend fun buscar(texto: String): List<Titulo> = coroutineScope {
+		if (biblioteca.isEmpty()) intentar { cargarBiblioteca() }
+		val mios = async(Dispatchers.IO) {
+			intentar {
+				api.itemsApi.getItems(
+					searchTerm = texto,
+					recursive = true,
+					includeItemTypes = setOf(BaseItemKind.MOVIE, BaseItemKind.SERIES),
+					fields = campos,
+					limit = MAX_FILA,
+					imageTypeLimit = 1,
+				).content.items.map { deJellyfin(it) }
+			}.getOrDefault(emptyList())
+		}
+		val otros = async {
+			if (!casa.conectada.value) return@async emptyList()
+			val consulta = URLEncoder.encode(texto, "UTF-8").replace("+", "%20")
+			resultados("search?page=1&query=$consulta").mapNotNull { datos ->
+				when (datos.texto("mediaType")) {
+					"tv" -> deSeerr(datos, TipoTitulo.SERIE)
+					"movie" -> deSeerr(datos, TipoTitulo.PELICULA)
+					else -> null
+				}
+			}
+		}
+		(mios.await() + otros.await()).distinctBy { it.clave }
+	}
+}

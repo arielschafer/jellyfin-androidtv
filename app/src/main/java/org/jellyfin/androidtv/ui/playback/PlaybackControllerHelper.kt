@@ -18,6 +18,7 @@ import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.extensions.liveTvApi
 import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.MediaSegmentDto
+import org.jellyfin.sdk.model.api.MediaStream
 import org.jellyfin.sdk.model.api.MediaStreamType
 import org.jellyfin.sdk.model.api.SubtitleDeliveryMethod
 import org.koin.android.ext.android.inject
@@ -184,6 +185,19 @@ fun PlaybackController.setSubtitleIndex(index: Int, force: Boolean = false) {
 			}
 		}
 	}
+}
+
+/**
+ * Restart the current video at the same position using a subtitle that may not have been available when playback started.
+ */
+fun PlaybackController.reiniciarConSubtitulo(stream: MediaStream) {
+	val videoQueueManager by fragment.inject<VideoQueueManager>()
+	videoQueueManager.setLastPlayedSubtitleLanguageIsoCode(stream.language)
+
+	stop()
+	burningSubs = false
+	mCurrentOptions.subtitleStreamIndex = stream.index
+	play(mCurrentPosition, stream.index)
 }
 
 fun PlaybackController.applyMediaSegments(
