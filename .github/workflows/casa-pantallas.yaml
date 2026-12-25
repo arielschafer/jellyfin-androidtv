@@ -23,14 +23,14 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
-          yes | sdkmanager --licenses > /dev/null || true
-          sdkmanager "emulator" "platform-tools" "system-images;android-34;android-tv;x86" > /dev/null
+          (yes || true) | sdkmanager --licenses > /dev/null 2>&1 || true
+          python3 -m pip install -q --break-system-packages pillow || true
+          sdkmanager "emulator" "platform-tools" "system-images;android-34;android-tv;x86" | tail -5
           echo no | avdmanager create avd -n tele -k "system-images;android-34;android-tv;x86" -d tv_1080p --force
           printf 'hw.ramSize=3072\nhw.cpu.ncore=4\nhw.keyboard=yes\n' >> ~/.android/avd/tele.avd/config.ini
           nohup emulator -avd tele -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot > emu.log 2>&1 &
           timeout 400 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
           sleep 15
-          python3 -m pip install -q pillow
           python3 -c "from PIL import Image,ImageDraw;i=Image.new('RGB',(1280,720),'#5d7f8c');ImageDraw.Draw(i).rectangle((0,420,1280,720),fill='#a8644c');i.save('prueba/cam.jpg')"
           nohup python3 prueba/casa.py > casa.log 2>&1 &
           sleep 1
