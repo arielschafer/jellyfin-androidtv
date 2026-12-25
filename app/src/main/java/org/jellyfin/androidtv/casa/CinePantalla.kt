@@ -5,6 +5,7 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.ViewGroup
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -101,6 +102,8 @@ class CineFragment : Fragment() {
 
 	override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?) = content {
 		val seccion = Seccion.entries.firstOrNull { it.name == arguments?.getString(SECCION) } ?: Seccion.INICIO
+		val navigation = koinInject<NavigationRepository>()
+		BackHandler { navigation.navigate(Destinations.home, replace = true) }
 		JellyfinTheme {
 			if (seccion == Seccion.BUSCAR) BuscarPantalla()
 			else CinePantalla(seccion)
