@@ -1,0 +1,51 @@
+import json,re,sys,datetime
+from http.server import *
+from urllib.parse import *
+T=[l.split('|') for l in """1399|Game of Thrones|zZqpAXxVSBtxV9qPBcscfXBcL2w|2011~456|The Simpsons|8HHJUncPJ30rmYAuSRYjHpz2B3R|1989~37606|The Amazing World of Gumball|gmO3aezFgDcrhcymhNSJLGZ3CT|2011~1416|Grey's Anatomy|A4NwkQXTXElE5iAsne5RpvS8R2Z|2005~4614|NCIS|rHKRZCBpDFSNc45kzyf665LJYp3|2003~1434|Family Guy|jbTqU6BJMufoMnPSlO4ThrcXs3Y|1999~5920|The Mentalist|rJFqKcmMSttdNP58l0dVzY2NcTA|2008~107113|Only Murders in the Building|5GLTnUnyGVA2jGFFG9VcWRQGlM8|2021~1622|Supernatural|lirPqYLTtd6XZqGn4cS1wiesTq0|2005""".split('~')]
+M=[l.split('|') for l in """969681|Spider-Man: Brand New Day|subj7knTn4DeS6KS7qI66EQKe9i|2027~771|Home Alone|ih2xVgeMS8R5WUetYE8Mr9hVTlB|1990~693134|Dune: Part Two|24Ov8wnusgnzXwjV1eDm0Lzo5da|2024~438631|Dune|fAccm71iLrz8MTZ5ite2hgWV7I4|2021~299536|Avengers: Infinity War|mDfJG3LC3Dqb67AZ52x3Z0jU0uB|2018~157336|Interstellar|8sNiAPPYU14PUepFNeSNGUTiHW|2014~27205|Inception|8ZTVqvKDQ8emSGUEMjsS4yHAwrp|2010""".split('~')]
+luces={'luz':True,'veladores':False,'aire':True,'ventilador':False};aire=24
+def it(x,tv):
+    d={'id':int(x[0]),'mediaType':'tv' if tv else 'movie','backdropPath':'/'+x[2]+'.jpg','overview':'Texto de prueba para ver cómo queda el resumen en la pantalla de la tele, con dos o tres renglones de largo como los reales.','name' if tv else 'title':x[1],'firstAirDate' if tv else 'releaseDate':x[3]+'-02-10'}
+    if x[0]=='456': d['mediaInfo']={'status':3,'downloadStatus':[{'size':1000,'sizeLeft':360}]}
+    if x[0]=='1416': d['mediaInfo']={'status':3,'downloadStatus':[]}
+    return d
+def script(n,b):
+    global aire
+    if n=='cine_panel':
+        on=luces
+        def c(i,nm,ic,e,aj): return dict(id=i,nombre=nm,icono=ic,activo=on[i],estado=e,ajuste=aj)
+        return dict(nombre='Dormitorio',temperatura='26°',camara='camera.x',camara_nombre='Cámara de adelante',luces_prendidas=on['luz'] or on['veladores'],luces_texto='Luz principal',items=[c('luz','Luz principal','luz','Prendida' if on['luz'] else 'Apagada',False),c('veladores','Veladores','luz','20%' if on['veladores'] else 'Apagados',True),c('aire','Aire','aire',f'{aire}°' if on['aire'] else 'Apagado',True),c('ventilador','Ventilador','ventilador','50%' if on['ventilador'] else 'Apagado',True)])
+    if n=='cine_accion':
+        a=b['accion']
+        if a=='apagar_luces': luces['luz']=luces['veladores']=False
+        elif a=='aire_mas': aire+=1
+        elif a in luces: luces[a]=not luces[a]
+        return None
+    if n=='cine_plataformas': return dict(region='AR',plataformas=[dict(nombre='Disney+',id=337,red=2739),dict(nombre='HBO Max',id=1899,red=49)],excluir=[8])
+    if n=='cine_descargar': return {'ok':True}
+    if n=='cine_subtitulo': return {'ok':False,'mensaje':'No encontré este video en Bazarr'}
+    if n=='cine_seerr':
+        r=b['ruta'];q=parse_qs(urlparse(r).query)
+        if q.get('watchProviders')==['8']: return {'ok':True,'datos':{'results':[]}}
+        m=re.match(r'(tv|movie)/(\d+)$',r)
+        if m:
+            x=[y for y in T+M if y[0]==m[2]][0];d=it(x,m[1]=='tv');d['genres']=[{'name':'Drama'},{'name':'Suspenso'}];d['runtime']=128
+            d['seasons']=[{'seasonNumber':i,'episodeCount':8,'airDate':f'{2020+i}-01-10' if i<4 else '2027-03-10'} for i in range(5)]
+            return {'ok':True,'datos':d}
+        if 'network' in q: return {'ok':True,'datos':{'results':[dict(it(T[int(q['network'][0])%7],True),id=900+int(q['network'][0]),firstAirDate='2027-01-14')]}}
+        tv='tv?' in r or 'search' in r
+        L=[it(x,tv) for x in (T if tv else M)]
+        k=len(r)%5;return {'ok':True,'datos':{'results':L[k:]+L[:k]}}
+class H(BaseHTTPRequestHandler):
+    def do_GET(s):
+        s.send_response(200);d=open('prueba/cam.jpg','rb').read();s.send_header('Content-Length',str(len(d)));s.end_headers();s.wfile.write(d)
+    def do_POST(s):
+        b=s.rfile.read(int(s.headers.get('Content-Length',0))).decode();p=urlparse(s.path).path
+        if p=='/auth/login_flow': o={'flow_id':'f','type':'form'}
+        elif p.startswith('/auth/login_flow/'): o={'type':'create_entry','result':'c'}
+        elif p=='/auth/token': o={'access_token':'a','refresh_token':'r','expires_in':1800}
+        else:
+            r=script(p.split('/')[-1],json.loads(b or '{}'));o={'changed_states':[],'service_response':r} if r is not None else []
+        d=json.dumps(o).encode();s.send_response(200);s.send_header('Content-Type','application/json');s.send_header('Content-Length',str(len(d)));s.end_headers();s.wfile.write(d)
+    def log_message(s,*a): print(s.path,flush=True)
+ThreadingHTTPServer(('0.0.0.0',8123),H).serve_forever()
