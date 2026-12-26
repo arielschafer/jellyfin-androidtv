@@ -118,8 +118,8 @@ class ControlesCine(private val fragment: CustomPlaybackOverlayFragment, contene
 		OMITIR("Omitir intro", R.drawable.ic_next),
 		SUBTITULOS("Audio y subtítulos", R.drawable.ic_subtitles),
 		SIGUIENTE("Próximo episodio", R.drawable.ic_next),
-		INICIO("Desde el inicio", R.drawable.ic_loop),
-		LUCES("Apagar las luces", R.drawable.ic_lightbulb),
+		INICIO("Reiniciar", R.drawable.ic_loop),
+		LUCES("Luces", R.drawable.ic_lightbulb),
 		CASA("Casa", R.drawable.ic_house),
 		MAS("Más", R.drawable.ic_settings),
 	}
