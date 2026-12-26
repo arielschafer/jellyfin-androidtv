@@ -48,12 +48,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -67,8 +73,11 @@ import androidx.fragment.app.Fragment
 import androidx.fragment.compose.content
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.jellyfin.androidtv.R
+import org.jellyfin.androidtv.auth.repository.UserRepository
 import org.jellyfin.androidtv.ui.base.CircularProgressIndicator
 import org.jellyfin.androidtv.ui.base.Icon
 import org.jellyfin.androidtv.ui.base.JellyfinTheme
@@ -91,7 +100,9 @@ private val MARGEN = 42.dp
 private val ANCHO_TARJETA = 160.dp
 private val ALTO_TARJETA = 90.dp
 private val ALTO_ENCABEZADO = 34.dp
+private const val FOCUS_RETRY_DELAY = 120L
 private const val HERO_DELAY = 220L
+private const val RETRY_DELAY = 5_000L
 private const val SEARCH_DELAY = 600L
 private const val COLUMNAS = 5
 
@@ -257,7 +268,7 @@ suspend fun pedirTitulo(context: Context, catalogo: Catalogo, titulo: Titulo): B
 @Composable
 fun CinePantalla(seccion: Seccion) {
 	val catalogo = koinInject<Catalogo>()
-	val context = LocalContext.current
+	val userRepository = koinInject<UserRepository>()
 	val listState = rememberLazyListState()
 	val focusRequester = remember { FocusRequester() }
 	val (abrir, mantener) = rememberAbrirTitulo()
@@ -272,15 +283,24 @@ fun CinePantalla(seccion: Seccion) {
 	val focoInicial = remember(seccion) { catalogo.ultimoFoco[seccion] }
 
 	LaunchedEffect(seccion) {
+		// The server can only be used after the session is restored
+		userRepository.currentUser.filterNotNull().first()
+
 		val anteriores = filas
-		intentar {
-			catalogo.filas(seccion).collect { nuevas ->
-				// Keep the rows that are already visible until their replacement is loaded
-				val claves = nuevas.map { it.clave }.toSet()
-				filas = nuevas + anteriores.filter { it.clave !in claves }
+		while (true) {
+			val resultado = intentar {
+				catalogo.filas(seccion).collect { nuevas ->
+					error = null
+					// Keep the rows that are already visible until their replacement is loaded
+					val claves = nuevas.map { it.clave }.toSet()
+					filas = nuevas + anteriores.filter { it.clave !in claves }
+				}
+				filas = catalogo.ultimas(seccion)
 			}
-			filas = catalogo.ultimas(seccion)
-		}.onFailure { if (filas.isEmpty()) error = "No hay conexión con Jellyfin" }
+			if (resultado.isSuccess) break
+			if (filas.isEmpty()) error = "No hay conexión con Jellyfin. Probando de nuevo…"
+			delay(RETRY_DELAY)
+		}
 	}
 
 	val foco = focoInicial?.takeIf { (fila, titulo) -> filas.any { it.clave == fila && it.titulos.any { it.clave == titulo } } }
@@ -289,12 +309,12 @@ fun CinePantalla(seccion: Seccion) {
 	LaunchedEffect(foco) {
 		if (conFoco || foco == null) return@LaunchedEffect
 		listState.scrollToItem(filas.indexOfFirst { it.clave == foco.first }.coerceAtLeast(0))
-		repeat(5) {
+		// The window can refuse focus while the app is starting, so keep trying until a card has focus or a button is used
+		while (!conFoco) {
 			withFrameNanos { }
-			if (runCatching { focusRequester.requestFocus() }.isSuccess) {
-				conFoco = true
-				return@LaunchedEffect
-			}
+			runCatching { focusRequester.requestFocus(FocusDirection.Enter) }
+			delay(FOCUS_RETRY_DELAY)
+			if (enfocado != null) conFoco = true
 		}
 	}
 
@@ -307,9 +327,15 @@ fun CinePantalla(seccion: Seccion) {
 		Modifier
 			.fillMaxSize()
 			.background(CasaColores.fondo)
+			.onPreviewKeyEvent {
+				conFoco = true
+				false
+			}
 	) {
-		Fondo(hero)
-		hero?.let { Encabezado(it, Modifier.padding(start = MARGEN, top = 76.dp)) }
+		// Show something before the first card is focused
+		val visible = hero ?: filas.firstOrNull()?.titulos?.firstOrNull()
+		Fondo(visible)
+		visible?.let { Encabezado(it, Modifier.padding(start = MARGEN, top = 76.dp)) }
 
 		val vertical = rememberPosicionFija(ALTO_ENCABEZADO)
 		val horizontal = rememberPosicionFija(MARGEN)
@@ -398,7 +424,7 @@ fun Fondo(titulo: Titulo?) {
 				.align(Alignment.TopEnd)
 				.width(720.dp)
 				.height(405.dp)
-				.background(Brush.horizontalGradient(0f to CasaColores.fondo, 0.65f to Color.Transparent))
+				.background(Brush.horizontalGradient(0f to CasaColores.fondo, 0.35f to CasaColores.fondo.copy(alpha = 0.72f), 0.75f to Color.Transparent))
 				.background(Brush.verticalGradient(0f to CasaColores.fondo.copy(alpha = 0.75f), 0.3f to Color.Transparent, 0.55f to Color.Transparent, 1f to CasaColores.fondo))
 		)
 	}
@@ -539,6 +565,7 @@ fun BuscarPantalla() {
 	var texto by remember { mutableStateOf(catalogo.ultimaBusqueda) }
 	var buscando by remember { mutableStateOf(false) }
 	var resultados by remember { mutableStateOf<List<Titulo>?>(null) }
+	val resultadosRequester = remember { FocusRequester() }
 
 	LaunchedEffect(Unit) { runCatching { focusRequester.requestFocus() } }
 	LaunchedEffect(texto) {
@@ -560,7 +587,14 @@ fun BuscarPantalla() {
 	) {
 		CineMenu(Seccion.BUSCAR)
 		Row(
-			modifier = Modifier.padding(horizontal = MARGEN),
+			modifier = Modifier
+				.padding(horizontal = MARGEN)
+				.onPreviewKeyEvent { event ->
+					// The text field uses this button to move the cursor, always go to the results instead
+					if (event.key != Key.DirectionDown || resultados.isNullOrEmpty()) return@onPreviewKeyEvent false
+					if (event.type == KeyEventType.KeyDown) runCatching { resultadosRequester.requestFocus() }
+					true
+				},
 			horizontalArrangement = Arrangement.spacedBy(12.dp),
 			verticalAlignment = Alignment.CenterVertically,
 		) {
@@ -586,10 +620,16 @@ fun BuscarPantalla() {
 			contentPadding = PaddingValues(horizontal = MARGEN, vertical = 20.dp),
 			verticalArrangement = Arrangement.spacedBy(16.dp),
 		) {
-			itemsIndexed(lista.orEmpty().chunked(COLUMNAS)) { _, fila ->
+			itemsIndexed(lista.orEmpty().chunked(COLUMNAS)) { numeroFila, fila ->
 				Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-					fila.forEach { titulo ->
-						Tarjeta(titulo, onFocus = {}, onClick = { abrir(titulo) }, onLongClick = { mantener(titulo) })
+					fila.forEachIndexed { columna, titulo ->
+						Tarjeta(
+							titulo = titulo,
+							modifier = if (numeroFila == 0 && columna == 0) Modifier.focusRequester(resultadosRequester) else Modifier,
+							onFocus = {},
+							onClick = { abrir(titulo) },
+							onLongClick = { mantener(titulo) },
+						)
 					}
 				}
 			}
