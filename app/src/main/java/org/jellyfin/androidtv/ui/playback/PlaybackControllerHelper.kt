@@ -18,6 +18,7 @@ import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.extensions.liveTvApi
 import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.MediaSegmentDto
+import org.jellyfin.sdk.model.api.MediaSegmentType
 import org.jellyfin.sdk.model.api.MediaStream
 import org.jellyfin.sdk.model.api.MediaStreamType
 import org.jellyfin.sdk.model.api.SubtitleDeliveryMethod
@@ -218,12 +219,15 @@ fun PlaybackController.applyMediaSegments(
 		// Playback may have ended while the media segments were loading
 		if (!hasFragment()) return@launch
 
+		val controles = fragment?.controles
+		controles?.usarSegmentos(mediaSegments.filter { it.type == MediaSegmentType.RECAP || mediaSegmentRepository.getMediaSegmentAction(it) == MediaSegmentAction.ASK_TO_SKIP })
+
 		for (mediaSegment in mediaSegments) {
 			val action = mediaSegmentRepository.getMediaSegmentAction(mediaSegment)
 
 			when (action) {
 				MediaSegmentAction.SKIP -> addSkipAction(mediaSegment)
-				MediaSegmentAction.ASK_TO_SKIP -> addAskToSkipAction(mediaSegment)
+				MediaSegmentAction.ASK_TO_SKIP -> if (controles == null) addAskToSkipAction(mediaSegment)
 				MediaSegmentAction.NOTHING -> Unit
 			}
 		}

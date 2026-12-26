@@ -41,6 +41,7 @@ import org.jellyfin.androidtv.R;
 import org.jellyfin.androidtv.constant.CustomMessage;
 import org.jellyfin.androidtv.data.repository.CustomMessageRepository;
 import org.jellyfin.androidtv.data.service.BackgroundService;
+import org.jellyfin.androidtv.casa.ControlesCine;
 import org.jellyfin.androidtv.databinding.OverlayTvGuideBinding;
 import org.jellyfin.androidtv.databinding.VlcPlayerInterfaceBinding;
 import org.jellyfin.androidtv.ui.GuideChannelHeader;
@@ -126,6 +127,20 @@ public class CustomPlaybackOverlayFragment extends Fragment implements LiveTvGui
     private boolean navigating = false;
 
     protected LeanbackOverlayFragment leanbackOverlayFragment;
+
+    // Controls of this app, the original ones are only used for live tv
+    @Nullable
+    private ControlesCine controles;
+
+    @Nullable
+    public ControlesCine getControles() {
+        return controles;
+    }
+
+    @Nullable
+    public View getVistaSubtitulos() {
+        return binding == null ? null : binding.exoPlayerView.getSubtitleView();
+    }
 
     private final Lazy<org.jellyfin.sdk.api.client.ApiClient> api = inject(org.jellyfin.sdk.api.client.ApiClient.class);
     private final Lazy<MediaManager> mediaManager = inject(MediaManager.class);
@@ -229,6 +244,8 @@ public class CustomPlaybackOverlayFragment extends Fragment implements LiveTvGui
     public void onDestroyView() {
         super.onDestroyView();
 
+        if (controles != null) controles.cerrar();
+        controles = null;
         binding = null;
         // To fix race condition in hide timer
         mIsVisible = false;
@@ -239,6 +256,9 @@ public class CustomPlaybackOverlayFragment extends Fragment implements LiveTvGui
         super.onActivityCreated(savedInstanceState);
         if (mItemsToPlay == null || mItemsToPlay.isEmpty()) return;
 
+        if (mItemsToPlay.get(0).getType() != BaseItemKind.TV_CHANNEL && mItemsToPlay.get(0).getType() != BaseItemKind.PROGRAM) {
+            controles = new ControlesCine(this, (ViewGroup) binding.getRoot());
+        }
         prepareOverlayFragment();
 
         //pre-load animations
@@ -316,6 +336,7 @@ public class CustomPlaybackOverlayFragment extends Fragment implements LiveTvGui
             leanbackOverlayFragment.initFromView(this);
             leanbackOverlayFragment.mediaInfoChanged();
             leanbackOverlayFragment.setOnKeyInterceptListener(keyListener);
+            leanbackOverlayFragment.setPropio(controles != null);
         }
     }
 
@@ -474,6 +495,14 @@ public class CustomPlaybackOverlayFragment extends Fragment implements LiveTvGui
     private View.OnKeyListener keyListener = new View.OnKeyListener() {
         @Override
         public boolean onKey(View v, int keyCode, KeyEvent event) {
+            if (controles != null) {
+                if (keyCode == KeyEvent.KEYCODE_MEDIA_STOP && event.getAction() == KeyEvent.ACTION_DOWN) {
+                    closePlayer();
+                    return true;
+                }
+                return controles.onKey(keyCode, event);
+            }
+
             if (event.getAction() == KeyEvent.ACTION_DOWN) {
                 if (!mGuideVisible)
                     leanbackOverlayFragment.setShouldShowOverlay(true);
