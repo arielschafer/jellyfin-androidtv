@@ -19,6 +19,7 @@ import org.jellyfin.androidtv.util.apiclient.itemBackdropImages
 import org.jellyfin.androidtv.util.apiclient.itemImages
 import org.jellyfin.androidtv.util.apiclient.parentBackdropImages
 import org.jellyfin.androidtv.util.apiclient.parentImages
+import org.jellyfin.androidtv.util.apiclient.seriesPrimaryImage
 import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.extensions.itemsApi
 import org.jellyfin.sdk.api.client.extensions.tvShowsApi
@@ -61,6 +62,9 @@ data class Titulo(
 	val resumen: String,
 	val imagen: String?,
 	val fondo: String?,
+	val afiche: String?,
+	val logo: String?,
+	val datos: List<String>,
 	val estado: EstadoTitulo,
 	val progreso: Float? = null,
 	val item: BaseItemDto? = null,
@@ -86,6 +90,14 @@ private val GENEROS = listOf(
 	Genero("terror", null, 27, listOf("terror", "horror")),
 	Genero("animación", 16, 16, listOf("animaci", "animation")),
 	Genero("documentales", 99, 99, listOf("documental", "documentary")),
+)
+
+// Names for the genre ids of TMDB
+private val NOMBRES_GENEROS = mapOf(
+	28 to "Acción", 12 to "Aventura", 16 to "Animación", 35 to "Comedia", 80 to "Crimen", 99 to "Documental", 18 to "Drama",
+	10751 to "Familia", 14 to "Fantasía", 36 to "Historia", 27 to "Terror", 10402 to "Música", 9648 to "Misterio", 10749 to "Romance",
+	878 to "Ciencia ficción", 53 to "Suspenso", 10752 to "Bélica", 37 to "Western", 10759 to "Acción y aventura", 10762 to "Infantil",
+	10764 to "Reality", 10765 to "Ciencia ficción y fantasía", 10766 to "Telenovela", 10768 to "Guerra y política",
 )
 
 private const val MAX_FILA = 24
@@ -223,6 +235,13 @@ class Catalogo(
 			resumen = datos.texto("overview").orEmpty(),
 			imagen = (datos.texto("backdropPath") ?: datos.texto("posterPath"))?.let { "https://image.tmdb.org/t/p/w500$it" },
 			fondo = datos.texto("backdropPath")?.let { "https://image.tmdb.org/t/p/w1280$it" },
+			afiche = datos.texto("posterPath")?.let { "https://image.tmdb.org/t/p/w342$it" },
+			logo = null,
+			datos = listOfNotNull(
+				if (tipo == TipoTitulo.SERIE) "Serie" else "Película",
+				(datos["genreIds"] as? kotlinx.serialization.json.JsonArray)?.firstNotNullOfOrNull { NOMBRES_GENEROS[it.toString().toIntOrNull()] },
+				fecha?.year?.toString(),
+			),
 			estado = when {
 				sinEstrenar && pedido -> EstadoTitulo.AGENDADO
 				sinEstrenar -> EstadoTitulo.SIN_ESTRENAR
@@ -270,6 +289,19 @@ class Catalogo(
 			resumen = item.overview.orEmpty(),
 			imagen = imagen?.getUrl(api, fillWidth = 500),
 			fondo = fondo?.getUrl(api, maxWidth = 1280),
+			afiche = (item.seriesPrimaryImage.takeIf { episodio } ?: item.itemImages[ImageType.PRIMARY])?.getUrl(api, fillWidth = 342),
+			logo = (item.itemImages[ImageType.LOGO] ?: item.parentImages[ImageType.LOGO])?.getUrl(api, maxWidth = 400),
+			datos = listOfNotNull(
+				when {
+					episodio || tipo == TipoTitulo.SERIE -> "Serie"
+					tipo == TipoTitulo.PELICULA -> "Película"
+					else -> null
+				},
+				item.genres?.firstOrNull(),
+				item.productionYear?.toString(),
+				item.childCount?.takeIf { it > 0 && item.type == BaseItemKind.SERIES }?.let { if (it == 1) "1 temporada" else "$it temporadas" },
+				item.officialRating,
+			),
 			estado = EstadoTitulo.DISPONIBLE,
 			progreso = if (seguir && duracion > 0 && posicion > 0) (posicion.toFloat() / duracion).coerceIn(0f, 1f) else null,
 			item = item,

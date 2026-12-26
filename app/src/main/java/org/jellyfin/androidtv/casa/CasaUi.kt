@@ -24,7 +24,7 @@ import org.jellyfin.androidtv.ui.base.button.Button
 import org.jellyfin.androidtv.ui.base.button.ButtonDefaults
 
 object CasaColores {
-	val fondo = Color(0xFF15131F)
+	val fondo = Color(0xFF0F0E13)
 	val panel = Color(0xFF211E30)
 	val boton = Color(0xFF3A3553)
 	val control = Color(0xFF332F48)

@@ -3,9 +3,10 @@ from http.server import *
 from urllib.parse import *
 T=[l.split('|') for l in """1399|Game of Thrones|zZqpAXxVSBtxV9qPBcscfXBcL2w|2011~456|The Simpsons|8HHJUncPJ30rmYAuSRYjHpz2B3R|1989~37606|The Amazing World of Gumball|gmO3aezFgDcrhcymhNSJLGZ3CT|2011~1416|Grey's Anatomy|A4NwkQXTXElE5iAsne5RpvS8R2Z|2005~4614|NCIS|rHKRZCBpDFSNc45kzyf665LJYp3|2003~1434|Family Guy|jbTqU6BJMufoMnPSlO4ThrcXs3Y|1999~5920|The Mentalist|rJFqKcmMSttdNP58l0dVzY2NcTA|2008~107113|Only Murders in the Building|5GLTnUnyGVA2jGFFG9VcWRQGlM8|2021~1622|Supernatural|lirPqYLTtd6XZqGn4cS1wiesTq0|2005""".split('~')]
 M=[l.split('|') for l in """969681|Spider-Man: Brand New Day|subj7knTn4DeS6KS7qI66EQKe9i|2027~771|Home Alone|ih2xVgeMS8R5WUetYE8Mr9hVTlB|1990~693134|Dune: Part Two|24Ov8wnusgnzXwjV1eDm0Lzo5da|2024~438631|Dune|fAccm71iLrz8MTZ5ite2hgWV7I4|2021~299536|Avengers: Infinity War|mDfJG3LC3Dqb67AZ52x3Z0jU0uB|2018~157336|Interstellar|8sNiAPPYU14PUepFNeSNGUTiHW|2014~27205|Inception|8ZTVqvKDQ8emSGUEMjsS4yHAwrp|2010""".split('~')]
+P={}
 luces={'luz':True,'veladores':False,'aire':True,'ventilador':False};aire=24
 def it(x,tv):
-    d={'id':int(x[0]),'mediaType':'tv' if tv else 'movie','backdropPath':'/'+x[2]+'.jpg','overview':'Texto de prueba para ver cómo queda el resumen en la pantalla de la tele, con dos o tres renglones de largo como los reales.','name' if tv else 'title':x[1],'firstAirDate' if tv else 'releaseDate':x[3]+'-02-10'}
+    d={'id':int(x[0]),'mediaType':'tv' if tv else 'movie','backdropPath':'/'+x[2]+'.jpg','posterPath':P.get(x[0]),'genreIds':[18],'overview':'Texto de prueba para ver cómo queda el resumen en la pantalla de la tele, con dos o tres renglones de largo como los reales.','name' if tv else 'title':x[1],'firstAirDate' if tv else 'releaseDate':x[3]+'-02-10'}
     if x[0]=='456': d['mediaInfo']={'status':3,'downloadStatus':[{'size':1000,'sizeLeft':360}]}
     if x[0]=='1416': d['mediaInfo']={'status':3,'downloadStatus':[]}
     return d
