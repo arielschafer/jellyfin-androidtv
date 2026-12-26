@@ -14,6 +14,10 @@ if ! command -v python3 >/dev/null; then
 	echo "Instalando Python…"
 	apt-get update -qq && apt-get install -y -qq python3 >/dev/null
 fi
+if ! command -v bsdtar >/dev/null; then
+	echo "Instalando lo necesario para abrir subtítulos comprimidos…"
+	(apt-get update -qq && apt-get install -y -qq libarchive-tools >/dev/null) || echo "No se pudo; los que vengan en .rar no se van a poder abrir."
+fi
 
 cat > /usr/local/bin/cine-vivo.py <<'FIN_DEL_PROGRAMA'
 #!/usr/bin/env python3
@@ -22,12 +26,17 @@ import http.cookiejar
 import json
 import os
 import re
+import shutil
+import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import zipfile
+from io import BytesIO
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -196,6 +205,146 @@ def vigilar():
         time.sleep(2 if any(time.time() - v.usado < 30 for v in videos.values()) else 6)
 
 
+SUBX = CONF.get('subx', 'https://subx-api.duckdns.org')
+FAMILIAS = (('web', r'web|amzn|dsnp|hmax|atvp|\bnf\b|hulu|pcok|pmtp'), ('hdtv', r'hdtv|pdtv'), ('disco', r'blu-?ray|b[dr]-?rip|bdremux'), ('dvd', r'dvd'))
+GRANDE = 8_000_000
+guardados = {}
+buscando = threading.Lock()
+
+
+def familia(texto):
+    return {nombre for nombre, patron in FAMILIAS if re.search(patron, texto, re.I)}
+
+
+def grupo(version):
+    m = re.search(r'-\s*([A-Za-z0-9]{2,20})(?:\[[^\]]*\])?(?:\.\w{3})?$', version.strip())
+    return m[1].lower() if m else None
+
+
+def parecido(version, texto):
+    """2: hecho para la misma versión, 1: del mismo origen, 0: no se sabe, -1: de otro origen."""
+    g = grupo(version)
+    if g and re.search(r'(?<![a-z0-9])' + re.escape(g) + r'(?![a-z0-9])', texto, re.I):
+        return 2
+    mia, suya = familia(version), familia(texto)
+    if not mia or not suya:
+        return 0
+    return 1 if mia & suya else -1
+
+
+def subx(clave, ruta, **datos):
+    url = SUBX + '/api/subtitles/' + ruta + ('?' + urllib.parse.urlencode(datos) if datos else '')
+    pedido = urllib.request.Request(url, headers={'Authorization': 'Bearer ' + clave, 'User-Agent': 'cine-vivo/1.0'})
+    try:
+        with urllib.request.urlopen(pedido, timeout=15) as resp:
+            return resp.read(GRANDE)
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            return None
+        if e.code in (401, 403):
+            raise OSError('SubX no aceptó la clave')
+        if e.code == 429:
+            raise OSError('SubX pide esperar un poco')
+        raise OSError(f'SubX respondió {e.code}')
+
+
+def abrir_texto(datos):
+    for codigo in ('utf-8-sig', 'utf-16') if datos[:2] in (b'\xff\xfe', b'\xfe\xff') else ('utf-8-sig',):
+        try:
+            return datos.decode(codigo)
+        except UnicodeDecodeError:
+            pass
+    return datos.decode('cp1252', errors='replace')
+
+
+def archivos_srt(datos):
+    """Devuelve (nombre, contenido) de cada subtítulo, venga suelto o comprimido."""
+    if datos[:2] == b'PK':
+        with zipfile.ZipFile(BytesIO(datos)) as z:
+            return [(i.filename, z.read(i)) for i in z.infolist() if i.filename.lower().endswith('.srt') and i.file_size < GRANDE][:60]
+    if datos[:4] == b'Rar!' or datos[:2] == b'7z':
+        if not shutil.which('bsdtar'):
+            return []
+        with tempfile.TemporaryDirectory() as carpeta:
+            with open(carpeta + '/s', 'wb') as f:
+                f.write(datos)
+            subprocess.run(['bsdtar', '-xf', 's', '--no-same-owner', '--no-same-permissions', '*.[sS][rR][tT]'], cwd=carpeta, timeout=20, capture_output=True)
+            salida = []
+            for raiz, _, nombres in os.walk(carpeta):
+                for n in nombres:
+                    ruta = os.path.join(raiz, n)
+                    if n.lower().endswith('.srt') and os.path.isfile(ruta) and not os.path.islink(ruta) and os.path.getsize(ruta) < GRANDE:
+                        salida.append((n, open(ruta, 'rb').read()))
+            return salida[:60]
+    return [('', datos)] if b'-->' in datos else []
+
+
+def es_capitulo(nombre, temporada, episodio):
+    m = re.search(r's(\d{1,2})[ ._-]*e(\d{1,3})|(?<!\d)(\d{1,2})x(\d{1,3})(?!\d)', nombre, re.I)
+    return None if not m else (int(m[1] or m[3]), int(m[2] or m[4])) == (temporada, episodio)
+
+
+def buscar_subtitulo(clave, d):
+    temporada, episodio = d.get('temporada'), d.get('episodio')
+    capitulo = temporada is not None and episodio is not None
+    version = str(d.get('version') or '')
+    titulo = re.sub(r'\s+', ' ', re.sub(r"[._:]+", ' ', str(d.get('titulo') or ''))).strip()
+    fijos = {'limit': 100, 'video_type': 'episode' if capitulo else 'movie'}
+    if capitulo:
+        fijos.update(season=temporada, episode=episodio)
+    intentos = []
+    if d.get('imdb'):
+        intentos.append({'imdb_id': d['imdb']})
+    if titulo:
+        intentos.append({'title': titulo})
+        if capitulo:
+            intentos.append({'title': titulo, 'episode': None})  # Temporadas completas
+        intentos.append({'query': f'{titulo} S{temporada:02d}E{episodio:02d}' if capitulo else titulo})
+    items = []
+    for i in intentos:
+        datos = subx(clave, 'search', **{k: v for k, v in {**fijos, **i}.items() if v is not None})
+        items = json.loads(datos).get('items') or [] if datos else []
+        if capitulo:
+            items = [x for x in items if x.get('season') in (None, temporada) and x.get('episode') in (None, episodio)
+                     and es_capitulo(str(x.get('title')), temporada, episodio) is not False]
+        elif d.get('anio'):
+            items = [x for x in items if not x.get('year') or abs(int(x['year']) - int(d['anio'])) <= 1]
+        if items:
+            break
+    if not items:
+        return {'ok': False, 'mensaje': 'Todavía no hay subtítulo en Subdivx'}
+    texto = lambda x: f"{x.get('title') or ''} {x.get('description') or ''}"
+    items.sort(key=lambda x: (parecido(version, texto(x)), int(x.get('downloads') or 0)), reverse=True)
+    for x in items[:4]:
+        datos = subx(clave, urllib.parse.quote(str(x['id'])) + '/download')
+        archivos = archivos_srt(datos or b'')
+        if capitulo and len(archivos) > 1:
+            archivos = [a for a in archivos if es_capitulo(a[0], temporada, episodio)]
+        archivos = [a for a in archivos if '-->' in abrir_texto(a[1])]
+        if archivos:
+            nombre, contenido = max(archivos, key=lambda a: (parecido(version, a[0]), 'forz' not in a[0].lower() and 'forced' not in a[0].lower()))
+            ficha, suyo = parecido(version, texto(x)), parecido(version, nombre)
+            return {'ok': True, 'texto': abrir_texto(contenido), 'parecido': 2 if 2 in (ficha, suyo) else suyo or ficha,
+                    'detalle': texto(x)[:200], 'candidatos': len(items)}
+    return {'ok': False, 'mensaje': 'No pude abrir los subtítulos que encontré', 'candidatos': len(items)}
+
+
+def subtitulo(clave, d):
+    llave = json.dumps(d, sort_keys=True)
+    with buscando:
+        for k, (vence, _) in list(guardados.items()):
+            if vence < time.time():
+                del guardados[k]
+        if llave not in guardados:
+            try:
+                r = buscar_subtitulo(clave, d)
+                guardados[llave] = (time.time() + (7200 if r['ok'] else 300), r)
+            except Exception as e:
+                print('SubX:', e, flush=True)
+                return {'ok': False, 'mensaje': str(e)[:120]}
+        return guardados[llave][1]
+
+
 class Atender(BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
     timeout = 900
@@ -214,6 +363,18 @@ class Atender(BaseHTTPRequestHandler):
 
     def do_HEAD(self):
         self.do_GET()
+
+    def do_POST(self):
+        largo = int(self.headers.get('Content-Length') or 0)
+        clave = self.headers.get('X-Clave', '').strip()
+        if self.path != '/subtitulo' or not 0 < largo < 20_000 or not re.fullmatch(r'[\x21-\x7e]+', clave):
+            self.close_connection = True
+            return self.responder(400, {'ok': False, 'mensaje': 'Falta la clave de SubX' if not clave else 'Pedido inválido'})
+        try:
+            datos = json.loads(self.rfile.read(largo))
+        except ValueError:
+            return self.responder(400, {'ok': False, 'mensaje': 'Pedido inválido'})
+        self.responder(200, subtitulo(clave, datos if isinstance(datos, dict) else {}))
 
     def do_GET(self):
         ruta = self.path.split('?')[0]

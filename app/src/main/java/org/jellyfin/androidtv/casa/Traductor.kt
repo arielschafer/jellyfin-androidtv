@@ -34,7 +34,7 @@ fun idiomaTraducible(idioma: String?): String? {
 	return TranslateLanguage.fromLanguageTag(corto)?.takeIf { it != TranslateLanguage.SPANISH }
 }
 
-private suspend fun <T> Task<T>.esperar(): T = suspendCancellableCoroutine { continuation ->
+internal suspend fun <T> Task<T>.esperar(): T = suspendCancellableCoroutine { continuation ->
 	addOnSuccessListener { continuation.resume(it) }
 	addOnFailureListener { continuation.resumeWithException(it) }
 	addOnCanceledListener { continuation.cancel() }
