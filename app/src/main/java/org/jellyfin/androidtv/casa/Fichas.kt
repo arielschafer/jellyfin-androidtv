@@ -152,11 +152,12 @@ class Fichas(
 				datos != null -> catalogo.deSeerr(datos, tipo)
 				else -> null
 			} ?: throw CasaException("No se encontró este título")
+			val castellano = datos?.castellano()?.takeIf { item != null }
 			val fondo = if (item != null) catalogo.fondoGrande(item) else null
 			val ficha = Ficha(
 				tipo = tipo,
 				tmdb = tmdb ?: titulo.tmdb,
-				titulo = titulo,
+				titulo = if (castellano != null) titulo.copy(nombre = castellano.nombre, resumen = castellano.resumen) else titulo,
 				item = item,
 				siguiente = siguiente,
 				temporadas = if (tipo == TipoTitulo.SERIE) temporadas(capitulos, datos) else emptyList(),
@@ -195,6 +196,13 @@ class Fichas(
 		if (itemId != null && numero != null && casa.conectada.value) {
 			val nuevos = intentar { catalogo.seerr("${tipo.ruta}/$numero") }.getOrNull()
 			if (nuevos != null) armar(item, capitulos, nuevos, siguiente)
+			if (nuevos != null && tipo == TipoTitulo.SERIE && siguiente != null) {
+				val texto = intentar { catalogo.seerr("tv/$numero/season/${siguiente.parentIndexNumber ?: 1}") }.getOrNull()
+					?.lista("episodes")
+					?.firstOrNull { it.numero("episodeNumber") == siguiente.indexNumber }
+					?.castellano()
+				if (texto != null) armar(item, capitulos, nuevos, siguiente.copy(name = texto.nombre, overview = texto.resumen))
+			}
 		}
 	}.flowOn(Dispatchers.Default)
 
@@ -210,11 +218,13 @@ class Fichas(
 	fun capitulosPropios(temporada: Temporada) = combinar(temporada, emptyList())
 
 	private fun combinar(temporada: Temporada, seerr: List<JsonObject>): List<Capitulo> {
+		val castellano = seerr.associate { it.numero("episodeNumber") to it.castellano() }
 		val propios = temporada.propios.map { item ->
+			val texto = castellano[item.indexNumber]
 			Capitulo(
 				numero = item.indexNumber ?: 0,
-				nombre = item.name.orEmpty(),
-				resumen = item.overview.orEmpty(),
+				nombre = texto?.nombre ?: item.name.orEmpty(),
+				resumen = texto?.resumen ?: item.overview.orEmpty(),
 				minutos = item.runTimeTicks?.let { (it / TICKS_PER_MINUTE).toInt() }?.takeIf { it > 0 },
 				imagen = item.itemImages[ImageType.PRIMARY]?.getUrl(api, fillWidth = 430),
 				item = item,

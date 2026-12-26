@@ -221,7 +221,7 @@ fun resumenDatos(ficha: Ficha, corto: Boolean = false): String {
 	val datos = ficha.datos
 	val temporadas = ficha.temporadas.filter { it.numero > 0 && it.capitulos > 0 && !it.sinEstrenar }.ifEmpty { ficha.temporadas }
 	val ticks = ficha.item?.runTimeTicks?.takeIf { ficha.tipo == TipoTitulo.PELICULA }
-	val genero = ficha.item?.genres?.firstOrNull() ?: datos?.lista("genres")?.firstOrNull()?.texto("name")
+	val genero = ficha.item?.genres?.firstOrNull()?.let(::generoEnCastellano) ?: datos?.lista("genres")?.firstOrNull()?.texto("name")
 	return listOfNotNull(
 		(ficha.item?.productionYear ?: (datos?.texto("firstAirDate") ?: datos?.texto("releaseDate"))?.fecha()?.year)?.toString(),
 		genero.takeIf { !corto },

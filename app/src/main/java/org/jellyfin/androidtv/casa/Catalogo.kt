@@ -38,6 +38,7 @@ import java.net.URLEncoder
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
 enum class Seccion(val texto: String) {
@@ -153,6 +154,8 @@ class Catalogo(
 	fun vencerMiCine() {
 		cargadas.remove(Seccion.MI_CINE)
 	}
+
+	fun serieTmdb(item: UUID?) = if (item == null) null else biblioteca.values.firstOrNull { it.id == item }?.tmdb()
 
 	fun ultimas(seccion: Seccion) = ultimas[seccion].orEmpty()
 
@@ -318,7 +321,7 @@ class Catalogo(
 					tipo == TipoTitulo.PELICULA -> "Película"
 					else -> null
 				},
-				item.genres?.firstOrNull(),
+				item.genres?.firstOrNull()?.let(::generoEnCastellano),
 				item.productionYear?.toString(),
 				item.childCount?.takeIf { it > 0 && item.type == BaseItemKind.SERIES }?.let { if (it == 1) "1 temporada" else "$it temporadas" },
 				item.officialRating,

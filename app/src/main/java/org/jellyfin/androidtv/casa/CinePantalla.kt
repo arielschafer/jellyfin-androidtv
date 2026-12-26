@@ -534,7 +534,8 @@ private fun VerMas(onFocus: (Boolean) -> Unit, onClick: () -> Unit, modifier: Mo
 }
 
 @Composable
-private fun Descripcion(titulo: Titulo) {
+private fun Descripcion(original: Titulo) {
+	val titulo = original.enCastellano()
 	Column(
 		modifier = Modifier
 			.padding(start = MARGEN + 4.dp, top = 9.dp)
@@ -613,6 +614,7 @@ private fun Afiche(
 	onLongClick: () -> Unit,
 	modifier: Modifier = Modifier,
 ) {
+	var cargada by remember(titulo.afiche) { mutableStateOf(false) }
 	var focused by remember { mutableStateOf(false) }
 	val foco = animateFloatAsState(if (focused) 1f else 0f, tween(120))
 	val ancho = animateDpAsState(if (abierto) ANCHO_ABIERTA else ANCHO_AFICHE, tween(DURACION, easing = FastOutSlowInEasing))
@@ -637,11 +639,12 @@ private fun Afiche(
 	) {
 		AsyncImage(
 			model = rememberImagen(titulo.afiche ?: titulo.imagen, ANCHO_AFICHE, ALTO_AFICHE),
+			onSuccess = { cargada = true },
 			contentDescription = titulo.nombre,
 			contentScale = ContentScale.Crop,
 			modifier = Modifier.size(ANCHO_AFICHE, ALTO_AFICHE),
 		)
-		if (titulo.afiche == null) Text(
+		if (titulo.afiche == null || !cargada) Text(
 			titulo.nombre,
 			color = Color.White,
 			fontSize = 14.sp,
@@ -665,7 +668,8 @@ private fun Afiche(
 }
 
 @Composable
-private fun Panoramica(titulo: Titulo, modifier: Modifier = Modifier) {
+private fun Panoramica(original: Titulo, modifier: Modifier = Modifier) {
+	val titulo = original.enCastellano(pedir = false)
 	Box(
 		modifier
 			.requiredSize(ANCHO_ABIERTA, ALTO_AFICHE)
@@ -718,6 +722,7 @@ fun AficheGrilla(
 	modifier: Modifier = Modifier,
 	onFocus: () -> Unit = {},
 ) {
+	var cargada by remember(titulo.afiche) { mutableStateOf(false) }
 	var focused by remember { mutableStateOf(false) }
 	val foco = animateFloatAsState(if (focused) 1f else 0f, tween(120))
 	Box(
@@ -734,11 +739,12 @@ fun AficheGrilla(
 	) {
 		AsyncImage(
 			model = rememberImagen(titulo.afiche ?: titulo.imagen, ancho, alto),
+			onSuccess = { cargada = true },
 			contentDescription = titulo.nombre,
 			contentScale = ContentScale.Crop,
 			modifier = Modifier.fillMaxSize(),
 		)
-		if (titulo.afiche == null) Text(
+		if (titulo.afiche == null || !cargada) Text(
 			titulo.nombre,
 			color = Color.White,
 			fontSize = 14.sp,

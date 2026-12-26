@@ -26,6 +26,7 @@ class TrailerFragment : Fragment() {
 	companion object {
 		const val VIDEO = "video"
 		private const val SEEK_SECONDS = 10
+		private const val YOUTUBE_TV = "com.google.android.youtube.tv"
 		private val VIDEO_REGEX = Regex("[A-Za-z0-9_-]{11}")
 	}
 
@@ -117,7 +118,12 @@ class TrailerFragment : Fragment() {
 
 	private fun abrirAfuera(video: String) {
 		if (cerrado || !isAdded) return
-		val abierto = runCatching { startActivity(Intent(Intent.ACTION_VIEW, "https://youtube.com/watch?v=$video".toUri())) }.isSuccess
+		val url = "https://www.youtube.com/watch?v=$video".toUri()
+		val abierto = listOf(
+			Intent(Intent.ACTION_VIEW, url).setPackage(YOUTUBE_TV),
+			Intent(Intent.ACTION_VIEW, "vnd.youtube:$video".toUri()),
+			Intent(Intent.ACTION_VIEW, url),
+		).any { intent -> runCatching { startActivity(intent) }.onFailure { Timber.w(it, "Unable to open YouTube") }.isSuccess }
 		if (!abierto) Toast.makeText(requireContext(), "Este tráiler no se puede reproducir", Toast.LENGTH_LONG).show()
 		cerrar()
 	}
