@@ -93,7 +93,7 @@ private val PRIMERAS = listOf(Plataforma("Netflix", NETFLIX, 213))
 private val ULTIMAS = listOf(
 	Plataforma("Crunchyroll", 283, 1112),
 	Plataforma("Hulu", null, 453),
-	Plataforma("Peacock", null, 3353),
+	Plataforma("AMC", null, 174),
 )
 
 private data class Plataformas(val region: String, val lista: List<Plataforma>, val excluir: List<Int>) {

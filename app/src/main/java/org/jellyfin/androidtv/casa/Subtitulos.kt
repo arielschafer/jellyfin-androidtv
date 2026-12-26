@@ -1,7 +1,6 @@
 package org.jellyfin.androidtv.casa
 
 import android.content.Context
-import android.util.Base64
 import android.view.Gravity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -40,16 +39,15 @@ import org.jellyfin.androidtv.ui.playback.reiniciarConSubtitulo
 import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.extensions.itemRefreshApi
 import org.jellyfin.sdk.api.client.extensions.subtitleApi
-import org.jellyfin.sdk.api.client.extensions.userApi
 import org.jellyfin.sdk.api.client.extensions.userLibraryApi
 import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.MediaStream
 import org.jellyfin.sdk.model.api.MediaStreamType
 import org.jellyfin.sdk.model.api.MetadataRefreshMode
-import org.jellyfin.sdk.model.api.UploadSubtitleDto
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
+import java.io.File
 import java.net.URL
 
 private const val POLL = 3_000L
@@ -71,6 +69,7 @@ private data class ArchivoSubtitulo(val idioma: String, val path: String, val pe
  * Searches subtitles using Bazarr (through Home Assistant) and waits until Jellyfin knows about them.
  */
 private class BuscadorSubtitulos(
+	private val context: Context,
 	private val casa: CasaApi,
 	private val controller: PlaybackController,
 ) : KoinComponent {
@@ -95,10 +94,10 @@ private class BuscadorSubtitulos(
 		}
 	}
 
-	private suspend fun llamar(video: Map<String, JsonPrimitive>, paso: String, idioma: String? = null): JsonObject {
+	private suspend fun llamar(video: Map<String, JsonPrimitive>, paso: String, idioma: String? = null, texto: String? = null): JsonObject {
 		val respuesta = casa.script(
 			"cine_subtitulo",
-			JsonObject(video + ("paso" to JsonPrimitive(paso)) + (idioma?.let { mapOf("idioma" to JsonPrimitive(it)) }.orEmpty())),
+			JsonObject(video + ("paso" to JsonPrimitive(paso)) + (idioma?.let { mapOf("idioma" to JsonPrimitive(it)) }.orEmpty()) + (texto?.let { mapOf("texto" to JsonPrimitive(it)) }.orEmpty())),
 			timeout = 250_000,
 		)
 		if (!respuesta.booleano("ok")) throw CasaException(respuesta.texto("mensaje") ?: "Bazarr no pudo hacerlo")
@@ -196,14 +195,9 @@ private class BuscadorSubtitulos(
 		val fuente = requireNotNull(controller.currentMediaSource?.id) { "Missing media source" }
 		avisar("Buscando un subtítulo para traducir…")
 
-		val policy = withContext(Dispatchers.IO) { api.userApi.getCurrentUser().content }.policy
-		if (policy != null && !policy.isAdministrator && !policy.enableSubtitleManagement) {
-			throw CasaException("Falta un permiso. En Jellyfin, el usuario de la tele tiene que poder administrar subtítulos")
-		}
-
+		val video = datosVideo(item)
 		var original = traducible(item)
 		if (original == null) {
-			val video = datosVideo(item)
 			suspend fun descargado() = intentar { (llamar(video, "estado")["fuentes"] as? JsonArray).orEmpty().isNotEmpty() }.getOrDefault(false)
 
 			var hay = descargado()
@@ -229,32 +223,23 @@ private class BuscadorSubtitulos(
 		}
 		if (original == null) throw CasaException("Jellyfin todavía no ve el subtítulo original. Probá de nuevo en unos minutos")
 
-		val url = api.subtitleApi.getSubtitleUrl(item.id, fuente, original.index, "srt")
-		val texto = withContext(Dispatchers.IO) { URL(url).openStream().use { it.readBytes().decodeToString() } }
-		val traducido = Traductor.traducir(texto, requireNotNull(idiomaTraducible(original.language)), avisar)
+		// Keep the translation, so it isn't lost when it can't be stored
+		val guardado = File(context.cacheDir, "traducido-${item.id}-${original.index}.srt")
+		val traducido = withContext(Dispatchers.IO) { if (guardado.exists()) guardado.readText() else null } ?: run {
+			val url = api.subtitleApi.getSubtitleUrl(item.id, fuente, original.index, "srt")
+			val texto = withContext(Dispatchers.IO) { URL(url).openStream().use { it.readBytes().decodeToString() } }
+			Traductor.traducir(texto, requireNotNull(idiomaTraducible(original.language)), avisar)
+				.also { withContext(Dispatchers.IO) { guardado.writeText(it) } }
+		}
 
-		avisar("Agregándolo a Jellyfin…")
-		val antes = subtitulos(item).mapNotNull { it.path }.toSet()
-		withContext(Dispatchers.IO) {
-			api.subtitleApi.uploadSubtitle(
-				itemId = item.id,
-				data = UploadSubtitleDto(
-					language = "spa",
-					format = "srt",
-					isForced = false,
-					isHearingImpaired = false,
-					data = Base64.encodeToString(traducido.encodeToByteArray(), Base64.NO_WRAP),
-				),
-			)
-		}
-		var nuevo: MediaStream? = null
-		val limite = System.currentTimeMillis() + JELLYFIN_TIMEOUT
-		while (nuevo == null && System.currentTimeMillis() < limite) {
-			delay(POLL)
-			nuevo = subtitulos(item).firstOrNull { it.isExternal && it.path != null && it.path !in antes && it.language in listOf("spa", "es") }
-		}
-		if (nuevo == null) throw CasaException("Quedó traducido, pero Jellyfin todavía no lo ve. Va a aparecer en unos minutos")
-		if (controller.currentlyPlayingItem?.id == item.id) controller.reiniciarConSubtitulo(nuevo)
+		// Bazarr is allowed to write next to the video, Jellyfin might not
+		avisar("Guardando el subtítulo…")
+		val antes = intentar { llamar(video, "estado").archivos() }.getOrDefault(emptySet())
+		llamar(video, "guardar", texto = traducido)
+		val archivos = esperar(video)
+		val nuevo = (archivos - antes).firstOrNull() ?: archivos.firstOrNull { it.idioma == "es" }
+			?: throw CasaException("Bazarr recibió el subtítulo, pero no lo guardó")
+		usar(item, nuevo, avisar)
 		return "Subtítulo traducido y agregado"
 	}
 
@@ -284,7 +269,7 @@ private class BuscadorSubtitulos(
 fun mostrarSubtitulos(context: Context, casa: CasaApi, controller: PlaybackController) = dialogoCasa(
 	context = context,
 	gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL,
-) { cerrar -> SubtitulosContenido(remember { BuscadorSubtitulos(casa, controller) }, cerrar) }.apply { show() }
+) { cerrar -> SubtitulosContenido(remember { BuscadorSubtitulos(context.applicationContext, casa, controller) }, cerrar) }.apply { show() }
 
 @Composable
 private fun SubtitulosContenido(buscador: BuscadorSubtitulos, cerrar: () -> Unit) {
@@ -304,7 +289,10 @@ private fun SubtitulosContenido(buscador: BuscadorSubtitulos, cerrar: () -> Unit
 				{ it },
 				{ error ->
 					traducible = error is SinSubtitulosException
-					if (error is SinSubtitulosException) error.message.orEmpty() else error.mensajeCasa()
+					when (error) {
+						is SinSubtitulosException, is CasaException -> error.message.orEmpty()
+						else -> "Algo falló: ${error.message ?: error.javaClass.simpleName}"
+					}
 				},
 			)
 			trabajando = false
