@@ -6,17 +6,15 @@ import android.view.LayoutInflater
 import android.view.ViewGroup
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.BringIntoViewSpec
@@ -30,13 +28,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -45,15 +43,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
@@ -66,8 +66,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
@@ -76,14 +78,20 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.fragment.app.Fragment
 import androidx.fragment.compose.content
+import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.size.Precision
+import kotlin.math.floor
+import kotlin.math.roundToInt
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
@@ -109,13 +117,20 @@ import org.koin.compose.viewmodel.koinActivityViewModel
 
 val MARGEN = 42.dp
 private val ALTO_ENCABEZADO = 34.dp
-private val ANCHO_PANTALLA = 960.dp
 private val ALTO_AFICHE = 204.dp
 private val ANCHO_AFICHE = 136.dp
 private val ANCHO_ABIERTA = 362.dp
 private val ALTO_FILA = 340.dp
-private const val DURACION = 240
-private const val ESPERA_APERTURA = 130L
+private val SEPARACION = 10.dp
+private const val AFICHES_VISIBLES = 8
+private const val DURACION = 350
+private const val APAGADO = 40
+private const val ENCENDIDO = 180
+private const val ESPERA_PRECARGA = 200L
+private const val ESPERA_PREVIA = 900L
+
+// Fast at first, with a long slow end
+private val FRENADO = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 private const val VER_MAS = "ver-mas"
 private const val FOCUS_RETRY_DELAY = 120L
 private const val RETRY_DELAY = 5_000L
@@ -340,7 +355,8 @@ fun CinePantalla(seccion: Seccion) {
 			}
 	) {
 		val vertical = rememberPosicionFija(ALTO_ENCABEZADO)
-		CompositionLocalProvider(LocalBringIntoViewSpec provides vertical) {
+		val previa = rememberVistaPrevia()
+		CompositionLocalProvider(LocalBringIntoViewSpec provides vertical, LocalVistaPrevia provides previa) {
 			LazyColumn(
 				state = listState,
 				contentPadding = PaddingValues(bottom = 200.dp),
@@ -406,7 +422,7 @@ fun Fondo(titulo: Titulo?) {
 }
 
 /**
- * A row of posters. The focused poster opens to a wide image and shows its description below, always at the start of the row.
+ * A row of posters. The frame for the selected title always stays at the start of the row, the posters slide behind it.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -419,51 +435,60 @@ private fun FilaTitulos(
 	onLongClick: (Titulo) -> Unit,
 	onVerMas: () -> Unit,
 ) {
-	val posicionInicial = remember {
-		if (inicial == VER_MAS) fila.titulos.size else fila.titulos.indexOfFirst { it.clave == inicial }.coerceAtLeast(0)
-	}
-	val listState = rememberLazyListState(posicionInicial)
-	var enfocada by remember { mutableStateOf<String?>(null) }
-	var abierta by remember { mutableStateOf<String?>(null) }
-	var descripta by remember { mutableStateOf<Titulo?>(null) }
+	val previa = LocalVistaPrevia.current
+	val context = LocalContext.current
+	val density = LocalDensity.current
+	val total = fila.titulos.size + if (fila.verMas) 1 else 0
+	fun claveDe(indice: Int) = fila.titulos.getOrNull(indice)?.clave ?: VER_MAS
 
-	// The width of the cards changes while moving, so scroll to the card itself instead of to a distance
-	LaunchedEffect(enfocada) {
-		val indice = if (enfocada == VER_MAS) fila.titulos.size else fila.titulos.indexOfFirst { it.clave == enfocada }
-		if (indice < 0) {
-			abierta = null
-			return@LaunchedEffect
+	var elegida by rememberSaveable { mutableStateOf(inicial ?: claveDe(0)) }
+	val indice = when (elegida) {
+		VER_MAS -> total - 1
+		else -> fila.titulos.indexOfFirst { it.clave == elegida }.coerceAtLeast(0)
+	}
+	var conTecla by remember { mutableStateOf(false) }
+	val posicion = remember { Animatable(indice.toFloat()) }
+	var enfocada by remember { mutableStateOf(false) }
+	val foco = animateFloatAsState(if (enfocada) 1f else 0f, tween(DURACION, easing = FRENADO))
+	val conMarco by remember { derivedStateOf { foco.value > 0f } }
+
+	// The frame goes dark, changes its content and lights up again
+	var mostrado by remember { mutableIntStateOf(indice) }
+	val luz = remember { Animatable(1f) }
+
+	LaunchedEffect(indice) {
+		if (conTecla) posicion.animateTo(indice.toFloat(), tween(DURACION, easing = FRENADO))
+		else posicion.snapTo(indice.toFloat())
+	}
+	LaunchedEffect(indice) {
+		if (mostrado != indice) {
+			luz.animateTo(0f, tween(APAGADO, easing = LinearEasing))
+			mostrado = indice
 		}
-		launch {
-			// Don't open titles while moving through the row
-			abierta = null
-			delay(ESPERA_APERTURA)
-			abierta = enfocada
-			descripta = fila.titulos.getOrNull(indice)
+		luz.animateTo(1f, tween(ENCENDIDO, easing = LinearOutSlowInEasing))
+	}
+	LaunchedEffect(indice, enfocada) {
+		if (!enfocada) return@LaunchedEffect
+		delay(ESPERA_PRECARGA)
+		for (cercano in listOf(indice + 1, indice + 2, indice - 1)) fila.titulos.getOrNull(cercano)?.let { titulo ->
+			pedidoImagen(context, density, titulo.fondo ?: titulo.imagen, ANCHO_ABIERTA, ALTO_AFICHE)?.let(SingletonImageLoader.get(context)::enqueue)
 		}
-		listState.animateScrollToItem(indice)
+		delay(ESPERA_PREVIA)
+		try {
+			fila.titulos.getOrNull(indice)?.let { previa?.mostrar(it) }
+			awaitCancellation()
+		} finally {
+			previa?.parar()
+		}
 	}
 
-	// Scrolling is handled above
-	val sinDesplazar = remember {
-		object : BringIntoViewSpec {
-			override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float) = 0f
-		}
-	}
-
-	fun foco(clave: String, focused: Boolean) {
-		if (focused) {
-			enfocada = clave
-			onFocus(clave)
-		} else if (enfocada == clave) {
-			enfocada = null
-		}
-	}
+	val marco = fila.titulos.firstNotNullOfOrNull { requester(it.clave) } ?: requester(VER_MAS)
+	val primera by remember { derivedStateOf { floor(posicion.value).toInt() - 1 } }
 
 	Column(Modifier.height(ALTO_FILA)) {
 		Text(
 			fila.titulo,
-			color = if (enfocada != null) Color.White else Color(0xFFBDBAC8),
+			color = if (enfocada) Color.White else Color(0xFFBDBAC8),
 			fontSize = 17.sp,
 			fontWeight = FontWeight.Bold,
 			maxLines = 1,
@@ -471,76 +496,95 @@ private fun FilaTitulos(
 				.height(ALTO_ENCABEZADO)
 				.padding(start = MARGEN, top = 4.dp),
 		)
-		CompositionLocalProvider(LocalBringIntoViewSpec provides sinDesplazar) {
-			LazyRow(
-				state = listState,
-				// Enough space to align the last title before it is opened
-				contentPadding = PaddingValues(start = MARGEN, end = ANCHO_PANTALLA - MARGEN - ANCHO_AFICHE),
-				horizontalArrangement = Arrangement.spacedBy(10.dp),
+		Box(
+			Modifier
+				.fillMaxWidth()
+				.height(ALTO_AFICHE)
+				.clipToBounds()
+		) {
+			// A few posters more than visible, so they are ready before they appear
+			for (numero in primera.coerceAtLeast(0)..(primera + AFICHES_VISIBLES).coerceAtMost(total - 1)) key(claveDe(numero)) {
+				Afiche(
+					titulo = fila.titulos.getOrNull(numero),
+					modifier = Modifier.offset {
+						val distancia = numero - posicion.value
+						val paso = (ANCHO_AFICHE + SEPARACION).toPx()
+						val extra = (ANCHO_ABIERTA - ANCHO_AFICHE).toPx() * foco.value
+						val x = MARGEN.toPx() + distancia * paso + if (distancia > 0f) extra else 0f
+						IntOffset(x.roundToInt(), 0)
+					},
+				)
+			}
+			Box(
 				modifier = Modifier
-					.height(ALTO_AFICHE)
-					.focusRestorer()
-					.onPreviewKeyEvent { event ->
-						// Stay in the row when there are no more titles
-						when (event.key) {
-							Key.DirectionLeft -> enfocada == fila.titulos.first().clave
-							Key.DirectionRight -> enfocada == if (fila.verMas) VER_MAS else fila.titulos.last().clave
-							else -> false
-						}
+					.padding(start = MARGEN)
+					.layout { measurable, _ ->
+						val ancho = ANCHO_AFICHE + (ANCHO_ABIERTA - ANCHO_AFICHE) * foco.value
+						val placeable = measurable.measure(Constraints.fixed(ancho.roundToPx(), ALTO_AFICHE.roundToPx()))
+						layout(placeable.width, placeable.height) { placeable.place(0, 0) }
 					}
-					.focusGroup(),
+					.graphicsLayer { alpha = foco.value }
+					.clip(RoundedCornerShape(8.dp))
+					.bordeFoco { 1f }
+					.background(Color.Black)
+					.then(if (marco != null) Modifier.focusRequester(marco) else Modifier)
+					.onFocusChanged {
+						enfocada = it.isFocused
+						if (it.isFocused) onFocus(claveDe(indice))
+					}
+					.onPreviewKeyEvent { event ->
+						val paso = when (event.key) {
+							Key.DirectionLeft -> -1
+							Key.DirectionRight -> 1
+							else -> return@onPreviewKeyEvent false
+						}
+						val nuevo = (indice + paso).coerceIn(0, total - 1)
+						if (event.type == KeyEventType.KeyDown && nuevo != indice) {
+							conTecla = true
+							elegida = claveDe(nuevo)
+							onFocus(elegida)
+						}
+						// Stay in the row when there are no more titles
+						true
+					}
+					.combinedClickable(
+						interactionSource = remember { MutableInteractionSource() },
+						indication = null,
+						onLongClick = { fila.titulos.getOrNull(indice)?.let(onLongClick) },
+						onClick = { fila.titulos.getOrNull(indice)?.let(onClick) ?: onVerMas() },
+					)
 			) {
-				items(fila.titulos, key = { it.clave }, contentType = { "titulo" }) { titulo ->
-					Afiche(
-						titulo = titulo,
-						abierto = abierta == titulo.clave,
-						onFocus = { foco(titulo.clave, it) },
-						onClick = { onClick(titulo) },
-						onLongClick = { onLongClick(titulo) },
-						modifier = requester(titulo.clave)?.let { Modifier.focusRequester(it) } ?: Modifier,
-					)
-				}
-				if (fila.verMas) item(key = VER_MAS, contentType = VER_MAS) {
-					VerMas(
-						onFocus = { foco(VER_MAS, it) },
-						onClick = onVerMas,
-						modifier = requester(VER_MAS)?.let { Modifier.focusRequester(it) } ?: Modifier,
-					)
+				if (conMarco) Box(
+					Modifier
+						.wrapContentWidth(Alignment.Start, unbounded = true)
+						.graphicsLayer { alpha = luz.value }
+				) {
+					val titulo = fila.titulos.getOrNull(mostrado)
+					if (titulo != null) Panoramica(titulo) else VerMas(Modifier.size(ANCHO_ABIERTA, ALTO_AFICHE))
 				}
 			}
 		}
-		AnimatedVisibility(abierta != null, enter = fadeIn(tween(DURACION)), exit = fadeOut(tween(90))) {
-			descripta?.let { Descripcion(it) }
+		if (conMarco) fila.titulos.getOrNull(mostrado)?.let {
+			Descripcion(it, Modifier.graphicsLayer { alpha = luz.value * foco.value })
 		}
 	}
 }
 
 @Composable
-private fun VerMas(onFocus: (Boolean) -> Unit, onClick: () -> Unit, modifier: Modifier = Modifier) {
-	var focused by remember { mutableStateOf(false) }
-	Column(
-		modifier = modifier
-			.size(ANCHO_AFICHE, ALTO_AFICHE)
-			.background(if (focused) Color.White else CasaColores.control, RoundedCornerShape(8.dp))
-			.onFocusChanged {
-				focused = it.isFocused
-				onFocus(it.isFocused)
-			}
-			.clickable(remember { MutableInteractionSource() }, indication = null, onClick = onClick),
-		verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
-		horizontalAlignment = Alignment.CenterHorizontally,
-	) {
-		val color = if (focused) CasaColores.fondo else Color.White
-		Icon(painterResource(R.drawable.ic_casa_mas), contentDescription = null, tint = color, modifier = Modifier.size(30.dp))
-		Text("Ver más", color = color, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-	}
+private fun VerMas(modifier: Modifier = Modifier) = Column(
+	modifier = modifier.background(CasaColores.control),
+	verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
+	horizontalAlignment = Alignment.CenterHorizontally,
+) {
+	Icon(painterResource(R.drawable.ic_casa_mas), contentDescription = null, tint = Color.White, modifier = Modifier.size(30.dp))
+	Text("Ver más", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
 }
 
 @Composable
-private fun Descripcion(original: Titulo) {
+private fun Descripcion(original: Titulo, modifier: Modifier = Modifier) {
 	val titulo = original.enCastellano()
 	Column(
-		modifier = Modifier
+		modifier = modifier
 			.padding(start = MARGEN + 4.dp, top = 9.dp)
 			.width(540.dp),
 		verticalArrangement = Arrangement.spacedBy(5.dp),
@@ -595,57 +639,38 @@ fun Modifier.bordeFoco(alpha: () -> Float) = drawWithContent {
 fun rememberImagen(url: String?, ancho: Dp, alto: Dp): ImageRequest? {
 	val context = LocalContext.current
 	val density = LocalDensity.current
-	return remember(url) {
-		if (url == null) null
-		else with(density) {
-			ImageRequest.Builder(context)
-				.data(url)
-				.size(ancho.roundToPx(), alto.roundToPx())
-				.precision(Precision.INEXACT)
-				.build()
-		}
+	return remember(url) { pedidoImagen(context, density, url, ancho, alto) }
+}
+
+private fun pedidoImagen(context: Context, density: Density, url: String?, ancho: Dp, alto: Dp): ImageRequest? {
+	if (url == null) return null
+	return with(density) {
+		ImageRequest.Builder(context)
+			.data(url)
+			.size(ancho.roundToPx(), alto.roundToPx())
+			.precision(Precision.INEXACT)
+			.build()
 	}
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+/**
+ * A poster in a row, or the button to see all titles when there is no title.
+ */
 @Composable
-private fun Afiche(
-	titulo: Titulo,
-	abierto: Boolean,
-	onFocus: (focused: Boolean) -> Unit,
-	onClick: () -> Unit,
-	onLongClick: () -> Unit,
-	modifier: Modifier = Modifier,
-) {
-	var cargada by remember(titulo.afiche) { mutableStateOf(false) }
-	var focused by remember { mutableStateOf(false) }
-	val foco = animateFloatAsState(if (focused) 1f else 0f, tween(120))
-	val ancho = animateDpAsState(if (abierto) ANCHO_ABIERTA else ANCHO_AFICHE, tween(DURACION, easing = FastOutSlowInEasing))
-	val apertura = animateFloatAsState(if (abierto) 1f else 0f, tween(DURACION))
-	val conPanoramica by remember { derivedStateOf { apertura.value > 0f } }
+private fun Afiche(titulo: Titulo?, modifier: Modifier = Modifier) {
+	val forma = modifier
+		.size(ANCHO_AFICHE, ALTO_AFICHE)
+		.clip(RoundedCornerShape(8.dp))
+	if (titulo == null) return VerMas(forma)
 
-	Box(
-		modifier
-			// Read the width in the layout phase, only this card is measured again while it opens
-			.layout { measurable, _ ->
-				val placeable = measurable.measure(Constraints.fixed(ancho.value.roundToPx(), ALTO_AFICHE.roundToPx()))
-				layout(placeable.width, placeable.height) { placeable.place(0, 0) }
-			}
-			.clip(RoundedCornerShape(8.dp))
-			.bordeFoco { foco.value }
-			.background(CasaColores.control)
-			.onFocusChanged {
-				focused = it.isFocused
-				onFocus(it.isFocused)
-			}
-			.combinedClickable(remember { MutableInteractionSource() }, indication = null, onLongClick = onLongClick, onClick = onClick)
-	) {
+	var cargada by remember(titulo.afiche) { mutableStateOf(false) }
+	Box(forma.background(CasaColores.control)) {
 		AsyncImage(
 			model = rememberImagen(titulo.afiche ?: titulo.imagen, ANCHO_AFICHE, ALTO_AFICHE),
 			onSuccess = { cargada = true },
 			contentDescription = titulo.nombre,
 			contentScale = ContentScale.Crop,
-			modifier = Modifier.size(ANCHO_AFICHE, ALTO_AFICHE),
+			modifier = Modifier.fillMaxSize(),
 		)
 		if (titulo.afiche == null || !cargada) Text(
 			titulo.nombre,
@@ -655,16 +680,8 @@ private fun Afiche(
 			maxLines = 3,
 			modifier = Modifier
 				.align(Alignment.BottomStart)
-				.width(ANCHO_AFICHE)
 				.padding(10.dp),
 		)
-		if (conPanoramica) Panoramica(
-			titulo,
-			Modifier
-				.wrapContentWidth(Alignment.Start, unbounded = true)
-				.graphicsLayer { alpha = apertura.value },
-		)
-
 		Insignia(titulo, Modifier.align(Alignment.TopEnd))
 		Progreso(titulo, Modifier.align(Alignment.BottomCenter))
 	}
@@ -684,6 +701,7 @@ private fun Panoramica(original: Titulo, modifier: Modifier = Modifier) {
 			contentScale = ContentScale.Crop,
 			modifier = Modifier.fillMaxSize(),
 		)
+		VideoPrevio(original, ANCHO_ABIERTA, ALTO_AFICHE)
 		Box(
 			Modifier
 				.fillMaxSize()
