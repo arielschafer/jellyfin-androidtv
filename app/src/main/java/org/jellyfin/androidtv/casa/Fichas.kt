@@ -118,6 +118,7 @@ class Fichas(
 		if (ultimo == null) return capitulos.firstOrNull { it.userData?.played != true } ?: capitulos.firstOrNull()
 		if (ultimo.avance() != null) return ultimo
 		return capitulos.dropWhile { it.id != ultimo.id }.drop(1).firstOrNull { it.userData?.played != true }
+			?: capitulos.filter { it.avance() != null && it.userData?.lastPlayedDate != null }.maxByOrNull { requireNotNull(it.userData?.lastPlayedDate) }
 			?: capitulos.firstOrNull { it.userData?.played != true }
 			?: capitulos.firstOrNull()
 	}

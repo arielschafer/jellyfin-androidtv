@@ -55,6 +55,7 @@ class TrailerFragment : Fragment() {
 				settings.javaScriptEnabled = true
 				settings.mediaPlaybackRequiresUserGesture = false
 				webChromeClient = WebChromeClient()
+				if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true)
 				addJavascriptInterface(Puente(video), "Puente")
 				// YouTube requires the app to identify itself
 				loadDataWithBaseURL("https://${BuildConfig.APPLICATION_ID}", pagina(video), "text/html", "utf-8", null)
@@ -128,6 +129,9 @@ class TrailerFragment : Fragment() {
 		}
 
 		@JavascriptInterface
+		fun aviso(mensaje: String) = Timber.i("YouTube %s", mensaje)
+
+		@JavascriptInterface
 		fun error(codigo: Int) {
 			Timber.w("YouTube error %d", codigo)
 			view?.post { abrirAfuera(video) }
@@ -139,13 +143,13 @@ class TrailerFragment : Fragment() {
 		<html><head><meta name="viewport" content="width=device-width"><meta name="referrer" content="strict-origin-when-cross-origin">
 		<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}#v{width:100%;height:100%;border:0}</style></head>
 		<body><div id="v"></div><script>
-		var p;
+		var p,hosts=['https://www.youtube.com','https://www.youtube-nocookie.com'],n=0;
 		function onYouTubeIframeAPIReady(){
-			p=new YT.Player('v',{width:'100%',height:'100%',videoId:'$video',
-				playerVars:{autoplay:1,controls:0,rel:0,playsinline:1,fs:0,disablekb:1,iv_load_policy:3,hl:'es',cc_lang_pref:'es',cc_load_policy:1},
+			p=new YT.Player('v',{host:hosts[n],width:'100%',height:'100%',videoId:'$video',
+				playerVars:{autoplay:1,controls:0,rel:0,playsinline:1,fs:0,disablekb:1,iv_load_policy:3,hl:'es',cc_lang_pref:'es',cc_load_policy:1,origin:location.origin,widget_referrer:location.origin},
 				events:{onReady:function(e){e.target.playVideo()},
-					onStateChange:function(e){if(e.data===0)Puente.fin()},
-					onError:function(e){Puente.error(e.data)}}});
+					onStateChange:function(e){Puente.aviso('state '+e.data+' '+hosts[n]);if(e.data===0)Puente.fin()},
+					onError:function(e){if(++n<hosts.length){p.destroy();document.body.insertAdjacentHTML('afterbegin','<div id="v"></div>');onYouTubeIframeAPIReady()}else Puente.error(e.data)}}});
 		}
 		</script><script src="https://www.youtube.com/iframe_api" onerror="Puente.error(0)"></script></body></html>
 	""".trimIndent()
