@@ -46,7 +46,7 @@ L_=lambda t:print('LOG '+t,re.findall(r'(?:TrailerFrag[^:]*: |CONSOLE|START u0).
 for i in range(3): k(U,w=.4)
 
 k(U,U,U,w=.5);k(D,w=1);shot('inicio',2)
-k(D,w=1.5);k(O);shot('ficha',9);k(B);shot('vuelta',4);k(U,w=2);shot('serie',1);k(O);shot('luces',9);k(O);shot('limpio',4)
+k(D,w=1.5);k(O);shot('ficha',9);k(B);shot('vuelta',4);k(U,w=2);shot('arriba',1);sh('input keyevent --longpress DPAD_CENTER');shot('mantener',2);k(O);shot('serie',6);k(D,D,w=1);shot('serie2',1);k(O);shot('episodios',5);k(U,U,U,U,U,U,w=.7);shot('primero',1);k(O);shot('luces',9);k(O);shot('limpio',4)
 k(D);shot('controles',1);k(D);shot('boton',1);k(O);shot('menu',1.5);k(L);shot('menuaudio',1);k(B);k(B);shot('cerrado',1)
 k(R,R,R,w=.15);shot('saltando',0);shot('salto',3)
 k(O);shot('pausa',2);k(O,w=1)

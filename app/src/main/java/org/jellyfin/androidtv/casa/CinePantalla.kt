@@ -145,6 +145,7 @@ private const val ESPERA_PREVIA = 900L
 private val FRENADO = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 private const val VER_MAS = "ver-mas"
 private const val FOCUS_RETRY_DELAY = 120L
+private const val FOCO_FIRME = 8
 private const val RETRY_DELAY = 5_000L
 
 class CineFragment : Fragment() {
@@ -402,11 +403,16 @@ fun CinePantalla(seccion: Seccion) {
 		if (conFoco || foco == null) return@LaunchedEffect
 		listState.scrollToItem(filas.indexOfFirst { it.clave == foco.first }.coerceAtLeast(0))
 		// The window can refuse focus while the app is starting, so keep trying until a card has focus or a button is used
+		// The focus is given to the menu when the previous screen is removed, so make sure that it stays in the card
+		var firme = 0
 		while (!conFoco) {
 			withFrameNanos { }
-			runCatching { focusRequester.requestFocus(FocusDirection.Enter) }
+			if (!enfocado) {
+				firme = 0
+				runCatching { focusRequester.requestFocus(FocusDirection.Enter) }
+			}
 			delay(FOCUS_RETRY_DELAY)
-			if (enfocado) conFoco = true
+			if (enfocado && ++firme >= FOCO_FIRME) conFoco = true
 		}
 	}
 
@@ -429,6 +435,7 @@ fun CinePantalla(seccion: Seccion) {
 				modifier = Modifier
 					.fillMaxSize()
 					.padding(top = 70.dp)
+					.onFocusChanged { enfocado = it.hasFocus }
 					.focusRestorer()
 					.focusGroup(),
 			) {
@@ -438,7 +445,6 @@ fun CinePantalla(seccion: Seccion) {
 						inicial = focoInicial?.takeIf { it.first == fila.clave }?.second,
 						requester = { clave -> focusRequester.takeIf { foco?.first == fila.clave && foco.second == clave } },
 						onFocus = { clave ->
-							enfocado = true
 							catalogo.ultimoFoco[seccion] = fila.clave to clave
 						},
 						onClick = abrir,
