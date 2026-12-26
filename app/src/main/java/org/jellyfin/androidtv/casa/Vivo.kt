@@ -52,7 +52,9 @@ import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
+import androidx.media3.ui.SubtitleView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -87,6 +89,7 @@ class VivoFragment : Fragment() {
 		private const val MARGEN_FINAL = 15_000L
 		private const val OCULTAR = 4_000L
 		private const val REFRESCO_ESTADO = 6
+		private const val SUBTITULOS_ARRIBA = 0.26f
 
 		// Where each video was left, only until the app is closed
 		private val posiciones = mutableMapOf<String, Long>()
@@ -96,6 +99,7 @@ class VivoFragment : Fragment() {
 	private val direccion get() = arguments?.getString(DIRECCION).orEmpty()
 	private var player: ExoPlayer? = null
 	private var subtitulosElegidos = false
+	private var subtitulos: SubtitleView? = null
 	private var ocultarEn = 0L
 
 	private var posicion by mutableLongStateOf(0L)
@@ -136,6 +140,16 @@ class VivoFragment : Fragment() {
 			addView(PlayerView(context).apply {
 				useController = false
 				player = nuevo
+				subtitulos = subtitleView
+				subtitleView?.setApplyEmbeddedStyles(false)
+				subtitleView?.setStyle(CaptionStyleCompat(
+					android.graphics.Color.WHITE,
+					android.graphics.Color.TRANSPARENT,
+					android.graphics.Color.TRANSPARENT,
+					CaptionStyleCompat.EDGE_TYPE_OUTLINE,
+					android.graphics.Color.BLACK,
+					null,
+				))
 			}, completo)
 			addView(ComposeView(context).apply {
 				setContent { JellyfinTheme { Controles() } }
@@ -156,6 +170,7 @@ class VivoFragment : Fragment() {
 					duracion = it.duration.coerceAtLeast(0L)
 				}
 				if (controles && !pausado && !esperando && System.currentTimeMillis() > ocultarEn) controles = false
+				subtitulos?.setBottomPaddingFraction(if (controles || pausado) SUBTITULOS_ARRIBA else SubtitleView.DEFAULT_BOTTOM_PADDING_FRACTION)
 				delay(1_000)
 			}
 		}
@@ -177,6 +192,7 @@ class VivoFragment : Fragment() {
 			it.release()
 		}
 		player = null
+		subtitulos = null
 		super.onDestroyView()
 	}
 
@@ -264,6 +280,7 @@ class VivoFragment : Fragment() {
 
 	private fun mostrarControles() {
 		controles = true
+		subtitulos?.setBottomPaddingFraction(SUBTITULOS_ARRIBA)
 		ocultarEn = System.currentTimeMillis() + OCULTAR
 	}
 
