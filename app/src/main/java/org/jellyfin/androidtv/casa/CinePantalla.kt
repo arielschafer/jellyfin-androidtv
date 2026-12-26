@@ -103,6 +103,7 @@ import org.jellyfin.androidtv.ui.settings.compat.SettingsViewModel
 import org.jellyfin.androidtv.ui.shared.toolbar.ToolbarClock
 import org.jellyfin.androidtv.util.PlaybackHelper
 import org.jellyfin.sdk.model.api.BaseItemKind
+import org.jellyfin.sdk.model.api.CollectionType
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinActivityViewModel
 
@@ -239,6 +240,8 @@ fun rememberAbrirTitulo(): Pair<(Titulo) -> Unit, (Titulo) -> Unit> {
 		val item = titulo.item
 		when {
 			item == null -> if (titulo.tipo != null && titulo.tmdb != null) navigation.navigate(Destinations.detalle(titulo.tipo, titulo.tmdb))
+			item.collectionType == CollectionType.TVSHOWS || item.collectionType == CollectionType.MOVIES ->
+				navigation.navigate(Destinations.verTodo(Catalogo.BIBLIOTECA + item.id, titulo.nombre, Seccion.MI_CINE))
 			item.type == BaseItemKind.COLLECTION_FOLDER || item.type == BaseItemKind.USER_VIEW -> navigation.navigate(Destinations.libraryBrowser(item))
 			item.type == BaseItemKind.EPISODE || titulo.progreso != null && item.type.sePuedeReproducir() -> playback.retrieveAndPlay(item.id, false, context)
 			titulo.tipo != null -> navigation.navigate(Destinations.detalle(titulo.tipo, titulo.tmdb, item.id))
@@ -721,6 +724,7 @@ fun AficheGrilla(
 	onLongClick: () -> Unit,
 	modifier: Modifier = Modifier,
 	onFocus: () -> Unit = {},
+	mostrarVisto: Boolean = false,
 ) {
 	var cargada by remember(titulo.afiche) { mutableStateOf(false) }
 	var focused by remember { mutableStateOf(false) }
@@ -755,6 +759,14 @@ fun AficheGrilla(
 				.padding(10.dp),
 		)
 		Insignia(titulo, Modifier.align(Alignment.TopEnd))
+		if (mostrarVisto && titulo.item?.userData?.played == true) Box(
+			modifier = Modifier
+				.align(Alignment.TopEnd)
+				.padding(6.dp)
+				.size(22.dp)
+				.background(CasaColores.fondo.copy(alpha = 0.85f), RoundedCornerShape(6.dp)),
+			contentAlignment = Alignment.Center,
+		) { Icon(painterResource(R.drawable.ic_check), contentDescription = "Vista", tint = CasaColores.violeta, modifier = Modifier.size(15.dp)) }
 		Progreso(titulo, Modifier.align(Alignment.BottomCenter))
 	}
 }

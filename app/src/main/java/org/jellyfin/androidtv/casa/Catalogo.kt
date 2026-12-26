@@ -131,6 +131,10 @@ class Catalogo(
 	private val api: ApiClient,
 	private val casa: CasaApi,
 ) {
+	companion object {
+		const val BIBLIOTECA = "biblioteca-"
+	}
+
 	private val limite = Semaphore(6)
 	private val mutex = Mutex()
 	private val cache = mutableMapOf<String, Pair<Long, List<JsonObject>>>()
@@ -598,6 +602,26 @@ class Catalogo(
 		}
 		if (listas.all { it.isEmpty() } && propios.isEmpty()) return@withContext null
 		propios + (0 until listas.maxOf { it.size }).flatMap { index -> listas.mapNotNull { it.getOrNull(index) } }
+	}
+
+	/**
+	 * All titles of a library in a single page.
+	 */
+	suspend fun biblioteca(id: String, recientes: Boolean, sinVer: Boolean, pagina: Int): List<Titulo>? {
+		if (pagina > 1) return null
+		return withContext(Dispatchers.IO) {
+			api.itemsApi.getItems(
+				parentId = UUID.fromString(id),
+				recursive = true,
+				includeItemTypes = setOf(BaseItemKind.MOVIE, BaseItemKind.SERIES),
+				isPlayed = false.takeIf { sinVer },
+				fields = campos,
+				sortBy = setOf(if (recientes) ItemSortBy.DATE_CREATED else ItemSortBy.SORT_NAME),
+				sortOrder = setOf(if (recientes) SortOrder.DESCENDING else SortOrder.ASCENDING),
+				imageTypeLimit = 1,
+				enableTotalRecordCount = false,
+			).content.items.map { deJellyfin(it) }
+		}
 	}
 
 	suspend fun buscar(texto: String): List<Titulo> = withContext(Dispatchers.Default) {
