@@ -124,7 +124,9 @@ private fun VerTodoPantalla(fila: String, nombre: String, seccion: Seccion) {
 			horizontalArrangement = Arrangement.SpaceBetween,
 			verticalAlignment = Alignment.CenterVertically,
 		) {
-			Text(nombre, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+			Logo(logoFila(fila), nombre, 28.dp) {
+				Text(nombre, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+			}
 			Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
 				when {
 					esBiblioteca -> FILTROS_BIBLIOTECA

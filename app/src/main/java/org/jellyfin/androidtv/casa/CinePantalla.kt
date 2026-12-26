@@ -119,6 +119,7 @@ import org.koin.compose.viewmodel.koinActivityViewModel
 
 val MARGEN = 42.dp
 private val ALTO_ENCABEZADO = 34.dp
+private val ALTO_LOGO = 20.dp
 private val ALTO_AFICHE = 204.dp
 private val ANCHO_AFICHE = 136.dp
 private val ANCHO_ABIERTA = 362.dp
@@ -496,16 +497,22 @@ private fun FilaTitulos(
 	val primera by remember { derivedStateOf { floor(posicion.value).toInt() - 1 } }
 
 	Column(Modifier.height(ALTO_FILA)) {
-		Text(
-			fila.titulo,
-			color = if (enfocada) Color.White else Color(0xFFBDBAC8),
-			fontSize = 17.sp,
-			fontWeight = FontWeight.Bold,
-			maxLines = 1,
+		Box(
 			modifier = Modifier
 				.height(ALTO_ENCABEZADO)
-				.padding(start = MARGEN, top = 4.dp),
-		)
+				.padding(start = MARGEN),
+			contentAlignment = Alignment.CenterStart,
+		) {
+			Logo(logoFila(fila.clave), fila.titulo, ALTO_LOGO, alfa = if (enfocada) 1f else 0.75f) {
+				Text(
+					fila.titulo,
+					color = if (enfocada) Color.White else Color(0xFFBDBAC8),
+					fontSize = 17.sp,
+					fontWeight = FontWeight.Bold,
+					maxLines = 1,
+				)
+			}
+		}
 		Box(
 			Modifier
 				.fillMaxWidth()
@@ -608,9 +615,14 @@ private fun Descripcion(original: Titulo, modifier: Modifier = Modifier) {
 			iconoEstado(titulo.estado)?.let {
 				Icon(painterResource(it), contentDescription = null, tint = colorEstado(titulo), modifier = Modifier.size(15.dp))
 			}
+			val origen = rememberOrigen(original)
 			if (!estado.isNullOrBlank()) Text(estado, color = colorEstado(titulo), fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+			if (origen != null) {
+				if (!estado.isNullOrBlank()) Text("•", color = Color(0xFFDEDAF0), fontSize = 13.sp)
+				LogoOrigen(origen, 13.dp) { Text(origen.nombre, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1) }
+			}
 			Text(
-				(if (estado.isNullOrBlank()) "" else "•  ") + titulo.datos.joinToString("  •  "),
+				(if (estado.isNullOrBlank() && origen == null) "" else "•  ") + titulo.datos.joinToString("  •  "),
 				color = Color(0xFFDEDAF0),
 				fontSize = 13.sp,
 				fontWeight = FontWeight.Bold,

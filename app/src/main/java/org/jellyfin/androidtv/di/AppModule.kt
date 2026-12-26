@@ -19,6 +19,7 @@ import org.jellyfin.androidtv.casa.CasaApi
 import org.jellyfin.androidtv.casa.Castellano
 import org.jellyfin.androidtv.casa.Catalogo
 import org.jellyfin.androidtv.casa.Fichas
+import org.jellyfin.androidtv.casa.Origenes
 import org.jellyfin.androidtv.casa.ReintentarImagenes
 import org.jellyfin.androidtv.data.eventhandling.SocketHandler
 import org.jellyfin.androidtv.data.model.DataRefreshService
@@ -147,6 +148,7 @@ val appModule = module {
 	single { CasaApi(androidContext()) }
 	single { Catalogo(get(), get()) }
 	single { Castellano(androidContext(), get(), get()) }
+	single { Origenes(androidContext(), get(), get()) }
 	single { Fichas(get(), get(), get(), get(), get()) }
 	single { PlaybackControllerContainer() }
 	single { InteractionTrackerViewModel(get(), get()) }
