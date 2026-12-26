@@ -217,6 +217,26 @@ class Catalogo(
 		return respuesta.booleano("ok")
 	}
 
+	/**
+	 * Downloads a single episode, without the rest of the season.
+	 */
+	suspend fun descargarCapitulo(tmdb: Int, temporada: Int, episodio: Int) {
+		val respuesta = casa.script("cine_capitulo", datosCapitulo(tmdb, temporada, episodio, "pedir"), timeout = 120_000)
+		if (!respuesta.booleano("ok")) throw CasaException(respuesta.texto("mensaje") ?: "No se pudo pedir")
+	}
+
+	/**
+	 * The episodes that are being downloaded or searched, including those that Seerr doesn't know about.
+	 */
+	suspend fun estadoCapitulos(tmdb: Int): JsonObject = casa.script("cine_capitulo", datosCapitulo(tmdb, 0, 0, "estado"))
+
+	private fun datosCapitulo(tmdb: Int, temporada: Int, episodio: Int, paso: String) = buildJsonObject {
+		put("tmdb", tmdb)
+		put("temporada", temporada)
+		put("episodio", episodio)
+		put("paso", paso)
+	}
+
 	private suspend fun plataformas(): Plataformas = plataformas ?: run {
 		val datos = casa.script("cine_plataformas")
 		Plataformas(

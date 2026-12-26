@@ -54,11 +54,13 @@ internal fun minutosRestantes(tiempo: String?): Int? {
 	return (dias * 24 + horas) * 60 + (partes[1].toIntOrNull() ?: return null)
 }
 
-fun descargas(datos: JsonObject?): List<Descarga> = datos?.objeto("mediaInfo")?.lista("downloadStatus").orEmpty().map { bajada ->
+fun descargas(datos: JsonObject?): List<Descarga> = datos?.objeto("mediaInfo")?.lista("downloadStatus").orEmpty().map(::descarga)
+
+private fun descarga(bajada: JsonObject): Descarga {
 	val total = bajada.texto("size")?.toDoubleOrNull() ?: 0.0
 	val falta = bajada.texto("sizeLeft")?.toDoubleOrNull() ?: total
 	val episodio = bajada.objeto("episode")
-	Descarga(
+	return Descarga(
 		temporada = episodio?.numero("seasonNumber"),
 		episodio = episodio?.numero("episodeNumber"),
 		progreso = if (total > 0) (1.0 - falta / total).toFloat().coerceIn(0f, 1f) else 0f,
@@ -109,6 +111,7 @@ data class Ficha(
 	val fondo: String?,
 	val datos: JsonObject?,
 	val descargas: List<Descarga> = emptyList(),
+	val buscando: Set<Pair<Int, Int>> = emptySet(),
 ) {
 	/**
 	 * Something can change soon, so the information should be loaded again.
@@ -134,6 +137,8 @@ class Fichas(
 ) {
 	@Volatile
 	private var ultima: Pair<String, Ficha>? = null
+	@Volatile
+	private var estadoSonarr: Pair<String, JsonObject>? = null
 
 	private fun clave(tipo: TipoTitulo, tmdb: Int?, item: UUID?) = "$tipo/${item ?: tmdb}"
 
@@ -188,6 +193,7 @@ class Fichas(
 
 	fun cargar(tipo: TipoTitulo, tmdb: Int?, itemId: UUID?): Flow<Ficha> = flow {
 		val clave = clave(tipo, tmdb, itemId)
+		var sonarr = estadoSonarr?.takeIf { it.first == clave }?.second
 
 		suspend fun armar(item: BaseItemDto?, capitulos: List<BaseItemDto>, datos: JsonObject?, siguiente: BaseItemDto?) {
 			val titulo = when {
@@ -209,7 +215,10 @@ class Fichas(
 				},
 				fondo = fondo ?: datos?.texto("backdropPath")?.let { "https://image.tmdb.org/t/p/w1280$it" },
 				datos = datos,
-				descargas = descargas(datos),
+				descargas = (sonarr?.lista("bajadas").orEmpty().map(::descarga) + descargas(datos)).distinctBy { it.temporada to it.episodio },
+				buscando = sonarr?.lista("buscando").orEmpty().mapNotNull { capitulo ->
+					(capitulo.numero("temporada") ?: return@mapNotNull null) to (capitulo.numero("episodio") ?: return@mapNotNull null)
+				}.toSet(),
 			)
 			ultima = clave to ficha
 			emit(ficha)
@@ -224,6 +233,10 @@ class Fichas(
 		}
 		if (id == null) {
 			armar(null, emptyList(), datos, null)
+			if (tipo == TipoTitulo.SERIE && tmdb != null) {
+				sonarr = intentar { catalogo.estadoCapitulos(tmdb) }.getOrNull()?.also { estadoSonarr = clave to it }
+				armar(null, emptyList(), datos, null)
+			}
 			return@flow
 		}
 
@@ -240,6 +253,10 @@ class Fichas(
 		if (itemId != null && numero != null && casa.conectada.value) {
 			val nuevos = intentar { catalogo.seerr("${tipo.ruta}/$numero") }.getOrNull()
 			if (nuevos != null) armar(item, capitulos, nuevos, siguiente)
+			if (nuevos != null && tipo == TipoTitulo.SERIE) {
+				sonarr = intentar { catalogo.estadoCapitulos(numero) }.getOrNull()?.also { estadoSonarr = clave to it }
+				armar(item, capitulos, nuevos, siguiente)
+			}
 			if (nuevos != null && tipo == TipoTitulo.SERIE && siguiente != null) {
 				val texto = intentar { catalogo.seerr("tv/$numero/season/${siguiente.parentIndexNumber ?: 1}") }.getOrNull()
 					?.lista("episodes")
