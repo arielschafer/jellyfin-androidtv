@@ -35,6 +35,8 @@ def script(n,b):
         if m:
             x=([y for y in T+M if y[0]==m[2]] or [[m[2],'Título']+T[0][2:]])[0];d=it(x,m[1]=='tv');d['genres']=[{'name':'Drama'},{'name':'Suspenso'}];d['runtime']=128;d['videos']=[{'clave':'M7lc1UVf-VE','nombre':'Tráiler oficial','tipo':'Trailer'},{'clave':'U2Qp5pL3ovA','nombre':'Tráiler 2','tipo':'Trailer'}]
             d['seasons']=[{'seasonNumber':i,'episodeCount':8,'airDate':f'{2020+i}-01-10' if i<4 else '2027-03-10'} for i in range(5)]
+            
+            if m[1]=='tv': d['mediaInfo']={'status':3,'requests':[{'seasons':[{'seasonNumber':2}]}],'downloadStatus':[{'size':1000,'sizeLeft':1000-i*300,'timeLeft':'00:%02d:10'%(30-i*8),'episode':{'seasonNumber':2,'episodeNumber':i}} for i in (1,2,3)]}
             return {'ok':True,'datos':d}
         if 'network' in q: return {'ok':True,'datos':{'results':[dict(it(T[int(q['network'][0])%7],True),id=900+int(q['network'][0]),firstAirDate='2027-01-14')]}}
         tv='tv?' in r or 'search' in r

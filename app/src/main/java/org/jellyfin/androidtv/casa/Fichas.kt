@@ -29,6 +29,43 @@ private const val SEASON_PENDING = 2
 private const val SEASON_PARTIAL = 4
 private const val TICKS_PER_MINUTE = 600_000_000L
 
+/**
+ * A file that is being downloaded, one for each episode.
+ */
+data class Descarga(val temporada: Int?, val episodio: Int?, val progreso: Float, val faltan: Int?) {
+	val texto get() = when {
+		progreso <= 0f && faltan == null -> "En cola para descargar"
+		progreso >= 1f -> "Descargado, agregándolo…"
+		faltan == null -> "Descargando, ${(progreso * 100).toInt()}%"
+		faltan == 0 -> "Descargando, ${(progreso * 100).toInt()}%, falta menos de un minuto"
+		faltan >= 60 -> "Descargando, ${(progreso * 100).toInt()}%, faltan ${faltan / 60} h ${faltan % 60} min"
+		faltan == 1 -> "Descargando, ${(progreso * 100).toInt()}%, falta 1 min"
+		else -> "Descargando, ${(progreso * 100).toInt()}%, faltan $faltan min"
+	}
+}
+
+/**
+ * Parses the format of Sonarr and Radarr: "[days.]hours:minutes:seconds".
+ */
+internal fun minutosRestantes(tiempo: String?): Int? {
+	val partes = tiempo?.split(':')?.takeIf { it.size == 3 } ?: return null
+	val dias = if ('.' in partes[0]) partes[0].substringBefore('.').toIntOrNull() ?: return null else 0
+	val horas = partes[0].substringAfter('.').toIntOrNull() ?: return null
+	return (dias * 24 + horas) * 60 + (partes[1].toIntOrNull() ?: return null)
+}
+
+fun descargas(datos: JsonObject?): List<Descarga> = datos?.objeto("mediaInfo")?.lista("downloadStatus").orEmpty().map { bajada ->
+	val total = bajada.texto("size")?.toDoubleOrNull() ?: 0.0
+	val falta = bajada.texto("sizeLeft")?.toDoubleOrNull() ?: total
+	val episodio = bajada.objeto("episode")
+	Descarga(
+		temporada = episodio?.numero("seasonNumber"),
+		episodio = episodio?.numero("episodeNumber"),
+		progreso = if (total > 0) (1.0 - falta / total).toFloat().coerceIn(0f, 1f) else 0f,
+		faltan = minutosRestantes(bajada.texto("timeLeft")),
+	)
+}
+
 data class Trailer(val clave: String, val nombre: String)
 
 data class Temporada(
@@ -71,7 +108,13 @@ data class Ficha(
 	val trailers: List<Trailer>,
 	val fondo: String?,
 	val datos: JsonObject?,
-)
+	val descargas: List<Descarga> = emptyList(),
+) {
+	/**
+	 * Something can change soon, so the information should be loaded again.
+	 */
+	val enCamino get() = descargas.isNotEmpty() || titulo.estado == EstadoTitulo.PEDIDO || temporadas.any { it.pedida && !it.sinEstrenar }
+}
 
 fun BaseItemDto.avance(): Float? {
 	val posicion = userData?.playbackPositionTicks ?: 0L
@@ -152,11 +195,12 @@ class Fichas(
 				datos != null -> catalogo.deSeerr(datos, tipo)
 				else -> null
 			} ?: throw CasaException("No se encontró este título")
+			val castellano = datos?.castellano()?.takeIf { item != null }
 			val fondo = if (item != null) catalogo.fondoGrande(item) else null
 			val ficha = Ficha(
 				tipo = tipo,
 				tmdb = tmdb ?: titulo.tmdb,
-				titulo = titulo,
+				titulo = if (castellano != null) titulo.copy(nombre = castellano.nombre, resumen = castellano.resumen) else titulo,
 				item = item,
 				siguiente = siguiente,
 				temporadas = if (tipo == TipoTitulo.SERIE) temporadas(capitulos, datos) else emptyList(),
@@ -165,6 +209,7 @@ class Fichas(
 				},
 				fondo = fondo ?: datos?.texto("backdropPath")?.let { "https://image.tmdb.org/t/p/w1280$it" },
 				datos = datos,
+				descargas = descargas(datos),
 			)
 			ultima = clave to ficha
 			emit(ficha)
@@ -195,6 +240,13 @@ class Fichas(
 		if (itemId != null && numero != null && casa.conectada.value) {
 			val nuevos = intentar { catalogo.seerr("${tipo.ruta}/$numero") }.getOrNull()
 			if (nuevos != null) armar(item, capitulos, nuevos, siguiente)
+			if (nuevos != null && tipo == TipoTitulo.SERIE && siguiente != null) {
+				val texto = intentar { catalogo.seerr("tv/$numero/season/${siguiente.parentIndexNumber ?: 1}") }.getOrNull()
+					?.lista("episodes")
+					?.firstOrNull { it.numero("episodeNumber") == siguiente.indexNumber }
+					?.castellano()
+				if (texto != null) armar(item, capitulos, nuevos, siguiente.copy(name = texto.nombre, overview = texto.resumen))
+			}
 		}
 	}.flowOn(Dispatchers.Default)
 
@@ -210,11 +262,13 @@ class Fichas(
 	fun capitulosPropios(temporada: Temporada) = combinar(temporada, emptyList())
 
 	private fun combinar(temporada: Temporada, seerr: List<JsonObject>): List<Capitulo> {
+		val castellano = seerr.associate { it.numero("episodeNumber") to it.castellano() }
 		val propios = temporada.propios.map { item ->
+			val texto = castellano[item.indexNumber]
 			Capitulo(
 				numero = item.indexNumber ?: 0,
-				nombre = item.name.orEmpty(),
-				resumen = item.overview.orEmpty(),
+				nombre = texto?.nombre ?: item.name.orEmpty(),
+				resumen = texto?.resumen ?: item.overview.orEmpty(),
 				minutos = item.runTimeTicks?.let { (it / TICKS_PER_MINUTE).toInt() }?.takeIf { it > 0 },
 				imagen = item.itemImages[ImageType.PRIMARY]?.getUrl(api, fillWidth = 430),
 				item = item,

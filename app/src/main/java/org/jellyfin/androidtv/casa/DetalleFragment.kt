@@ -66,6 +66,7 @@ import org.jellyfin.sdk.model.serializer.toUUIDOrNull
 import org.koin.compose.koinInject
 
 private const val ANCHO_4K = 3000
+private const val REFRESCO = 20_000L
 private const val ANCHO_HD = 1200
 private const val CANALES_7 = 8
 private const val CANALES_5 = 6
@@ -109,6 +110,8 @@ private fun DetallePantalla(tipo: TipoTitulo, tmdb: Int?, item: java.util.UUID?)
 			.onFailure { error = if (item != null && it !is CasaException) "No hay conexión con Jellyfin" else it.mensajeCasa() }
 	}
 
+	SeguirDescargas(ficha) { intento++ }
+
 	Box(
 		Modifier
 			.fillMaxSize()
@@ -121,6 +124,25 @@ private fun DetallePantalla(tipo: TipoTitulo, tmdb: Int?, item: java.util.UUID?)
 			else CircularProgressIndicator(Modifier.size(36.dp), color = CasaColores.violeta)
 		}
 	}
+}
+
+/**
+ * Refreshes the information while something is being downloaded.
+ */
+@Composable
+fun SeguirDescargas(ficha: Ficha?, actualizar: () -> Unit) {
+	val activo = ficha?.enCamino == true
+	LaunchedEffect(activo) {
+		while (activo) {
+			delay(REFRESCO)
+			actualizar()
+		}
+	}
+}
+
+private fun resumenDescargas(descargas: List<Descarga>): Descarga? {
+	if (descargas.isEmpty()) return null
+	return Descarga(null, null, descargas.map { it.progreso }.average().toFloat(), descargas.mapNotNull { it.faltan }.maxOrNull())
 }
 
 @Composable
@@ -184,7 +206,18 @@ private fun FichaContenido(ficha: Ficha, actualizar: () -> Unit) {
 			overflow = TextOverflow.Ellipsis,
 			modifier = Modifier.padding(top = if (episodio != null) 2.dp else 10.dp),
 		)
-		novedad(ficha)?.let {
+		val descarga = resumenDescargas(ficha.descargas)
+		if (descarga != null) Column(Modifier.padding(top = 10.dp).width(360.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+			val cuantos = ficha.descargas.size
+			Text(
+				if (cuantos > 1) descarga.texto.replaceFirst("Descargando", "Descargando $cuantos episodios") else descarga.texto,
+				color = CasaColores.amarillo,
+				fontSize = 14.sp,
+				fontWeight = FontWeight.Bold,
+			)
+			BarraProgreso(descarga.progreso, Modifier.fillMaxWidth(), color = CasaColores.amarillo)
+		}
+		novedad(ficha)?.takeIf { descarga == null }?.let {
 			Text(it, color = if (ficha.item == null) colorEstado(ficha.titulo) else Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 10.dp))
 		}
 
@@ -221,7 +254,7 @@ fun resumenDatos(ficha: Ficha, corto: Boolean = false): String {
 	val datos = ficha.datos
 	val temporadas = ficha.temporadas.filter { it.numero > 0 && it.capitulos > 0 && !it.sinEstrenar }.ifEmpty { ficha.temporadas }
 	val ticks = ficha.item?.runTimeTicks?.takeIf { ficha.tipo == TipoTitulo.PELICULA }
-	val genero = ficha.item?.genres?.firstOrNull() ?: datos?.lista("genres")?.firstOrNull()?.texto("name")
+	val genero = ficha.item?.genres?.firstOrNull()?.let(::generoEnCastellano) ?: datos?.lista("genres")?.firstOrNull()?.texto("name")
 	return listOfNotNull(
 		(ficha.item?.productionYear ?: (datos?.texto("firstAirDate") ?: datos?.texto("releaseDate"))?.fecha()?.year)?.toString(),
 		genero.takeIf { !corto },
@@ -411,7 +444,7 @@ private fun Accion(texto: String, @DrawableRes icono: Int, modifier: Modifier = 
 }
 
 @Composable
-fun BarraProgreso(progreso: Float, modifier: Modifier = Modifier, pista: Color = Color.White.copy(alpha = 0.35f)) = Box(
+fun BarraProgreso(progreso: Float, modifier: Modifier = Modifier, pista: Color = Color.White.copy(alpha = 0.35f), color: Color = CasaColores.violeta) = Box(
 	modifier
 		.height(3.dp)
 		.clip(CircleShape)
@@ -421,6 +454,6 @@ fun BarraProgreso(progreso: Float, modifier: Modifier = Modifier, pista: Color =
 		Modifier
 			.fillMaxWidth(progreso.coerceIn(0f, 1f))
 			.height(3.dp)
-			.background(CasaColores.violeta)
+			.background(color)
 	)
 }

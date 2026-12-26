@@ -103,6 +103,7 @@ import org.jellyfin.androidtv.ui.settings.compat.SettingsViewModel
 import org.jellyfin.androidtv.ui.shared.toolbar.ToolbarClock
 import org.jellyfin.androidtv.util.PlaybackHelper
 import org.jellyfin.sdk.model.api.BaseItemKind
+import org.jellyfin.sdk.model.api.CollectionType
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinActivityViewModel
 
@@ -239,6 +240,8 @@ fun rememberAbrirTitulo(): Pair<(Titulo) -> Unit, (Titulo) -> Unit> {
 		val item = titulo.item
 		when {
 			item == null -> if (titulo.tipo != null && titulo.tmdb != null) navigation.navigate(Destinations.detalle(titulo.tipo, titulo.tmdb))
+			item.collectionType == CollectionType.TVSHOWS || item.collectionType == CollectionType.MOVIES ->
+				navigation.navigate(Destinations.verTodo(Catalogo.BIBLIOTECA + item.id, titulo.nombre, Seccion.MI_CINE))
 			item.type == BaseItemKind.COLLECTION_FOLDER || item.type == BaseItemKind.USER_VIEW -> navigation.navigate(Destinations.libraryBrowser(item))
 			item.type == BaseItemKind.EPISODE || titulo.progreso != null && item.type.sePuedeReproducir() -> playback.retrieveAndPlay(item.id, false, context)
 			titulo.tipo != null -> navigation.navigate(Destinations.detalle(titulo.tipo, titulo.tmdb, item.id))
@@ -282,19 +285,6 @@ fun CinePantalla(seccion: Seccion) {
 	val focusRequester = remember { FocusRequester() }
 	val (abrir, mantener) = rememberAbrirTitulo()
 
-	LaunchedEffect(Unit) {
-		if (!probado) kotlinx.coroutines.GlobalScope.launch {
-			probado = true
-			val frases = listOf("TEN YEARS LATER", "<i>My love.</i>", "-Get her!\n-Hey, where are you going?", "I have spent ten years in this prison\nwaiting for the day I could see you again.", "{\\an8}Can you believe that? She bit my ear.", "THE COUNTESS OF MONTE CRISTO", "He was arrested on his wedding day.", "Come on, keep moving.")
-			fun srt(n: Int) = (0 until n).joinToString("\n\n") { "${it + 1}\n00:00:0${it % 10},000 --> 00:00:0${it % 10},900\n${frases[it % frases.size]}" }
-			val r = intentar { Traductor.traducir(srt(8), "en") { android.util.Log.i("TRADUCTOR", it) } }
-			r.getOrNull()?.lines()?.filter { it.isNotBlank() && "-->" !in it }?.forEach { android.util.Log.i("TRADUCTOR", it) }
-			r.exceptionOrNull()?.let { android.util.Log.e("TRADUCTOR", "error", it) }
-			val t = System.currentTimeMillis()
-			intentar { Traductor.traducir(srt(500), "en") { m -> if (m.endsWith("0%")) android.util.Log.i("TRADUCTOR", "largo $m ${System.currentTimeMillis() - t} ms") } }
-			android.util.Log.i("TRADUCTOR", "500 en ${System.currentTimeMillis() - t} ms")
-		}
-	}
 	var filas by remember(seccion) { mutableStateOf(catalogo.ultimas(seccion)) }
 	var error by remember(seccion) { mutableStateOf<String?>(null) }
 	val navigation = koinInject<NavigationRepository>()
@@ -547,7 +537,8 @@ private fun VerMas(onFocus: (Boolean) -> Unit, onClick: () -> Unit, modifier: Mo
 }
 
 @Composable
-private fun Descripcion(titulo: Titulo) {
+private fun Descripcion(original: Titulo) {
+	val titulo = original.enCastellano()
 	Column(
 		modifier = Modifier
 			.padding(start = MARGEN + 4.dp, top = 9.dp)
@@ -626,6 +617,7 @@ private fun Afiche(
 	onLongClick: () -> Unit,
 	modifier: Modifier = Modifier,
 ) {
+	var cargada by remember(titulo.afiche) { mutableStateOf(false) }
 	var focused by remember { mutableStateOf(false) }
 	val foco = animateFloatAsState(if (focused) 1f else 0f, tween(120))
 	val ancho = animateDpAsState(if (abierto) ANCHO_ABIERTA else ANCHO_AFICHE, tween(DURACION, easing = FastOutSlowInEasing))
@@ -650,11 +642,12 @@ private fun Afiche(
 	) {
 		AsyncImage(
 			model = rememberImagen(titulo.afiche ?: titulo.imagen, ANCHO_AFICHE, ALTO_AFICHE),
+			onSuccess = { cargada = true },
 			contentDescription = titulo.nombre,
 			contentScale = ContentScale.Crop,
 			modifier = Modifier.size(ANCHO_AFICHE, ALTO_AFICHE),
 		)
-		if (titulo.afiche == null) Text(
+		if (titulo.afiche == null || !cargada) Text(
 			titulo.nombre,
 			color = Color.White,
 			fontSize = 14.sp,
@@ -678,7 +671,8 @@ private fun Afiche(
 }
 
 @Composable
-private fun Panoramica(titulo: Titulo, modifier: Modifier = Modifier) {
+private fun Panoramica(original: Titulo, modifier: Modifier = Modifier) {
+	val titulo = original.enCastellano(pedir = false)
 	Box(
 		modifier
 			.requiredSize(ANCHO_ABIERTA, ALTO_AFICHE)
@@ -730,7 +724,9 @@ fun AficheGrilla(
 	onLongClick: () -> Unit,
 	modifier: Modifier = Modifier,
 	onFocus: () -> Unit = {},
+	mostrarVisto: Boolean = false,
 ) {
+	var cargada by remember(titulo.afiche) { mutableStateOf(false) }
 	var focused by remember { mutableStateOf(false) }
 	val foco = animateFloatAsState(if (focused) 1f else 0f, tween(120))
 	Box(
@@ -747,11 +743,12 @@ fun AficheGrilla(
 	) {
 		AsyncImage(
 			model = rememberImagen(titulo.afiche ?: titulo.imagen, ancho, alto),
+			onSuccess = { cargada = true },
 			contentDescription = titulo.nombre,
 			contentScale = ContentScale.Crop,
 			modifier = Modifier.fillMaxSize(),
 		)
-		if (titulo.afiche == null) Text(
+		if (titulo.afiche == null || !cargada) Text(
 			titulo.nombre,
 			color = Color.White,
 			fontSize = 14.sp,
@@ -762,6 +759,14 @@ fun AficheGrilla(
 				.padding(10.dp),
 		)
 		Insignia(titulo, Modifier.align(Alignment.TopEnd))
+		if (mostrarVisto && titulo.item?.userData?.played == true) Box(
+			modifier = Modifier
+				.align(Alignment.TopEnd)
+				.padding(6.dp)
+				.size(22.dp)
+				.background(CasaColores.fondo.copy(alpha = 0.85f), RoundedCornerShape(6.dp)),
+			contentAlignment = Alignment.Center,
+		) { Icon(painterResource(R.drawable.ic_check), contentDescription = "Vista", tint = CasaColores.violeta, modifier = Modifier.size(15.dp)) }
 		Progreso(titulo, Modifier.align(Alignment.BottomCenter))
 	}
 }
@@ -817,5 +822,3 @@ fun colorEstado(titulo: Titulo) = when (titulo.estado) {
 	EstadoTitulo.PEDIDO, EstadoTitulo.AGENDADO -> CasaColores.amarillo
 	else -> Color(0xFFDEDAF0)
 }
-
-private var probado = false

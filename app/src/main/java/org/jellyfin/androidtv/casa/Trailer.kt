@@ -9,7 +9,10 @@ import android.view.View
 import android.view.ViewGroup
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.core.net.toUri
@@ -26,6 +29,8 @@ class TrailerFragment : Fragment() {
 	companion object {
 		const val VIDEO = "video"
 		private const val SEEK_SECONDS = 10
+		private const val ORIGEN = "https://${BuildConfig.APPLICATION_ID}"
+		private const val YOUTUBE_TV = "com.google.android.youtube.tv"
 		private val VIDEO_REGEX = Regex("[A-Za-z0-9_-]{11}")
 	}
 
@@ -55,10 +60,16 @@ class TrailerFragment : Fragment() {
 				settings.javaScriptEnabled = true
 				settings.mediaPlaybackRequiresUserGesture = false
 				webChromeClient = WebChromeClient()
+				webViewClient = object : WebViewClient() {
+					// Serve the page as a normal website, YouTube refuses to play videos in pages without a real address
+					override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest) =
+						if (request.url.toString() != "$ORIGEN/trailer") null
+						else WebResourceResponse("text/html", "utf-8", pagina(video).byteInputStream())
+				}
 				if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true)
 				addJavascriptInterface(Puente(video), "Puente")
 				// YouTube requires the app to identify itself
-				loadDataWithBaseURL("https://${BuildConfig.APPLICATION_ID}", pagina(video), "text/html", "utf-8", null)
+				loadUrl("$ORIGEN/trailer")
 			}
 			layout.addView(webView, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
 		} catch (@Suppress("TooGenericExceptionCaught") err: RuntimeException) {
@@ -117,7 +128,12 @@ class TrailerFragment : Fragment() {
 
 	private fun abrirAfuera(video: String) {
 		if (cerrado || !isAdded) return
-		val abierto = runCatching { startActivity(Intent(Intent.ACTION_VIEW, "https://youtube.com/watch?v=$video".toUri())) }.isSuccess
+		val url = "https://www.youtube.com/watch?v=$video".toUri()
+		val abierto = listOf(
+			Intent(Intent.ACTION_VIEW, url).setPackage(YOUTUBE_TV),
+			Intent(Intent.ACTION_VIEW, "vnd.youtube:$video".toUri()),
+			Intent(Intent.ACTION_VIEW, url),
+		).any { intent -> runCatching { startActivity(intent) }.onFailure { Timber.w(it, "Unable to open YouTube") }.isSuccess }
 		if (!abierto) Toast.makeText(requireContext(), "Este tráiler no se puede reproducir", Toast.LENGTH_LONG).show()
 		cerrar()
 	}
@@ -149,7 +165,7 @@ class TrailerFragment : Fragment() {
 				playerVars:{autoplay:1,controls:0,rel:0,playsinline:1,fs:0,disablekb:1,iv_load_policy:3,hl:'es',cc_lang_pref:'es',cc_load_policy:1,origin:location.origin,widget_referrer:location.origin},
 				events:{onReady:function(e){e.target.playVideo()},
 					onStateChange:function(e){Puente.aviso('state '+e.data+' '+hosts[n]);if(e.data===0)Puente.fin()},
-					onError:function(e){Puente.aviso('error '+e.data+' '+hosts[n]);if(++n<hosts.length){p.destroy();document.body.insertAdjacentHTML('afterbegin','<div id="v"></div>');onYouTubeIframeAPIReady()}else Puente.error(e.data)}}});
+					onError:function(e){Puente.aviso('error '+e.data+' '+hosts[n]+' '+document.referrer+' '+location.href);if(++n<hosts.length){p.destroy();document.body.insertAdjacentHTML('afterbegin','<div id="v"></div>');onYouTubeIframeAPIReady()}else Puente.error(e.data)}}});
 		}
 		</script><script src="https://www.youtube.com/iframe_api" onerror="Puente.error(0)"></script></body></html>
 	""".trimIndent()

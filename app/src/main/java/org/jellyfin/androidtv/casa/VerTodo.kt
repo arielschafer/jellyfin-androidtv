@@ -47,6 +47,7 @@ import org.jellyfin.androidtv.ui.base.button.ButtonDefaults
 import org.koin.compose.koinInject
 
 private const val COLUMNAS = 6
+private const val VIGENCIA = 10 * 60 * 1000L
 private const val FILAS_ANTICIPADAS = 4
 private val ANCHO_POSTER = 137.dp
 private val ALTO_POSTER = 205.dp
@@ -59,6 +60,8 @@ private class EstadoVerTodo(val clave: String) {
 	var pagina = 0
 	var completo = false
 	var foco: String? = null
+	private val momento = System.currentTimeMillis()
+	val vigente get() = System.currentTimeMillis() - momento < VIGENCIA
 }
 
 private var guardado: EstadoVerTodo? = null
@@ -82,18 +85,28 @@ private enum class Filtro(val texto: String, val tipos: List<TipoTitulo>) {
 	TODO("Todo", TipoTitulo.entries),
 	SERIES("Series", listOf(TipoTitulo.SERIE)),
 	PELICULAS("Películas", listOf(TipoTitulo.PELICULA)),
+
+	// Only for libraries
+	NOMBRE("A a Z", TipoTitulo.entries),
+	RECIENTES("Recientes", TipoTitulo.entries),
+	SIN_VER("Sin ver", TipoTitulo.entries),
 }
+
+private val FILTROS_TIPO = listOf(Filtro.TODO, Filtro.SERIES, Filtro.PELICULAS)
+private val FILTROS_BIBLIOTECA = listOf(Filtro.NOMBRE, Filtro.RECIENTES, Filtro.SIN_VER)
 
 private var ultimoFiltro: Pair<String, Filtro>? = null
 
 @Composable
 private fun VerTodoPantalla(fila: String, nombre: String, seccion: Seccion) {
+	val esBiblioteca = fila.startsWith(Catalogo.BIBLIOTECA)
 	var filtro by remember {
 		mutableStateOf(
-			ultimoFiltro?.takeIf { it.first == fila + seccion }?.second ?: when (seccion) {
-				Seccion.PELICULAS -> Filtro.PELICULAS
-				Seccion.INICIO -> Filtro.TODO
-				else -> Filtro.SERIES
+			ultimoFiltro?.takeIf { it.first == fila + seccion }?.second ?: when {
+				esBiblioteca -> Filtro.NOMBRE
+				seccion == Seccion.PELICULAS -> Filtro.PELICULAS
+				seccion == Seccion.SERIES -> Filtro.SERIES
+				else -> Filtro.TODO
 			}
 		)
 	}
@@ -113,7 +126,7 @@ private fun VerTodoPantalla(fila: String, nombre: String, seccion: Seccion) {
 		) {
 			Text(nombre, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
 			Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-				Filtro.entries.forEach { opcion ->
+				(if (esBiblioteca) FILTROS_BIBLIOTECA else FILTROS_TIPO).forEach { opcion ->
 					Button(
 						onClick = {
 							filtro = opcion
@@ -141,7 +154,7 @@ private fun Grilla(fila: String, filtro: Filtro) {
 	val (abrir, mantener) = rememberAbrirTitulo()
 	val focusRequester = remember { FocusRequester() }
 	val clave = "$fila/${filtro.name}"
-	val estado = remember { guardado?.takeIf { it.clave == clave } ?: EstadoVerTodo(clave).also { guardado = it } }
+	val estado = remember { guardado?.takeIf { it.clave == clave && it.vigente } ?: EstadoVerTodo(clave).also { guardado = it } }
 	val focoInicial = remember { estado.foco }
 
 	var titulos by remember { mutableStateOf(estado.titulos) }
@@ -155,7 +168,14 @@ private fun Grilla(fila: String, filtro: Filtro) {
 		while (!estado.completo) {
 			snapshotFlow { (listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= titulos.size / COLUMNAS - FILAS_ANTICIPADAS }.first { it }
 			cargando = true
-			val resultado = intentar { catalogo.pagina(fila, filtro.tipos, estado.pagina + 1) }
+			val resultado = intentar {
+				if (fila.startsWith(Catalogo.BIBLIOTECA)) catalogo.biblioteca(
+					id = fila.removePrefix(Catalogo.BIBLIOTECA),
+					recientes = filtro == Filtro.RECIENTES,
+					sinVer = filtro == Filtro.SIN_VER,
+					pagina = estado.pagina + 1,
+				) else catalogo.pagina(fila, filtro.tipos, estado.pagina + 1)
+			}
 			cargando = false
 			if (resultado.isFailure) {
 				error = resultado.exceptionOrNull()?.mensajeCasa()
@@ -200,6 +220,7 @@ private fun Grilla(fila: String, filtro: Filtro) {
 							onClick = { abrir(titulo) },
 							onLongClick = { mantener(titulo) },
 							onFocus = { estado.foco = titulo.clave },
+							mostrarVisto = true,
 							modifier = if (titulo.clave == primero) Modifier.focusRequester(focusRequester) else Modifier,
 						)
 					}

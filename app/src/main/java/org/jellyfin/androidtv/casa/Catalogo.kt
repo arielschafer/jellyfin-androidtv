@@ -38,6 +38,7 @@ import java.net.URLEncoder
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
 enum class Seccion(val texto: String) {
@@ -130,6 +131,10 @@ class Catalogo(
 	private val api: ApiClient,
 	private val casa: CasaApi,
 ) {
+	companion object {
+		const val BIBLIOTECA = "biblioteca-"
+	}
+
 	private val limite = Semaphore(6)
 	private val mutex = Mutex()
 	private val cache = mutableMapOf<String, Pair<Long, List<JsonObject>>>()
@@ -153,6 +158,8 @@ class Catalogo(
 	fun vencerMiCine() {
 		cargadas.remove(Seccion.MI_CINE)
 	}
+
+	fun serieTmdb(item: UUID?) = if (item == null) null else biblioteca.values.firstOrNull { it.id == item }?.tmdb()
 
 	fun ultimas(seccion: Seccion) = ultimas[seccion].orEmpty()
 
@@ -318,7 +325,7 @@ class Catalogo(
 					tipo == TipoTitulo.PELICULA -> "Película"
 					else -> null
 				},
-				item.genres?.firstOrNull(),
+				item.genres?.firstOrNull()?.let(::generoEnCastellano),
 				item.productionYear?.toString(),
 				item.childCount?.takeIf { it > 0 && item.type == BaseItemKind.SERIES }?.let { if (it == 1) "1 temporada" else "$it temporadas" },
 				item.officialRating,
@@ -595,6 +602,26 @@ class Catalogo(
 		}
 		if (listas.all { it.isEmpty() } && propios.isEmpty()) return@withContext null
 		propios + (0 until listas.maxOf { it.size }).flatMap { index -> listas.mapNotNull { it.getOrNull(index) } }
+	}
+
+	/**
+	 * All titles of a library in a single page.
+	 */
+	suspend fun biblioteca(id: String, recientes: Boolean, sinVer: Boolean, pagina: Int): List<Titulo>? {
+		if (pagina > 1) return null
+		return withContext(Dispatchers.IO) {
+			api.itemsApi.getItems(
+				parentId = UUID.fromString(id),
+				recursive = true,
+				includeItemTypes = setOf(BaseItemKind.MOVIE, BaseItemKind.SERIES),
+				isPlayed = false.takeIf { sinVer },
+				fields = campos,
+				sortBy = setOf(if (recientes) ItemSortBy.DATE_CREATED else ItemSortBy.SORT_NAME),
+				sortOrder = setOf(if (recientes) SortOrder.DESCENDING else SortOrder.ASCENDING),
+				imageTypeLimit = 1,
+				enableTotalRecordCount = false,
+			).content.items.map { deJellyfin(it) }
+		}
 	}
 
 	suspend fun buscar(texto: String): List<Titulo> = withContext(Dispatchers.Default) {

@@ -38,6 +38,7 @@ jobs:
           done
           [ $listo = 1 ]; sleep 15
           python3 -c "from PIL import Image,ImageDraw;i=Image.new('RGB',(1280,720),'#5d7f8c');ImageDraw.Draw(i).rectangle((0,420,1280,720),fill='#a8644c');i.save('prueba/cam.jpg')"
+          python3 prueba/yt.py || true
           nohup python3 prueba/casa.py > casa.log 2>&1 &
           sleep 1
           timeout 900 python3 prueba/tele.py || true
