@@ -55,7 +55,11 @@ import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -561,6 +565,7 @@ fun BuscarPantalla() {
 	var texto by remember { mutableStateOf(catalogo.ultimaBusqueda) }
 	var buscando by remember { mutableStateOf(false) }
 	var resultados by remember { mutableStateOf<List<Titulo>?>(null) }
+	val resultadosRequester = remember { FocusRequester() }
 
 	LaunchedEffect(Unit) { runCatching { focusRequester.requestFocus() } }
 	LaunchedEffect(texto) {
@@ -582,7 +587,14 @@ fun BuscarPantalla() {
 	) {
 		CineMenu(Seccion.BUSCAR)
 		Row(
-			modifier = Modifier.padding(horizontal = MARGEN),
+			modifier = Modifier
+				.padding(horizontal = MARGEN)
+				.onPreviewKeyEvent { event ->
+					// The text field uses this button to move the cursor, always go to the results instead
+					if (event.key != Key.DirectionDown || resultados.isNullOrEmpty()) return@onPreviewKeyEvent false
+					if (event.type == KeyEventType.KeyDown) runCatching { resultadosRequester.requestFocus() }
+					true
+				},
 			horizontalArrangement = Arrangement.spacedBy(12.dp),
 			verticalAlignment = Alignment.CenterVertically,
 		) {
@@ -608,10 +620,16 @@ fun BuscarPantalla() {
 			contentPadding = PaddingValues(horizontal = MARGEN, vertical = 20.dp),
 			verticalArrangement = Arrangement.spacedBy(16.dp),
 		) {
-			itemsIndexed(lista.orEmpty().chunked(COLUMNAS)) { _, fila ->
+			itemsIndexed(lista.orEmpty().chunked(COLUMNAS)) { numeroFila, fila ->
 				Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-					fila.forEach { titulo ->
-						Tarjeta(titulo, onFocus = {}, onClick = { abrir(titulo) }, onLongClick = { mantener(titulo) })
+					fila.forEachIndexed { columna, titulo ->
+						Tarjeta(
+							titulo = titulo,
+							modifier = if (numeroFila == 0 && columna == 0) Modifier.focusRequester(resultadosRequester) else Modifier,
+							onFocus = {},
+							onClick = { abrir(titulo) },
+							onLongClick = { mantener(titulo) },
+						)
 					}
 				}
 			}
