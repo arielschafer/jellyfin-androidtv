@@ -47,6 +47,7 @@ enum class Seccion(val texto: String) {
 	SERIES("Series"),
 	PELICULAS("Películas"),
 	MI_CINE("Mi cine"),
+	DESCARGANDO("Descargando"),
 }
 
 enum class TipoTitulo(val ruta: String, val descubrir: String) {

@@ -41,16 +41,10 @@ sh(f'am force-stop {PK}');k('HOME',L,R,w=1);print(sh(f'am start -a android.inten
 F=lambda:[tuple(map(int,re.search(r'bounds="\[(\d+),(\d+)\]',x).groups())) for x in re.findall(r'<node [^>]*focused="true"[^>]*>',dump())]
 L_=lambda t:print('LOG '+t,re.findall(r'(?:TrailerFrag[^:]*: |CONSOLE|START u0).{0,230}',a('logcat','-d').decode(errors='replace'))[-14:],flush=True)
 
+
 for i in range(3): k(U,w=.4)
-k(D,D,w=1.5);shot('fila',3)
-S.Popen(['adb','shell','screenrecord --time-limit 25 --size 1280x720 --bit-rate 8000000 /sdcard/v.mp4']);time.sleep(2)
-k(R,w=1.6);k(R,w=1.6);k(R,R,R,w=.25);time.sleep(1.5);k(L,w=1.5);k(D,w=1.6);k(R,w=1.6);k(U,w=9);time.sleep(4)
-a('pull','/sdcard/v.mp4','salida/v.mp4')
-shot('previa',4);k(L,L,L,w=.6);shot('previa1',5);shot('previa2',4)
-k(R,R,w=1);k(O);shot('ficha',7)
-sh(f"am broadcast -a nada")
-x=dump();print(re.findall(r'(?:text)="([^"]+)"',x)[:40],flush=True)
-if 'railer' in x or 'ráiler' in x:
-    tap('text="[^"]*r[aá]iler');shot('trailer1',1);shot('trailer2',2);shot('trailer3',3)
+k(R,R,R,R,w=.5);shot('menu',1);k(O);shot('desc',7);k(O);shot('detener',2);k(R);shot('elim',1);k(O);shot('seguro',.7);k(O);shot('eliminada',3);k(D);shot('abajo',2);k(D,D);shot('abajo2',2)
+for i in range(5): k(U,w=.4)
+shot('arriba',1)
 print('LOG',re.findall(r'TRADUCTOR.*(?:largo|error).*',a('logcat','-d').decode(errors='replace'))[-40:],flush=True)
 open('salida/log.txt','w').write('\n'.join(l for l in a('logcat','-d').decode(errors='replace').splitlines() if re.search(r'FATAL|AndroidRuntime|jellyfin|TrailerFrag|chromium|TRADUCTOR|Casa|Catalogo| E ',l))[-60000:])

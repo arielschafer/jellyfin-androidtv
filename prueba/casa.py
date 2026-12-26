@@ -5,7 +5,9 @@ T=[l.split('|') for l in """1399|Game of Thrones|zZqpAXxVSBtxV9qPBcscfXBcL2w|201
 M=[l.split('|') for l in """969681|Spider-Man: Brand New Day|subj7knTn4DeS6KS7qI66EQKe9i|2027~771|Home Alone|ih2xVgeMS8R5WUetYE8Mr9hVTlB|1990~693134|Dune: Part Two|24Ov8wnusgnzXwjV1eDm0Lzo5da|2024~438631|Dune|fAccm71iLrz8MTZ5ite2hgWV7I4|2021~299536|Avengers: Infinity War|mDfJG3LC3Dqb67AZ52x3Z0jU0uB|2018~157336|Interstellar|8sNiAPPYU14PUepFNeSNGUTiHW|2014~27205|Inception|8ZTVqvKDQ8emSGUEMjsS4yHAwrp|2010""".split('~')]
 P={'1399': '/6eEYfJtcJQ6e6J2lzkgzUDShR6V.jpg', '456': '/mpizUstxJmMbgMwc8MDEXQ6kXTP.jpg', '37606': '/al3wD1MqEfwifOBBFnBM5uOl9OT.jpg', '1434': '/oalgdH3vglKvg1SB4OaMyoJ29sx.jpg', '107113': '/AaQuoyvGkAH9RpL3QWxLRswpoVl.jpg', '969681': '/fBFjaDWfNslvrs6bJjknmG27wOS.jpg', '771': '/aVvL0pdGjX5RRfEvKTmw4Qy9aHm.jpg', '693134': '/d5rQu142ojSvZ2T14xrFZyhxjP8.jpg', '438631': '/vWoLrjl0Ls7e1JMtb7EO70pV9Dc.jpg', '299536': '/G7GOAKUjxIjMUVKBhXOviohEB0.jpg', '157336': '/oBvINgU5r10WHvG6VSopCOlWtJP.jpg', '27205': '/xgPGDEKkBrXhPaNmwIlf8e2RCMk.jpg'}
 luces={'luz':True,'veladores':False,'aire':True,'ventilador':False};aire=24
-PED=set()
+PED=set();GONE=set()
+_d=lambda h,e,n,t,ep,c,tot,f,ti,st:dict(id=ep,hash=h,total=tot,falta=f,tiempo=ti,estado=st,paso='downloading',aviso='',origen='serie',nombre=n,tmdb=1,temporada=t,episodio=ep,capitulo=c,afiche='https://image.tmdb.org/t/p/w342'+P[e],fondo='')
+DL=[_d('AAAAAAAA1','1434','9-1-1: Nashville',2,6,'Tears of the Nile',1679391332,1377401444,'03:38:09','downloading'),_d('AAAAAAAA2','456','Los Simpson',36,4,'Un capítulo',900000000,300000000,'00:07:10','paused')]+[_d('AAAAAAAA3','1399','Game of Thrones',3,i,'Cap',2e9,1.2e9,'1.02:00:00','downloading') for i in range(1,11)]+[dict(id=99,hash='AAAAAAAA4',total=4e9,falta=0,tiempo='',estado='completed',paso='importPending',aviso='',origen='pelicula',nombre='Dune',tmdb=2,afiche='https://image.tmdb.org/t/p/w342'+P['438631'],fondo='')]
 def it(x,tv):
     d={'id':int(x[0]),'mediaType':'tv' if tv else 'movie','backdropPath':'/'+x[2]+'.jpg','posterPath':P.get(x[0]),'genreIds':[18],'overview':'Texto de prueba para ver cómo queda el resumen en la pantalla de la tele, con dos o tres renglones de largo como los reales.','name' if tv else 'title':x[1],'firstAirDate' if tv else 'releaseDate':x[3]+'-02-10'}
     if x[0]=='456': d['mediaInfo']={'status':3,'downloadStatus':[{'size':1000,'sizeLeft':360}]}
@@ -26,6 +28,11 @@ def script(n,b):
     if n=='cine_plataformas': return dict(region='AR',plataformas=[dict(nombre='Disney+',id=337,red=2739),dict(nombre='HBO Max',id=1899,red=49)],excluir=[8])
     if n=='cine_descargar': return {'ok':True}
     if n=='cine_subtitulo': return {'ok':False,'mensaje':'No encontré este video en Bazarr'}
+    if n=='cine_descargas':
+        P0='https://image.tmdb.org/t/p/w342'
+        if b['paso']=='lista': return {'ok':True,'lista':[x for x in DL if x['hash'] not in GONE]}
+        if b['paso']=='eliminar': GONE.add(b['hash'])
+        print('DESC',b,flush=True);return {'ok':True}
     if n=='cine_capitulo':
         if b['paso']=='pedir': PED.add((b['temporada'],b['episodio']));return {'ok':True}
         return {'ok':True,'bajadas':[{'size':1000,'sizeLeft':580,'timeLeft':'00:07:10','episode':{'seasonNumber':3,'episodeNumber':1}}],'buscando':[{'temporada':t,'episodio':e} for t,e in PED]}
