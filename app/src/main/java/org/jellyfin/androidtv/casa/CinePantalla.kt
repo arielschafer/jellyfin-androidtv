@@ -366,6 +366,7 @@ fun CinePantalla(seccion: Seccion) {
 	val focoInicial = remember(seccion) { catalogo.ultimoFoco[seccion] }
 
 	val version by catalogo.version.collectAsState()
+	val versionInicial = remember(seccion) { version }
 	LaunchedEffect(seccion, version) {
 		// The server can only be used after the session is restored
 		userRepository.currentUser.filterNotNull().first()
@@ -389,6 +390,13 @@ fun CinePantalla(seccion: Seccion) {
 
 	val foco = focoInicial?.takeIf { (fila, titulo) -> filas.any { it.clave == fila && (titulo == VER_MAS && it.verMas || it.titulos.any { it.clave == titulo }) } }
 		?: filas.firstOrNull()?.let { fila -> fila.titulos.firstOrNull()?.let { fila.clave to it.clave } }
+
+	// The focused title can disappear when the rows are loaded again
+	LaunchedEffect(version, foco?.first) {
+		if (version == versionInicial) return@LaunchedEffect
+		delay(FOCUS_RETRY_DELAY)
+		runCatching { focusRequester.requestFocus(FocusDirection.Enter) }
+	}
 
 	LaunchedEffect(foco) {
 		if (conFoco || foco == null) return@LaunchedEffect
