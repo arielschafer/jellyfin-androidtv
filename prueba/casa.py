@@ -49,7 +49,7 @@ def script(n,b):
             n=int(m[2]);return {'ok':True,'datos':{'seasonNumber':n,'episodes':[{'episodeNumber':i,'name':f'Capítulo de prueba {i}','overview':'Resumen del capítulo, con un par de renglones para ver cómo entra el texto al lado de la foto y si se corta bien.','stillPath':'https://image.tmdb.org/t/p/original//'+T[(n+i)%9][2]+'.jpg','airDate':'2027-02-0%d'%i if n==4 or (n==3 and i>6) else f'{2020+n}-01-0{i}'} for i in range(1,9)]}}
         m=re.match(r'(tv|movie)/(\d+)$',r)
         if m:
-            x=([y for y in T+M if y[0]==m[2]] or [[m[2],'Título']+T[0][2:]])[0];d=it(x,m[1]=='tv');d['genres']=[{'name':'Drama'},{'name':'Suspenso'}];d['runtime']=128;d['videos']=[{'clave':'M7lc1UVf-VE','nombre':'Tráiler oficial','tipo':'Trailer'},{'clave':'U2Qp5pL3ovA','nombre':'Tráiler 2','tipo':'Trailer'}]
+            x=([y for y in T+M if y[0]==m[2]] or [[m[2],'Título']+T[0][2:]])[0];d=it(x,m[1]=='tv');d['origen']=[{'nombre':'HBO','logo':'/tuomPhY2UtuPTqqFnKMVHvSb724.png'},{'nombre':'Netflix','logo':'/wwemzKWzjKYJFfCeiB57q3r4Bcm.png'},{'nombre':'Canal sin logo','logo':''}][int(m[2])%3];d['genres']=[{'name':'Drama'},{'name':'Suspenso'}];d['runtime']=128;d['videos']=[{'clave':'M7lc1UVf-VE','nombre':'Tráiler oficial','tipo':'Trailer'},{'clave':'U2Qp5pL3ovA','nombre':'Tráiler 2','tipo':'Trailer'}]
             d['seasons']=[{'seasonNumber':i,'episodeCount':8,'airDate':f'{2020+i}-01-10' if i<4 else '2027-03-10'} for i in range(5)]
             
             if m[1]=='tv': d['mediaInfo']={'status':3,'requests':[{'seasons':[{'seasonNumber':2}]}],'downloadStatus':[{'size':1000,'sizeLeft':1000-i*300,'timeLeft':'00:%02d:10'%(30-i*8),'episode':{'seasonNumber':2,'episodeNumber':i}} for i in (1,2,3)]}

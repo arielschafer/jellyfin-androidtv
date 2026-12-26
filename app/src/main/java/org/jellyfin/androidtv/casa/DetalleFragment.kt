@@ -177,6 +177,11 @@ private fun FichaContenido(ficha: Ficha, actualizar: () -> Unit) {
 			.padding(start = 42.dp, top = 30.dp, bottom = 24.dp)
 			.width(420.dp),
 	) {
+		ficha.datos?.origen()?.let { origen ->
+			LogoOrigen(origen, 18.dp, Modifier.padding(bottom = 10.dp)) {
+				Text(origen.nombre, color = TEXTO_CLARO, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 8.dp))
+			}
+		}
 		TituloFicha(ficha, 34)
 		Row(
 			modifier = Modifier.padding(top = 10.dp),
