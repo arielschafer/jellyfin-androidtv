@@ -16,6 +16,7 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -54,6 +55,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -404,9 +406,16 @@ fun Iconos(ficha: Ficha, item: BaseItemDto?, modifier: Modifier = Modifier) {
 	var visto by remember(item) { mutableStateOf(item?.userData?.played == true) }
 	var nombre by remember { mutableStateOf("") }
 
-	Row(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+	val primero = remember { FocusRequester() }
+	Row(
+		modifier = modifier
+			.focusRestorer(primero)
+			.focusGroup(),
+		horizontalArrangement = Arrangement.spacedBy(6.dp),
+		verticalAlignment = Alignment.CenterVertically,
+	) {
 		val textoLista = if (enLista) "Quitar de Mi lista" else "Agregar a Mi lista"
-		if (item != null) BotonIcono(if (enLista) R.drawable.ic_check else R.drawable.ic_add, textoLista, { nombre = if (it) "lista" else "" }) {
+		if (item != null) BotonIcono(if (enLista) R.drawable.ic_check else R.drawable.ic_add, textoLista, { nombre = if (it) "lista" else "" }, Modifier.focusRequester(primero)) {
 			scope.launch {
 				intentar { mutation.setFavorite(item.id, !enLista) }.onSuccess {
 					enLista = it.isFavorite
@@ -424,7 +433,7 @@ fun Iconos(ficha: Ficha, item: BaseItemDto?, modifier: Modifier = Modifier) {
 			gustos.marcar(clave, ficha.titulo.nombre, gusta.takeIf { it != gusto })
 			catalogo.recargar(todo = true)
 		}
-		BotonIcono(R.drawable.ic_casa_gusta, "Me gusta", { nombre = if (it) "gusta" else "" }, activo = gusto == true) { marcar(true) }
+		BotonIcono(R.drawable.ic_casa_gusta, "Me gusta", { nombre = if (it) "gusta" else "" }, if (item == null) Modifier.focusRequester(primero) else Modifier, activo = gusto == true) { marcar(true) }
 		BotonIcono(R.drawable.ic_casa_no_gusta, "No es para mí", { nombre = if (it) "nogusta" else "" }, activo = gusto == false) { marcar(false) }
 		if (item != null) BotonIcono(R.drawable.ic_more, "Más opciones", { nombre = if (it) "mas" else "" }) { navigation.navigate(Destinations.itemDetails(item.id)) }
 		Text(
@@ -446,10 +455,10 @@ fun Iconos(ficha: Ficha, item: BaseItemDto?, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun BotonIcono(@DrawableRes icono: Int, texto: String, onFocus: (Boolean) -> Unit, activo: Boolean = false, onClick: () -> Unit) {
+private fun BotonIcono(@DrawableRes icono: Int, texto: String, onFocus: (Boolean) -> Unit, modifier: Modifier = Modifier, activo: Boolean = false, onClick: () -> Unit) {
 	var focused by remember { mutableStateOf(false) }
 	Box(
-		modifier = Modifier
+		modifier = modifier
 			.size(36.dp)
 			.background(if (focused) Color.White else Color.Transparent, CircleShape)
 			.onFocusChanged {
