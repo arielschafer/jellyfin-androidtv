@@ -91,7 +91,6 @@ private data class Plataforma(val nombre: String, val id: Int?, val red: Int?) {
 private const val NETFLIX = 8
 private val PRIMERAS = listOf(Plataforma("Netflix", NETFLIX, 213))
 private val ULTIMAS = listOf(
-	Plataforma("Crunchyroll", 283, 1112),
 	Plataforma("Hulu", null, 453),
 	Plataforma("AMC", null, 174),
 )
