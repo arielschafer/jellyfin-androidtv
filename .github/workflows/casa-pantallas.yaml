@@ -29,9 +29,14 @@ jobs:
           sdkmanager "emulator" "platform-tools" "system-images;android-34;android-tv;x86" | tail -5
           echo no | avdmanager create avd -n tele -k "system-images;android-34;android-tv;x86" -d tv_1080p --force
           printf 'hw.ramSize=3072\nhw.cpu.ncore=4\nhw.keyboard=yes\n' >> "$ANDROID_AVD_HOME"/tele.avd/config.ini
-          nohup emulator -avd tele -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot > emu.log 2>&1 &
-          timeout 400 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
-          sleep 15
+          listo=0
+          for intento in 1 2 3; do
+            nohup emulator -avd tele -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot -wipe-data > emu.log 2>&1 &
+            for n in $(seq 60); do [ "$(timeout 5 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && listo=1 && break; sleep 4; done
+            [ $listo = 1 ] && break
+            tail -5 emu.log; adb kill-server || true; pkill -9 -f qemu-system || true; sleep 5
+          done
+          [ $listo = 1 ]; sleep 15
           python3 -c "from PIL import Image,ImageDraw;i=Image.new('RGB',(1280,720),'#5d7f8c');ImageDraw.Draw(i).rectangle((0,420,1280,720),fill='#a8644c');i.save('prueba/cam.jpg')"
           nohup python3 prueba/casa.py > casa.log 2>&1 &
           sleep 1
