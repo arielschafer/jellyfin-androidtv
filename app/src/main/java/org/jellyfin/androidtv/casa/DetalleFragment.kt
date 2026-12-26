@@ -106,7 +106,8 @@ private fun DetallePantalla(tipo: TipoTitulo, tmdb: Int) {
 	}
 
 	val actual = datos
-	val titulo = actual?.let { catalogo.deSeerr(it, tipo) }
+	val titulo = remember(actual) { actual?.let { catalogo.deSeerr(it, tipo) } }
+	val trailer = remember(actual) { actual?.lista("videos")?.firstNotNullOfOrNull { it.texto("clave") } }
 	LaunchedEffect(titulo != null) { if (titulo != null) runCatching { focusRequester.requestFocus() } }
 
 	Box(
@@ -194,6 +195,7 @@ private fun DetallePantalla(tipo: TipoTitulo, tmdb: Int) {
 					)
 					else -> CasaBoton("Actualizar", { intento++ }, Modifier.focusRequester(focusRequester))
 				}
+				if (trailer != null) CasaBoton("Tráiler", { navigation.navigate(Destinations.trailer(trailer)) }, icono = R.drawable.ic_trailer)
 				CasaBoton("Volver", { navigation.goBack() })
 			}
 

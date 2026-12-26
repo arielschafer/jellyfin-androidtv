@@ -16,13 +16,12 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,17 +31,20 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,33 +53,37 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.fragment.app.Fragment
 import androidx.fragment.compose.content
 import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.size.Precision
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
@@ -93,8 +99,6 @@ import org.jellyfin.androidtv.ui.base.button.ButtonDefaults
 import org.jellyfin.androidtv.ui.base.button.IconButton
 import org.jellyfin.androidtv.ui.navigation.Destinations
 import org.jellyfin.androidtv.ui.navigation.NavigationRepository
-import org.jellyfin.androidtv.ui.search.composable.SearchTextInput
-import org.jellyfin.androidtv.ui.search.composable.SearchVoiceInput
 import org.jellyfin.androidtv.ui.settings.compat.SettingsViewModel
 import org.jellyfin.androidtv.ui.shared.toolbar.ToolbarClock
 import org.jellyfin.androidtv.util.PlaybackHelper
@@ -102,20 +106,18 @@ import org.jellyfin.sdk.model.api.BaseItemKind
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinActivityViewModel
 
-private val MARGEN = 42.dp
-private val ANCHO_TARJETA = 160.dp
-private val ALTO_TARJETA = 90.dp
+val MARGEN = 42.dp
 private val ALTO_ENCABEZADO = 34.dp
 private val ANCHO_PANTALLA = 960.dp
 private val ALTO_AFICHE = 204.dp
 private val ANCHO_AFICHE = 136.dp
 private val ANCHO_ABIERTA = 362.dp
 private val ALTO_FILA = 340.dp
-private const val DURACION = 260
+private const val DURACION = 240
+private const val ESPERA_APERTURA = 130L
+private const val VER_MAS = "ver-mas"
 private const val FOCUS_RETRY_DELAY = 120L
 private const val RETRY_DELAY = 5_000L
-private const val SEARCH_DELAY = 600L
-private const val COLUMNAS = 5
 
 class CineFragment : Fragment() {
 	companion object {
@@ -170,7 +172,7 @@ fun CineMenu(activa: Seccion, modifier: Modifier = Modifier) {
 			.padding(horizontal = MARGEN, vertical = 16.dp)
 	) {
 		Text(
-			"Cine en casa",
+			"Jellyfin",
 			color = Color.White,
 			fontSize = 16.sp,
 			fontWeight = FontWeight.Bold,
@@ -226,7 +228,7 @@ fun CineMenu(activa: Seccion, modifier: Modifier = Modifier) {
  * Actions for a title, shared by all screens.
  */
 @Composable
-private fun rememberAbrirTitulo(): Pair<(Titulo) -> Unit, (Titulo) -> Unit> {
+fun rememberAbrirTitulo(): Pair<(Titulo) -> Unit, (Titulo) -> Unit> {
 	val navigation = koinInject<NavigationRepository>()
 	val playback = koinInject<PlaybackHelper>()
 	val catalogo = koinInject<Catalogo>()
@@ -286,7 +288,8 @@ fun CinePantalla(seccion: Seccion) {
 
 	var filas by remember(seccion) { mutableStateOf(catalogo.ultimas(seccion)) }
 	var error by remember(seccion) { mutableStateOf<String?>(null) }
-	var enfocado by remember(seccion) { mutableStateOf<Titulo?>(null) }
+	val navigation = koinInject<NavigationRepository>()
+	var enfocado by remember(seccion) { mutableStateOf(false) }
 	var conFoco by remember(seccion) { mutableStateOf(false) }
 
 	// The position to focus, stays the same for the whole lifetime of the screen
@@ -313,7 +316,7 @@ fun CinePantalla(seccion: Seccion) {
 		}
 	}
 
-	val foco = focoInicial?.takeIf { (fila, titulo) -> filas.any { it.clave == fila && it.titulos.any { it.clave == titulo } } }
+	val foco = focoInicial?.takeIf { (fila, titulo) -> filas.any { it.clave == fila && (titulo == VER_MAS && it.verMas || it.titulos.any { it.clave == titulo }) } }
 		?: filas.firstOrNull()?.let { fila -> fila.titulos.firstOrNull()?.let { fila.clave to it.clave } }
 
 	LaunchedEffect(foco) {
@@ -324,7 +327,7 @@ fun CinePantalla(seccion: Seccion) {
 			withFrameNanos { }
 			runCatching { focusRequester.requestFocus(FocusDirection.Enter) }
 			delay(FOCUS_RETRY_DELAY)
-			if (enfocado != null) conFoco = true
+			if (enfocado) conFoco = true
 		}
 	}
 
@@ -348,17 +351,18 @@ fun CinePantalla(seccion: Seccion) {
 					.focusRestorer()
 					.focusGroup(),
 			) {
-				itemsIndexed(filas, key = { _, fila -> fila.clave }) { _, fila ->
+				items(filas, key = { it.clave }, contentType = { "fila" }) { fila ->
 					FilaTitulos(
 						fila = fila,
 						inicial = focoInicial?.takeIf { it.first == fila.clave }?.second,
-						requester = { titulo -> focusRequester.takeIf { foco == fila.clave to titulo.clave } },
-						onFocus = { titulo ->
-							enfocado = titulo
-							catalogo.ultimoFoco[seccion] = fila.clave to titulo.clave
+						requester = { clave -> focusRequester.takeIf { foco?.first == fila.clave && foco.second == clave } },
+						onFocus = { clave ->
+							enfocado = true
+							catalogo.ultimoFoco[seccion] = fila.clave to clave
 						},
 						onClick = abrir,
 						onLongClick = mantener,
+						onVerMas = { navigation.navigate(Destinations.verTodo(fila.clave, fila.titulo, seccion)) },
 					)
 				}
 			}
@@ -410,23 +414,35 @@ fun Fondo(titulo: Titulo?) {
 private fun FilaTitulos(
 	fila: Fila,
 	inicial: String?,
-	requester: (Titulo) -> FocusRequester?,
-	onFocus: (Titulo) -> Unit,
+	requester: (clave: String) -> FocusRequester?,
+	onFocus: (clave: String) -> Unit,
 	onClick: (Titulo) -> Unit,
 	onLongClick: (Titulo) -> Unit,
+	onVerMas: () -> Unit,
 ) {
-	val posicionInicial = remember { fila.titulos.indexOfFirst { it.clave == inicial }.coerceAtLeast(0) }
+	val posicionInicial = remember {
+		if (inicial == VER_MAS) fila.titulos.size else fila.titulos.indexOfFirst { it.clave == inicial }.coerceAtLeast(0)
+	}
 	val listState = rememberLazyListState(posicionInicial)
-	val clavePrimera = fila.titulos.first().clave
+	var enfocada by remember { mutableStateOf<String?>(null) }
 	var abierta by remember { mutableStateOf<String?>(null) }
-	var ultima by remember { mutableStateOf<Titulo?>(null) }
-	val activa = abierta != null
-	val brillo by animateFloatAsState(if (activa) 1f else 0.75f, tween(DURACION))
+	var descripta by remember { mutableStateOf<Titulo?>(null) }
 
 	// The width of the cards changes while moving, so scroll to the card itself instead of to a distance
-	LaunchedEffect(abierta) {
-		val indice = fila.titulos.indexOfFirst { it.clave == abierta }
-		if (indice >= 0) listState.animateScrollToItem(indice)
+	LaunchedEffect(enfocada) {
+		val indice = if (enfocada == VER_MAS) fila.titulos.size else fila.titulos.indexOfFirst { it.clave == enfocada }
+		if (indice < 0) {
+			abierta = null
+			return@LaunchedEffect
+		}
+		launch {
+			// Don't open titles while moving through the row
+			abierta = null
+			delay(ESPERA_APERTURA)
+			abierta = enfocada
+			descripta = fila.titulos.getOrNull(indice)
+		}
+		listState.animateScrollToItem(indice)
 	}
 
 	// Scrolling is handled above
@@ -436,10 +452,19 @@ private fun FilaTitulos(
 		}
 	}
 
+	fun foco(clave: String, focused: Boolean) {
+		if (focused) {
+			enfocada = clave
+			onFocus(clave)
+		} else if (enfocada == clave) {
+			enfocada = null
+		}
+	}
+
 	Column(Modifier.height(ALTO_FILA)) {
 		Text(
 			fila.titulo,
-			color = Color.White.copy(alpha = brillo),
+			color = if (enfocada != null) Color.White else Color(0xFFBDBAC8),
 			fontSize = 17.sp,
 			fontWeight = FontWeight.Bold,
 			maxLines = 1,
@@ -459,39 +484,57 @@ private fun FilaTitulos(
 					.onPreviewKeyEvent { event ->
 						// Stay in the row when there are no more titles
 						when (event.key) {
-							Key.DirectionLeft -> abierta == fila.titulos.first().clave
-							Key.DirectionRight -> abierta == fila.titulos.last().clave
+							Key.DirectionLeft -> enfocada == fila.titulos.first().clave
+							Key.DirectionRight -> enfocada == if (fila.verMas) VER_MAS else fila.titulos.last().clave
 							else -> false
 						}
 					}
 					.focusGroup(),
 			) {
-				itemsIndexed(fila.titulos, key = { _, titulo -> titulo.clave }) { _, titulo ->
+				items(fila.titulos, key = { it.clave }, contentType = { "titulo" }) { titulo ->
 					Afiche(
 						titulo = titulo,
 						abierto = abierta == titulo.clave,
-						onFocus = { focused ->
-							if (focused) {
-								abierta = titulo.clave
-								ultima = titulo
-								onFocus(titulo)
-							} else if (abierta == titulo.clave) {
-								abierta = null
-							}
-						},
+						onFocus = { foco(titulo.clave, it) },
 						onClick = { onClick(titulo) },
 						onLongClick = { onLongClick(titulo) },
-						modifier = requester(titulo)?.let { Modifier.focusRequester(it) } ?: Modifier,
+						modifier = requester(titulo.clave)?.let { Modifier.focusRequester(it) } ?: Modifier,
+					)
+				}
+				if (fila.verMas) item(key = VER_MAS, contentType = VER_MAS) {
+					VerMas(
+						onFocus = { foco(VER_MAS, it) },
+						onClick = onVerMas,
+						modifier = requester(VER_MAS)?.let { Modifier.focusRequester(it) } ?: Modifier,
 					)
 				}
 			}
 		}
-		AnimatedVisibility(activa, enter = fadeIn(tween(DURACION)), exit = fadeOut(tween(120))) {
-			ultima?.let { Descripcion(it) }
+		AnimatedVisibility(abierta != null, enter = fadeIn(tween(DURACION)), exit = fadeOut(tween(90))) {
+			descripta?.let { Descripcion(it) }
 		}
 	}
-	// Refreshed rows can lose the focused title
-	LaunchedEffect(clavePrimera) { if (abierta != null && fila.titulos.none { it.clave == abierta }) abierta = null }
+}
+
+@Composable
+private fun VerMas(onFocus: (Boolean) -> Unit, onClick: () -> Unit, modifier: Modifier = Modifier) {
+	var focused by remember { mutableStateOf(false) }
+	Column(
+		modifier = modifier
+			.size(ANCHO_AFICHE, ALTO_AFICHE)
+			.background(if (focused) Color.White else CasaColores.control, RoundedCornerShape(8.dp))
+			.onFocusChanged {
+				focused = it.isFocused
+				onFocus(it.isFocused)
+			}
+			.clickable(remember { MutableInteractionSource() }, indication = null, onClick = onClick),
+		verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
+		horizontalAlignment = Alignment.CenterHorizontally,
+	) {
+		val color = if (focused) CasaColores.fondo else Color.White
+		Icon(painterResource(R.drawable.ic_casa_mas), contentDescription = null, tint = color, modifier = Modifier.size(30.dp))
+		Text("Ver más", color = color, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+	}
 }
 
 @Composable
@@ -532,6 +575,38 @@ private fun Descripcion(titulo: Titulo) {
 	}
 }
 
+/**
+ * Draws a border on top of the content. The color is only read while drawing, so animating it is cheap.
+ */
+fun Modifier.bordeFoco(alpha: () -> Float) = drawWithContent {
+	drawContent()
+	val visible = alpha()
+	if (visible > 0f) {
+		val radio = CornerRadius(8.dp.toPx())
+		drawRoundRect(CasaColores.fondo, alpha = visible, cornerRadius = radio, style = Stroke(9.dp.toPx()))
+		drawRoundRect(Color.White, alpha = visible, cornerRadius = radio, style = Stroke(5.dp.toPx()))
+	}
+}
+
+/**
+ * Request an image with the exact size of its card, so it is decoded only once and as small as possible.
+ */
+@Composable
+fun rememberImagen(url: String?, ancho: Dp, alto: Dp): ImageRequest? {
+	val context = LocalContext.current
+	val density = LocalDensity.current
+	return remember(url) {
+		if (url == null) null
+		else with(density) {
+			ImageRequest.Builder(context)
+				.data(url)
+				.size(ancho.roundToPx(), alto.roundToPx())
+				.precision(Precision.INEXACT)
+				.build()
+		}
+	}
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun Afiche(
@@ -542,30 +617,134 @@ private fun Afiche(
 	onLongClick: () -> Unit,
 	modifier: Modifier = Modifier,
 ) {
-	val interactionSource = remember { MutableInteractionSource() }
-	val ancho by animateDpAsState(if (abierto) ANCHO_ABIERTA else ANCHO_AFICHE, tween(DURACION, easing = FastOutSlowInEasing))
-	val apertura by animateFloatAsState(if (abierto) 1f else 0f, tween(DURACION))
-	val panoramica = titulo.fondo ?: titulo.imagen
+	var focused by remember { mutableStateOf(false) }
+	val foco = animateFloatAsState(if (focused) 1f else 0f, tween(120))
+	val ancho = animateDpAsState(if (abierto) ANCHO_ABIERTA else ANCHO_AFICHE, tween(DURACION, easing = FastOutSlowInEasing))
+	val apertura = animateFloatAsState(if (abierto) 1f else 0f, tween(DURACION))
+	val conPanoramica by remember { derivedStateOf { apertura.value > 0f } }
 
 	Box(
 		modifier
-			.size(ancho, ALTO_AFICHE)
-			.border(2.5.dp, Color.White.copy(alpha = apertura), RoundedCornerShape(9.dp))
-			.padding(4.dp * apertura)
-			.clip(RoundedCornerShape(6.dp))
+			// Read the width in the layout phase, only this card is measured again while it opens
+			.layout { measurable, _ ->
+				val placeable = measurable.measure(Constraints.fixed(ancho.value.roundToPx(), ALTO_AFICHE.roundToPx()))
+				layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+			}
+			.clip(RoundedCornerShape(8.dp))
+			.bordeFoco { foco.value }
 			.background(CasaColores.control)
-			.onFocusChanged { onFocus(it.isFocused) }
-			.combinedClickable(interactionSource, indication = null, onLongClick = onLongClick, onClick = onClick)
+			.onFocusChanged {
+				focused = it.isFocused
+				onFocus(it.isFocused)
+			}
+			.combinedClickable(remember { MutableInteractionSource() }, indication = null, onLongClick = onLongClick, onClick = onClick)
 	) {
 		AsyncImage(
-			model = titulo.afiche ?: titulo.imagen,
+			model = rememberImagen(titulo.afiche ?: titulo.imagen, ANCHO_AFICHE, ALTO_AFICHE),
+			contentDescription = titulo.nombre,
+			contentScale = ContentScale.Crop,
+			modifier = Modifier.size(ANCHO_AFICHE, ALTO_AFICHE),
+		)
+		if (titulo.afiche == null) Text(
+			titulo.nombre,
+			color = Color.White,
+			fontSize = 14.sp,
+			fontWeight = FontWeight.Bold,
+			maxLines = 3,
+			modifier = Modifier
+				.align(Alignment.BottomStart)
+				.width(ANCHO_AFICHE)
+				.padding(10.dp),
+		)
+		if (conPanoramica) Panoramica(
+			titulo,
+			Modifier
+				.wrapContentWidth(Alignment.Start, unbounded = true)
+				.graphicsLayer { alpha = apertura.value },
+		)
+
+		Insignia(titulo, Modifier.align(Alignment.TopEnd))
+		Progreso(titulo, Modifier.align(Alignment.BottomCenter))
+	}
+}
+
+@Composable
+private fun Panoramica(titulo: Titulo, modifier: Modifier = Modifier) {
+	Box(
+		modifier
+			.requiredSize(ANCHO_ABIERTA, ALTO_AFICHE)
+			.background(CasaColores.control)
+	) {
+		AsyncImage(
+			model = rememberImagen(titulo.fondo ?: titulo.imagen, ANCHO_ABIERTA, ALTO_AFICHE),
+			contentDescription = null,
+			contentScale = ContentScale.Crop,
+			modifier = Modifier.fillMaxSize(),
+		)
+		Box(
+			Modifier
+				.fillMaxSize()
+				.background(Brush.verticalGradient(0.5f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.8f)))
+		)
+		val abajo = Modifier
+			.align(Alignment.BottomStart)
+			.padding(start = 14.dp, end = 14.dp, bottom = if (titulo.progreso != null) 22.dp else 12.dp)
+		if (titulo.logo != null) AsyncImage(
+			model = rememberImagen(titulo.logo, 150.dp, 58.dp),
+			contentDescription = null,
+			contentScale = ContentScale.Fit,
+			alignment = Alignment.BottomStart,
+			modifier = abajo.size(150.dp, 58.dp),
+		) else Text(
+			titulo.nombre,
+			color = Color.White,
+			fontSize = 22.sp,
+			lineHeight = 24.sp,
+			fontWeight = FontWeight.Bold,
+			maxLines = 2,
+			overflow = TextOverflow.Ellipsis,
+			modifier = abajo.width(300.dp),
+		)
+	}
+}
+
+/**
+ * Poster for the grids.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun AficheGrilla(
+	titulo: Titulo,
+	ancho: Dp,
+	alto: Dp,
+	onClick: () -> Unit,
+	onLongClick: () -> Unit,
+	modifier: Modifier = Modifier,
+	onFocus: () -> Unit = {},
+) {
+	var focused by remember { mutableStateOf(false) }
+	val foco = animateFloatAsState(if (focused) 1f else 0f, tween(120))
+	Box(
+		modifier
+			.size(ancho, alto)
+			.clip(RoundedCornerShape(8.dp))
+			.bordeFoco { foco.value }
+			.background(CasaColores.control)
+			.onFocusChanged {
+				focused = it.isFocused
+				if (it.isFocused) onFocus()
+			}
+			.combinedClickable(remember { MutableInteractionSource() }, indication = null, onLongClick = onLongClick, onClick = onClick)
+	) {
+		AsyncImage(
+			model = rememberImagen(titulo.afiche ?: titulo.imagen, ancho, alto),
 			contentDescription = titulo.nombre,
 			contentScale = ContentScale.Crop,
 			modifier = Modifier.fillMaxSize(),
 		)
 		if (titulo.afiche == null) Text(
 			titulo.nombre,
-			color = Color.White.copy(alpha = 1f - apertura),
+			color = Color.White,
 			fontSize = 14.sp,
 			fontWeight = FontWeight.Bold,
 			maxLines = 3,
@@ -573,45 +752,6 @@ private fun Afiche(
 				.align(Alignment.BottomStart)
 				.padding(10.dp),
 		)
-
-		if (apertura > 0f) Box(
-			Modifier
-				.fillMaxSize()
-				.alpha(apertura)
-				.background(CasaColores.control)
-		) {
-			if (panoramica != null) AsyncImage(
-				model = panoramica,
-				contentDescription = null,
-				contentScale = ContentScale.Crop,
-				modifier = Modifier.fillMaxSize(),
-			)
-			Box(
-				Modifier
-					.fillMaxSize()
-					.background(Brush.verticalGradient(0.5f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.8f)))
-			)
-			val abajo = Modifier
-				.align(Alignment.BottomStart)
-				.padding(start = 14.dp, end = 14.dp, bottom = if (titulo.progreso != null) 22.dp else 12.dp)
-			if (titulo.logo != null) AsyncImage(
-				model = titulo.logo,
-				contentDescription = null,
-				contentScale = ContentScale.Fit,
-				alignment = Alignment.BottomStart,
-				modifier = abajo.size(150.dp, 58.dp),
-			) else Text(
-				titulo.nombre,
-				color = Color.White,
-				fontSize = 22.sp,
-				lineHeight = 24.sp,
-				fontWeight = FontWeight.Bold,
-				maxLines = 2,
-				overflow = TextOverflow.Ellipsis,
-				modifier = abajo.width(300.dp),
-			)
-		}
-
 		Insignia(titulo, Modifier.align(Alignment.TopEnd))
 		Progreso(titulo, Modifier.align(Alignment.BottomCenter))
 	}
@@ -667,132 +807,4 @@ fun iconoEstado(estado: EstadoTitulo) = when (estado) {
 fun colorEstado(titulo: Titulo) = when (titulo.estado) {
 	EstadoTitulo.PEDIDO, EstadoTitulo.AGENDADO -> CasaColores.amarillo
 	else -> Color(0xFFDEDAF0)
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-fun Tarjeta(
-	titulo: Titulo,
-	onFocus: () -> Unit,
-	onClick: () -> Unit,
-	onLongClick: () -> Unit,
-	modifier: Modifier = Modifier,
-) {
-	val interactionSource = remember { MutableInteractionSource() }
-	val focused by interactionSource.collectIsFocusedAsState()
-	val escala by animateFloatAsState(if (focused) 1.06f else 1f, tween(180))
-	val forma = RoundedCornerShape(9.dp)
-
-	Column(modifier.width(ANCHO_TARJETA)) {
-		Box(
-			Modifier
-				.size(ANCHO_TARJETA, ALTO_TARJETA)
-				.scale(escala)
-				.border(3.dp, if (focused) Color.White else Color.Transparent, RoundedCornerShape(12.dp))
-				.padding(if (focused) 4.dp else 0.dp)
-				.clip(forma)
-				.background(CasaColores.control)
-				.onFocusChanged { if (it.isFocused) onFocus() }
-				.combinedClickable(interactionSource, indication = null, onLongClick = onLongClick, onClick = onClick)
-		) {
-			if (titulo.imagen != null) AsyncImage(
-				model = titulo.imagen,
-				contentDescription = titulo.nombre,
-				contentScale = ContentScale.Crop,
-				modifier = Modifier.fillMaxSize(),
-			)
-			Insignia(titulo, Modifier.align(Alignment.TopEnd))
-			Progreso(titulo, Modifier.align(Alignment.BottomCenter))
-		}
-		Text(
-			titulo.nombre,
-			color = Color.White,
-			fontSize = 13.sp,
-			fontWeight = FontWeight.Bold,
-			maxLines = 1,
-			overflow = TextOverflow.Ellipsis,
-			modifier = Modifier.padding(top = 7.dp),
-		)
-		Text(titulo.detalle, color = if (titulo.estado == EstadoTitulo.DISPONIBLE) Color(0xFFB9B3D1) else colorEstado(titulo), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-	}
-}
-
-@Composable
-fun BuscarPantalla() {
-	val catalogo = koinInject<Catalogo>()
-	val focusRequester = remember { FocusRequester() }
-	val (abrir, mantener) = rememberAbrirTitulo()
-	var texto by remember { mutableStateOf(catalogo.ultimaBusqueda) }
-	var buscando by remember { mutableStateOf(false) }
-	var resultados by remember { mutableStateOf<List<Titulo>?>(null) }
-	val resultadosRequester = remember { FocusRequester() }
-
-	LaunchedEffect(Unit) { runCatching { focusRequester.requestFocus() } }
-	LaunchedEffect(texto) {
-		catalogo.ultimaBusqueda = texto
-		if (texto.trim().length < 2) {
-			resultados = null
-			return@LaunchedEffect
-		}
-		delay(SEARCH_DELAY)
-		buscando = true
-		resultados = intentar { catalogo.buscar(texto.trim()) }.getOrDefault(emptyList())
-		buscando = false
-	}
-
-	Column(
-		Modifier
-			.fillMaxSize()
-			.background(CasaColores.fondo)
-	) {
-		CineMenu(Seccion.BUSCAR)
-		Row(
-			modifier = Modifier
-				.padding(horizontal = MARGEN)
-				.onPreviewKeyEvent { event ->
-					// The text field uses this button to move the cursor, always go to the results instead
-					if (event.key != Key.DirectionDown || resultados.isNullOrEmpty()) return@onPreviewKeyEvent false
-					if (event.type == KeyEventType.KeyDown) runCatching { resultadosRequester.requestFocus() }
-					true
-				},
-			horizontalArrangement = Arrangement.spacedBy(12.dp),
-			verticalAlignment = Alignment.CenterVertically,
-		) {
-			SearchVoiceInput(onQueryChange = { texto = it }, onQuerySubmit = {})
-			SearchTextInput(
-				query = texto,
-				onQueryChange = { texto = it },
-				onQuerySubmit = {},
-				modifier = Modifier
-					.weight(1f)
-					.focusRequester(focusRequester),
-			)
-			if (buscando) CircularProgressIndicator(Modifier.size(22.dp), color = CasaColores.violeta)
-		}
-		val lista = resultados
-		if (lista != null && lista.isEmpty() && !buscando) Text(
-			"No hay resultados para “$texto”",
-			color = CasaColores.textoSuave,
-			fontSize = 15.sp,
-			modifier = Modifier.padding(MARGEN),
-		)
-		LazyColumn(
-			contentPadding = PaddingValues(horizontal = MARGEN, vertical = 20.dp),
-			verticalArrangement = Arrangement.spacedBy(16.dp),
-		) {
-			itemsIndexed(lista.orEmpty().chunked(COLUMNAS)) { numeroFila, fila ->
-				Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-					fila.forEachIndexed { columna, titulo ->
-						Tarjeta(
-							titulo = titulo,
-							modifier = if (numeroFila == 0 && columna == 0) Modifier.focusRequester(resultadosRequester) else Modifier,
-							onFocus = {},
-							onClick = { abrir(titulo) },
-							onLongClick = { mantener(titulo) },
-						)
-					}
-				}
-			}
-		}
-	}
 }

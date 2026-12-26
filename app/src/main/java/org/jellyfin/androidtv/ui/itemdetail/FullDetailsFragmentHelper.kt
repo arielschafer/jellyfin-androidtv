@@ -17,6 +17,7 @@ import org.jellyfin.androidtv.ui.navigation.NavigationRepository
 import org.jellyfin.androidtv.util.TimeUtils
 import org.jellyfin.androidtv.util.apiclient.getSeriesOverview
 import org.jellyfin.androidtv.util.popupMenu
+import org.jellyfin.androidtv.util.sdk.TrailerUtils
 import org.jellyfin.androidtv.util.sdk.TrailerUtils.getExternalTrailerIntent
 import org.jellyfin.androidtv.util.sdk.compat.canResume
 import org.jellyfin.androidtv.util.sdk.compat.copyWithUserData
@@ -156,6 +157,14 @@ fun FullDetailsFragment.togglePlayed() {
 
 fun FullDetailsFragment.playTrailers() {
 	val localTrailerCount = mBaseItem.localTrailerCount ?: 0
+
+	// Play in the app when possible
+	val youTubeId = TrailerUtils.getYouTubeId(mBaseItem)
+	if (localTrailerCount < 1 && youTubeId != null) {
+		val navigationRepository by inject<NavigationRepository>()
+		navigationRepository.navigate(Destinations.trailer(youTubeId))
+		return
+	}
 
 	// External trailer
 	if (localTrailerCount < 1) try {

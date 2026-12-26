@@ -12,6 +12,19 @@ object TrailerUtils {
 	private const val YOUTUBE_ID_LENGTH = 11
 	private const val FRAMEWORK_STUB_PACKAGE = "com.android.tv.frameworkpackagestubs"
 
+	/**
+	 * Get the id of the first YouTube trailer.
+	 */
+	fun getYouTubeId(item: BaseItemDto): String? = item.remoteTrailers.orEmpty().firstNotNullOfOrNull { trailer ->
+		val uri = trailer.url?.toUri()
+		val id = when {
+			uri?.host?.endsWith(YOUTUBE_HOST) == true -> uri.getQueryParameter(YOUTUBE_ID_PARAMETER)
+			uri?.host == "youtu.be" -> uri.lastPathSegment
+			else -> null
+		}
+		id?.takeIf { it.length == YOUTUBE_ID_LENGTH }
+	}
+
 	@JvmStatic
 	fun getExternalTrailerIntent(src: String): Intent {
 		val uri = src.toUri()
@@ -41,6 +54,9 @@ object TrailerUtils {
 	fun hasPlayableTrailers(context: Context, item: BaseItemDto): Boolean {
 		// Local trailer
 		if (item.localTrailerCount != null && item.localTrailerCount!! > 0) return true
+
+		// Trailer that can be played by the app
+		if (getYouTubeId(item) != null) return true
 
 		// External trailer
 		if (getExternalTrailerIntent(context, item) != null) return true
