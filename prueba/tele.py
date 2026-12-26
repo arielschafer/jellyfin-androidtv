@@ -37,7 +37,10 @@ if 'id/username' in x:
     if 'text="demo"' not in x: tap('id/username"');sh('input text demo');time.sleep(1);k(B,w=2)
     tap('id/confirm"',tries=2)
 shot('entrando',10);shot('inicio',8)
-sh(f'am force-stop {PK}');k('HOME',L,R,w=1);sh(f'monkey -p {PK} -c android.intent.category.LEANBACK_LAUNCHER 1');shot('frio',9);shot('frio2',14)
+sh(f'am force-stop {PK}');k('HOME',L,R,w=1);print(sh(f'am start -a android.intent.action.MAIN -c android.intent.category.LEANBACK_LAUNCHER -n {PK}/org.jellyfin.androidtv.ui.startup.StartupActivity'));shot('frio',9);shot('frio2',14)
+F=lambda:[tuple(map(int,re.search(r'bounds="\[(\d+),(\d+)\]',x).groups())) for x in re.findall(r'<node [^>]*focused="true"[^>]*>',dump())]
+f=F();print('FOCO',f,flush=True)
+if f and f[-1][1]<200: k(D);print('foco en menu',F(),flush=True)
 k(O);shot('play',9);shot('play2',2);k(O);shot('luces-ok',2)
 k(O);shot('controles',2)
 print(re.findall(r'(?:text|content-desc)="([^"]+)"',dump())[:60],flush=True)

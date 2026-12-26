@@ -55,6 +55,7 @@ import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -95,6 +96,7 @@ private val MARGEN = 42.dp
 private val ANCHO_TARJETA = 160.dp
 private val ALTO_TARJETA = 90.dp
 private val ALTO_ENCABEZADO = 34.dp
+private const val FOCUS_RETRY_DELAY = 120L
 private const val HERO_DELAY = 220L
 private const val RETRY_DELAY = 5_000L
 private const val SEARCH_DELAY = 600L
@@ -303,12 +305,12 @@ fun CinePantalla(seccion: Seccion) {
 	LaunchedEffect(foco) {
 		if (conFoco || foco == null) return@LaunchedEffect
 		listState.scrollToItem(filas.indexOfFirst { it.clave == foco.first }.coerceAtLeast(0))
-		repeat(20) {
+		// The window can refuse focus while the app is starting, so keep trying until a card has focus or a button is used
+		while (!conFoco) {
 			withFrameNanos { }
-			if (runCatching { focusRequester.requestFocus(FocusDirection.Enter) }.getOrDefault(false)) {
-				conFoco = true
-				return@LaunchedEffect
-			}
+			runCatching { focusRequester.requestFocus(FocusDirection.Enter) }
+			delay(FOCUS_RETRY_DELAY)
+			if (enfocado != null) conFoco = true
 		}
 	}
 
@@ -321,6 +323,10 @@ fun CinePantalla(seccion: Seccion) {
 		Modifier
 			.fillMaxSize()
 			.background(CasaColores.fondo)
+			.onPreviewKeyEvent {
+				conFoco = true
+				false
+			}
 	) {
 		// Show something before the first card is focused
 		val visible = hero ?: filas.firstOrNull()?.titulos?.firstOrNull()
