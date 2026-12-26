@@ -176,6 +176,7 @@ private fun BaseItemKind.sePuedeReproducir() = this == BaseItemKind.EPISODE || t
 fun CineMenu(activa: Seccion, modifier: Modifier = Modifier) {
 	val navigation = koinInject<NavigationRepository>()
 	val casa = koinInject<CasaApi>()
+	val catalogo = koinInject<Catalogo>()
 	val ajustes = koinActivityViewModel<SettingsViewModel>()
 	val context = LocalContext.current
 	val focusRequester = remember { FocusRequester() }
@@ -211,7 +212,11 @@ fun CineMenu(activa: Seccion, modifier: Modifier = Modifier) {
 				val color = if (seccion == activa) coloresActiva else colores
 				val requester = if (seccion == activa) Modifier.focusRequester(focusRequester) else Modifier
 				val abrir = {
-					if (seccion != activa) navigation.navigate(Destinations.cine(seccion), replace = true)
+					if (seccion != activa) {
+						// Start at the top, the position is only kept when going back
+						catalogo.ultimoFoco.remove(seccion)
+						navigation.navigate(Destinations.cine(seccion), replace = true)
+					}
 				}
 				if (seccion == Seccion.BUSCAR) {
 					IconButton(onClick = abrir, colors = color, modifier = requester) {
@@ -260,7 +265,7 @@ fun rememberAbrirTitulo(): Pair<(Titulo) -> Unit, (Titulo) -> Unit> {
 		val item = titulo.item
 		when {
 			item == null -> if (titulo.tipo != null && titulo.tmdb != null) navigation.navigate(Destinations.detalle(titulo.tipo, titulo.tmdb))
-			item.collectionType == CollectionType.TVSHOWS || item.collectionType == CollectionType.MOVIES ->
+			item.type == BaseItemKind.BOX_SET || item.collectionType == CollectionType.TVSHOWS || item.collectionType == CollectionType.MOVIES ->
 				navigation.navigate(Destinations.verTodo(Catalogo.BIBLIOTECA + item.id, titulo.nombre, Seccion.MI_CINE))
 			item.type == BaseItemKind.COLLECTION_FOLDER || item.type == BaseItemKind.USER_VIEW -> navigation.navigate(Destinations.libraryBrowser(item))
 			item.type == BaseItemKind.EPISODE || titulo.progreso != null && item.type.sePuedeReproducir() -> playback.retrieveAndPlay(item.id, false, context)

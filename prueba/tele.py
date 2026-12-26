@@ -44,7 +44,12 @@ L_=lambda t:print('LOG '+t,re.findall(r'(?:TrailerFrag[^:]*: |CONSOLE|START u0).
 
 
 for i in range(3): k(U,w=.4)
-k(R,R,R,R,w=.5);k(O);shot('desc',9);k(L,w=1);k(O);shot('trad0',2);shot('trad1',6);shot('trad2',3);shot('trad3',3);shot('subdivx',9);shot('subdivx2',3);k(U);shot('ajuste',1);k(R,R,R,R,w=.3);shot('ajuste2',1);k(O);shot('listo',2)
-k(D);shot('c1',1.2);k(D);shot('c2',2.5);k(D);shot('c3',1.2);k(D);shot('c4',1.2);k(B);shot('vuelta',4)
+k(R,R,R,R,w=.5);k(O);time.sleep(9);k(L,w=1);k(O);shot('trad',5);k(D);shot('botones',1);k(O);shot('menu',2);k(D);shot('menu2',1);k(O);shot('menu3',1.5);k(R);k(D,D);k(O,O);shot('sinc',1.5);k(L);k(L);shot('audio',1);k(R,D,D);k(O);k(B,w=1.5);shot('tras',2.5);k(B,w=1);k(B,w=3);shot('salio',2)
+for i in range(3): k(U,w=.4)
+k(L,w=.6);k(O);shot('micine',8);
+for n in range(5): k(D,w=1.2);shot('fila%d'%n,1.5)
+for i in range(9): k(U,w=.4)
+k(L,L,L,L,L,w=.5);k(O);time.sleep(4);sh('input text simpsons');time.sleep(9);shot('busca',3)
+sh('am force-stop '+PK)
 print('LOG',re.findall(r'TRADUCTOR.*(?:largo|error).*',a('logcat','-d').decode(errors='replace'))[-40:],flush=True)
 open('salida/log.txt','w').write('\n'.join(l for l in a('logcat','-d').decode(errors='replace').splitlines() if re.search(r'FATAL|AndroidRuntime|jellyfin|TrailerFrag|chromium|TRADUCTOR|Casa|Catalogo| E ',l))[-60000:])

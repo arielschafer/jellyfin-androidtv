@@ -50,6 +50,7 @@ fun CasaAjustes() {
 	var clave by remember { mutableStateOf("") }
 	var habitacion by remember { mutableStateOf(casa.habitacion) }
 	var modoLuces by remember { mutableStateOf(casa.modoLuces) }
+	var actualizado by remember { mutableStateOf<String?>(null) }
 	var modoPrevia by remember { mutableStateOf(casa.modoPrevia) }
 	var inicioNuevo by remember { mutableStateOf(casa.inicioNuevo) }
 	var estado by remember { mutableStateOf<String?>(null) }
@@ -147,6 +148,18 @@ fun CasaAjustes() {
 		}
 
 		item { ListSection(headingContent = { Text("Pantalla de inicio") }) }
+		item {
+			ListButton(
+				headingContent = { Text("Actualizar catálogo") },
+				captionContent = { Text(actualizado ?: "Vuelve a pedir las series y películas de todas las filas") },
+				onClick = {
+					scope.launch {
+						catalogo.olvidar()
+						actualizado = "Listo. Cambiá de sección para verlo"
+					}
+				},
+			)
+		}
 		item {
 			ListButton(
 				headingContent = { Text("Usar el inicio nuevo") },

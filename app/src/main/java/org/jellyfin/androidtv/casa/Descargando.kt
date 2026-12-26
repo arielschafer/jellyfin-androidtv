@@ -58,88 +58,8 @@ private const val REFRESCO_DESCARGAS = 5_000L
 private const val ESPERA_CAMBIO = 90_000L
 private const val ESPERA_CONFIRMAR = 5_000L
 
-// Seconds of video that should be available, and the extra time in case the download gets slower
-private const val INICIO_MINIMO = 60
-private const val RESERVA = 1.15
-private const val ESPERA_CORTA = 5.0
-private const val ESPERA_MAXIMA = 3 * 3600.0
 private const val GB = 1_073_741_824.0
 private const val MB = 1_048_576.0
-
-/**
- * A download, it has more than one episode when a whole season is downloaded at once.
- */
-private data class Bajada(
-	val hash: String,
-	val origen: String,
-	val nombre: String,
-	val detalle: String,
-	val afiche: String?,
-	val total: Double,
-	val falta: Double,
-	val minutos: Int?,
-	val estado: String,
-	val paso: String,
-	val aviso: String?,
-	val vivo: Vivo?,
-) {
-	val progreso get() = if (total > 0) (1 - falta / total).toFloat().coerceIn(0f, 1f) else 0f
-	val terminada get() = estado == "completed" || paso.startsWith("import")
-}
-
-/**
- * What is needed to watch a video before it is complete.
- */
-private data class Vivo(val url: String, val total: Double, val listo: Double, val velocidad: Double, val completo: Boolean, val final: Boolean, val segundos: Double) {
-	/**
-	 * Seconds to wait before it can be watched without interruptions, null when that is unknown.
-	 */
-	fun espera(falta: Double): Double? {
-		if (completo) return 0.0
-		if (velocidad <= 0 || total <= 0) return null
-		val inicio = (total / segundos * INICIO_MINIMO - listo) / velocidad
-		val resto = falta / velocidad * RESERVA - segundos
-		return maxOf(inicio, resto, if (final) 0.0 else 30.0)
-	}
-}
-
-private fun vivo(datos: JsonObject?, minutos: Int?, pelicula: Boolean): Vivo? {
-	val url = datos?.texto("url") ?: return null
-	fun valor(clave: String) = datos.texto(clave)?.toDoubleOrNull() ?: 0.0
-	return Vivo(
-		url = url,
-		total = valor("total"),
-		listo = valor("listo"),
-		velocidad = valor("velocidad"),
-		completo = datos.booleano("completo"),
-		final = datos.booleano("final"),
-		segundos = 60.0 * (minutos?.takeIf { it > 0 } ?: if (pelicula) 110 else 40),
-	)
-}
-
-private fun bajadas(datos: JsonObject): List<Bajada> = datos.lista("lista").groupBy { it.texto("hash") ?: it.texto("id").orEmpty() }.map { (hash, partes) ->
-	val una = partes.first()
-	val temporada = una.numero("temporada")
-	val episodios = partes.mapNotNull { it.numero("episodio") }.sorted()
-	Bajada(
-		hash = hash,
-		origen = una.texto("origen").orEmpty(),
-		nombre = una.texto("nombre").orEmpty(),
-		detalle = when {
-			temporada == null -> "Película"
-			partes.size == 1 -> listOfNotNull("T$temporada:E${episodios.firstOrNull() ?: "?"}", una.texto("capitulo")).joinToString("  ")
-			else -> "Temporada $temporada, capítulos ${episodios.firstOrNull()} a ${episodios.lastOrNull()}"
-		},
-		afiche = una.texto("afiche"),
-		total = partes.sumOf { it.texto("total")?.toDoubleOrNull() ?: 0.0 },
-		falta = partes.sumOf { it.texto("falta")?.toDoubleOrNull() ?: 0.0 },
-		minutos = partes.mapNotNull { minutosRestantes(it.texto("tiempo")) }.maxOrNull(),
-		estado = una.texto("estado").orEmpty(),
-		paso = una.texto("paso").orEmpty(),
-		aviso = una.texto("aviso"),
-		vivo = if (partes.size == 1) vivo(una.objeto("vivo"), una.numero("duracion"), temporada == null) else null,
-	)
-}
 
 private fun tamano(bytes: Double) = if (bytes >= GB) String.format(Locale.forLanguageTag("es-AR"), "%.1f GB", bytes / GB) else "${(bytes / MB).toInt()} MB"
 
@@ -281,7 +201,7 @@ private fun FilaBajada(
 ) {
 	var conFoco by remember { mutableStateOf(false) }
 	var confirmar by remember { mutableStateOf(false) }
-	val espera = bajada.vivo?.takeIf { !detenida }?.espera(bajada.falta)
+	val espera = bajada.espera.takeIf { !detenida }
 	// Keep the button once it is shown, the speed changes all the time
 	var seVe by remember { mutableStateOf(false) }
 	LaunchedEffect(espera, detenida) {

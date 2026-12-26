@@ -30,9 +30,11 @@ def script(n,b):
     if n=='cine_subtitulo': return {'ok':False,'mensaje':'No encontré este video en Bazarr'}
     if n=='cine_descargas':
         P0='https://image.tmdb.org/t/p/w342'
-        if b['paso']=='lista': return {'ok':True,'lista':[x for x in DL if x['hash'] not in GONE]}
+        if b['paso']=='lista': #ENVIVO
+            z=[dict(DL[0],hash='AAAAAAA%d'%i,tmdb=t,temporada=2,episodio=i,vivo=dict(DL[0]['vivo'],velocidad=v)) for t in (456,) for i,v in ((1,9e5),(2,3.4e5))]
+            return {'ok':True,'lista':[x for x in DL if x['hash'] not in GONE]+z}
         if b['paso']=='subtitulo':
-            import time as tt;print('DESC',b,flush=True);tt.sleep(16)
+            import time as tt;print('DESC',b,flush=True);tt.sleep(5)
             return {'ok':True,'parecido':2,'detalle':'x','texto':''.join(f"{i+1}\r\n00:0{i*2//60}:{i*2%60:02d},000 --> 00:0{(i*2+1)//60}:{(i*2+1)%60:02d},900\r\n<i>De Subdivx, segundo {i*2}</i>\r\n\r\n" for i in range(110))}
         if b['paso']=='eliminar': GONE.add(b['hash'])
         print('DESC',b,flush=True);return {'ok':True}

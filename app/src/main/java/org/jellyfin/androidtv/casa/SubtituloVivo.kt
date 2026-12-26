@@ -60,6 +60,8 @@ class TraductorEnVivo(idioma: String) {
 
 	suspend fun preparar() {
 		translator.downloadModelIfNeeded().esperar()
+		// The first translation is slow
+		translator.translate("Hello").esperar()
 	}
 
 	suspend fun traducir(texto: String): String = conocidos[texto]

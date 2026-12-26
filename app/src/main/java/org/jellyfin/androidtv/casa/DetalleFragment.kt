@@ -391,6 +391,14 @@ private fun Acciones(ficha: Ficha, focusRequester: FocusRequester, actualizar: (
 	val serie = ficha.tipo == TipoTitulo.SERIE
 	val falta = ficha.temporadas.firstOrNull { !it.disponible && !it.pedida }
 
+	val enVivo = rememberEnVivo(ficha, siguiente == null && ficha.enCamino)
+	val paraVer = enVivo.filter { it.lista }.minWithOrNull(compareBy({ it.bajada.temporada }, { it.bajada.episodio }))
+	val espera = enVivo.mapNotNull { it.minutos }.minOrNull()
+	val pedido = siguiente == null && ficha.titulo.estado != EstadoTitulo.DESCARGABLE && ficha.titulo.estado != EstadoTitulo.SIN_ESTRENAR
+	fun ver(vivo: EnVivo) = vivo.bajada.vivo?.let { navigation.navigate(Destinations.vivo(it.url, ficha.titulo.nombre, vivo.bajada.detalle, vivo.bajada.origen)) }
+	fun codigo(vivo: EnVivo) = if (vivo.bajada.temporada != null) " T${vivo.bajada.temporada}: E${vivo.bajada.episodio}" else ""
+
+	if (paraVer != null && siguiente == null && !pedido) Accion("Reproducir" + codigo(paraVer), R.drawable.ic_play) { ver(paraVer) }
 	when {
 		siguiente != null -> {
 			val progreso = siguiente.avance()
@@ -413,7 +421,16 @@ private fun Acciones(ficha: Ficha, focusRequester: FocusRequester, actualizar: (
 			pedir(if (serie) falta?.numero ?: 1 else null, true)
 		}
 
-		else -> Accion("Actualizar", R.drawable.ic_loop, primero, onClick = actualizar)
+		// A single button, so it keeps the focus when it becomes possible to watch it
+		else -> Accion(
+			when {
+				paraVer != null -> "Reproducir" + codigo(paraVer)
+				espera != null -> "Para ver en $espera min"
+				else -> "Actualizar"
+			},
+			if (paraVer != null) R.drawable.ic_play else R.drawable.ic_loop,
+			primero,
+		) { if (paraVer != null) ver(paraVer) else actualizar() }
 	}
 	if (serie && ficha.temporadas.isNotEmpty()) Accion("Episodios y más", R.drawable.ic_tv_guide) {
 		navigation.navigate(Destinations.episodios(ficha.tipo, ficha.tmdb, ficha.item?.id))

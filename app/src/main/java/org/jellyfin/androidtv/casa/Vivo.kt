@@ -7,6 +7,8 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
+import androidx.annotation.DrawableRes
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -15,19 +17,26 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,12 +46,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -94,11 +105,14 @@ class VivoFragment : Fragment() {
 		private const val ESPERA_CONEXION = 8_000
 		private const val SALTO = 10_000L
 		private const val MARGEN_FINAL = 15_000L
-		private const val OCULTAR = 4_000L
+		private const val OCULTAR = 5_000L
 		private const val REFRESCO_ESTADO = 6
 		private const val AJUSTE = 500L
 		private const val PAUSA_SUBTITULO = 80L
-		private const val SUBTITULOS_ARRIBA = 0.26f
+		private const val SUBTITULOS_ARRIBA = 0.34f
+		private const val RENGLONES_ANTES = 4
+		private const val SUBTITULOS = "Subtítulos"
+		private val CASTELLANO = Locale.forLanguageTag("es-AR")
 
 		private const val ESPERA_BUSQUEDA = 70_000
 		private val IMAGENES = listOf("pgs", "vobsub", "dvbsubs")
@@ -120,6 +134,15 @@ class VivoFragment : Fragment() {
 		data class Traducido(val id: String) : Opcion
 	}
 
+	private enum class Boton(val texto: String, @param:DrawableRes val icono: Int) {
+		SUBTITULOS("Audio y subtítulos", R.drawable.ic_subtitles),
+		INICIO("Ver desde el inicio", R.drawable.ic_loop),
+		LUCES("Apagar las luces", R.drawable.ic_lightbulb),
+	}
+
+	private class Renglon(val texto: String, val marcado: Boolean = false, val accion: () -> Unit)
+	private class Columna(val titulo: String, val renglones: List<Renglon>)
+
 	private var opcion: Opcion = Opcion.Ninguno
 	private var tocado = false
 	private var subtitulosElegidos = false
@@ -130,8 +153,12 @@ class VivoFragment : Fragment() {
 	private var traductorListo = false
 	private var traduccion: Job? = null
 	private var desfase by mutableLongStateOf(0L)
-	private var ajustando by mutableStateOf(false)
-	private var hayEncontrado by mutableStateOf(false)
+	private var menu by mutableStateOf<List<Columna>?>(null)
+	private var columna by mutableIntStateOf(0)
+	private var filas by mutableStateOf(emptyList<Int>())
+
+	// The selected button below the progress bar, or none while the bar is used
+	private var boton by mutableStateOf<Boton?>(null)
 	private var ocultarEn = 0L
 
 	private var posicion by mutableLongStateOf(0L)
@@ -206,6 +233,7 @@ class VivoFragment : Fragment() {
 		super.onViewCreated(view, savedInstanceState)
 		view.requestFocus()
 		mostrarControles()
+		requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, volver)
 		viewLifecycleOwner.lifecycleScope.launch {
 			var vuelta = 0
 			while (true) {
@@ -214,7 +242,10 @@ class VivoFragment : Fragment() {
 					posicion = it.currentPosition
 					duracion = it.duration.coerceAtLeast(0L)
 				}
-				if (controles && !pausado && !esperando && !ajustando && System.currentTimeMillis() > ocultarEn) controles = false
+				if (controles && !pausado && !esperando && menu == null && System.currentTimeMillis() > ocultarEn) {
+					controles = false
+					boton = null
+				}
 				ubicarSubtitulos()
 				delay(1_000)
 			}
@@ -225,6 +256,19 @@ class VivoFragment : Fragment() {
 				delay(PAUSA_SUBTITULO)
 			}
 		}
+	}
+
+	// Closes the menu first, and only then the video
+	private val volver = object : OnBackPressedCallback(false) {
+		override fun handleOnBackPressed() {
+			if (menu != null) menu = null else boton = null
+			mostrarControles()
+			actualizarVolver()
+		}
+	}
+
+	private fun actualizarVolver() {
+		volver.isEnabled = menu != null || boton != null
 	}
 
 	private var textoPropio: String? = null
@@ -273,6 +317,7 @@ class VivoFragment : Fragment() {
 		}
 
 		override fun onTracksChanged(tracks: Tracks) {
+			if (menu != null) armarMenu()
 			if (subtitulosElegidos || tracks.isEmpty) return
 			subtitulosElegidos = true
 			val audio = tracks.groups.firstOrNull { it.type == C.TRACK_TYPE_AUDIO && it.isSelected }?.getTrackFormat(0)?.language
@@ -288,15 +333,7 @@ class VivoFragment : Fragment() {
 			}
 		}
 
-		override fun onCues(cueGroup: CueGroup) {
-			if (opcion !is Opcion.Traducido) return
-			val texto = cueGroup.cues.mapNotNull { it.text?.toString() }.joinToString("\n").trim()
-			traduccion?.cancel()
-			if (texto.isEmpty() || !traductorListo) return mostrarPropio(null)
-			traduccion = viewLifecycleOwner.lifecycleScope.launch {
-				mostrarPropio(intentar { traductor?.traducir(texto) }.getOrNull() ?: texto)
-			}
-		}
+		override fun onCues(cueGroup: CueGroup) = traducir(cueGroup)
 
 		override fun onPlayerError(error: PlaybackException) {
 			Timber.w(error, "Unable to play unfinished download")
@@ -325,7 +362,6 @@ class VivoFragment : Fragment() {
 
 	private fun usar(nueva: Opcion) {
 		opcion = nueva
-		ajustando = false
 		traduccion?.cancel()
 		mostrarPropio(null)
 		val id = when (nueva) {
@@ -358,7 +394,18 @@ class VivoFragment : Fragment() {
 			val listo = intentar { nuevo.preparar() }.isSuccess
 			if (traductor !== nuevo) return@launch
 			traductorListo = listo
+			player?.let { traducir(it.currentCues) }
 			mostrarDelArchivo()
+		}
+	}
+
+	private fun traducir(cueGroup: CueGroup) {
+		if (opcion !is Opcion.Traducido) return
+		val texto = cueGroup.cues.mapNotNull { it.text?.toString() }.joinToString("\n").trim()
+		traduccion?.cancel()
+		if (texto.isEmpty() || !traductorListo) return mostrarPropio(null)
+		traduccion = viewLifecycleOwner.lifecycleScope.launch {
+			mostrarPropio(intentar { traductor?.traducir(texto) }.getOrNull() ?: texto)
 		}
 	}
 
@@ -378,13 +425,13 @@ class VivoFragment : Fragment() {
 			return@launch
 		}
 		encontrado = subtitulo
-		hayEncontrado = true
+		if (menu != null) armarMenu()
 		// A subtitle for another version is often out of sync, so the translation is better
 		val distinto = (respuesta.numero("parecido") ?: 0) < 0
 		if (tocado) return@launch
 		if (!distinto || opcion == Opcion.Ninguno) {
 			usar(Opcion.Encontrado)
-			aviso(if (distinto) "Subtítulo de Subdivx para otra versión. Si está corrido, ajustalo con la flecha arriba" else "Subtítulo de Subdivx")
+			aviso(if (distinto) "Subtítulo de Subdivx para otra versión. Si está corrido, ajustalo en Audio y subtítulos" else "Subtítulo de Subdivx")
 		}
 	}
 
@@ -392,29 +439,98 @@ class VivoFragment : Fragment() {
 		context?.let { Toast.makeText(it, texto, Toast.LENGTH_LONG).show() }
 	}
 
-	private fun siguienteSubtitulo() {
-		val tracks = player?.currentTracks ?: return
-		tocado = true
-		val opciones = buildList {
-			if (encontrado != null) add(Opcion.Encontrado to "Subtítulos: Subdivx")
-			for (grupo in opcionesDelArchivo(tracks)) {
-				val formato = grupo.formato()
-				val castellano = Locale.forLanguageTag("es-AR")
-				val nombre = listOfNotNull(
-					formato.language?.takeIf { it != C.LANGUAGE_UNDETERMINED }?.let { Locale.forLanguageTag(it).getDisplayLanguage(castellano) },
-					formato.label,
-				).distinct().joinToString(", ").ifEmpty { "del archivo" }
-				add(Opcion.DelArchivo(grupo.mediaTrackGroup.id) to "Subtítulos: $nombre")
-			}
-			opcionesDelArchivo(tracks).firstOrNull { it.idioma() != null }?.let {
-				add(Opcion.Traducido(it.mediaTrackGroup.id) to "Subtítulos: traducidos en el momento")
-			}
-			add(Opcion.Ninguno to "Sin subtítulos")
+	private fun nombreIdioma(idioma: String?) = idioma?.takeIf { it != C.LANGUAGE_UNDETERMINED }
+		?.let { Locale.forLanguageTag(it).getDisplayLanguage(CASTELLANO) }
+		?.replaceFirstChar { it.uppercase() }
+
+	private fun nombreSubtitulo(formato: Format): String {
+		val idioma = nombreIdioma(formato.language)
+		val etiqueta = formato.label?.takeIf { it.isNotBlank() && !it.equals(idioma, ignoreCase = true) }
+		return listOfNotNull(idioma, etiqueta?.let { if (idioma != null) "($it)" else it }).joinToString(" ").ifEmpty { "Sin nombre" }
+	}
+
+	private fun nombreAudio(formato: Format): String {
+		val canales = when (formato.channelCount) {
+			1 -> "mono"
+			2 -> "estéreo"
+			6 -> "5.1"
+			8 -> "7.1"
+			else -> null
 		}
-		if (opciones.size == 1) return aviso("Este video no trae subtítulos")
-		val (nueva, nombre) = opciones[(opciones.indexOfFirst { it.first == opcion } + 1) % opciones.size]
-		usar(nueva)
-		Toast.makeText(requireContext(), nombre, Toast.LENGTH_SHORT).show()
+		return listOfNotNull(nombreIdioma(formato.language) ?: formato.label ?: "Original", canales).joinToString(", ")
+	}
+
+	private fun usarAudio(grupo: Tracks.Group) {
+		val actual = player ?: return
+		actual.trackSelectionParameters = actual.trackSelectionParameters.buildUpon()
+			.setOverrideForType(TrackSelectionOverride(grupo.mediaTrackGroup, 0))
+			.build()
+	}
+
+	private fun opcionesSubtitulos(tracks: Tracks): List<Pair<Opcion, String>> {
+		val propias = opcionesDelArchivo(tracks)
+		val traducible = propias.firstOrNull { it.idioma() != null }
+		return buildList {
+			add(Opcion.Ninguno to "Desactivados")
+			if (encontrado != null) add(Opcion.Encontrado to "Español (Subdivx)")
+			val (castellano, otros) = propias.partition { it.formato().language.esEspanol() }
+			for (grupo in castellano) add(Opcion.DelArchivo(grupo.mediaTrackGroup.id) to nombreSubtitulo(grupo.formato()))
+			if (traducible != null) {
+				val idioma = nombreIdioma(traducible.formato().language)?.lowercase() ?: "inglés"
+				add(Opcion.Traducido(traducible.mediaTrackGroup.id) to "Español (traducido del $idioma)")
+			}
+			for (grupo in otros) add(Opcion.DelArchivo(grupo.mediaTrackGroup.id) to nombreSubtitulo(grupo.formato()))
+		}
+	}
+
+	private fun abrirMenu() {
+		armarMenu()
+		val columnas = menu ?: return
+		filas = columnas.map { columna -> columna.renglones.indexOfFirst { it.marcado }.coerceAtLeast(0) }
+		columna = columnas.indexOfFirst { it.titulo == SUBTITULOS }.coerceAtLeast(0)
+		actualizarVolver()
+	}
+
+	private fun armarMenu() {
+		val tracks = player?.currentTracks ?: return
+		val audios = tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO && it.isTrackSupported(0) }
+		menu = buildList {
+			if (audios.isNotEmpty()) add(Columna("Audio", audios.map { grupo ->
+				Renglon(nombreAudio(grupo.formato()), grupo.isSelected) { usarAudio(grupo) }
+			}))
+			add(Columna(SUBTITULOS, opcionesSubtitulos(tracks).map { (cual, nombre) ->
+				Renglon(nombre, cual == opcion) {
+					tocado = true
+					usar(cual)
+				}
+			}))
+			// Only possible for the file that is shown by the app itself
+			if (opcion == Opcion.Encontrado) add(Columna(
+				if (desfase == 0L) "Sincronizar" else String.format(CASTELLANO, "Sincronizar (%+.1f s)", desfase / 1_000f),
+				listOf(
+					Renglon("Mostrar antes") { desfase -= AJUSTE },
+					Renglon("Mostrar después") { desfase += AJUSTE },
+					Renglon("Volver a cero") { desfase = 0L },
+				),
+			))
+		}.also { columnas ->
+			filas = columnas.mapIndexed { indice, columna -> (filas.getOrNull(indice) ?: 0).coerceAtMost(columna.renglones.lastIndex) }
+			columna = columna.coerceAtMost(columnas.lastIndex)
+		}
+	}
+
+	private fun usarBoton(cual: Boton) = when (cual) {
+		Boton.SUBTITULOS -> abrirMenu()
+		Boton.INICIO -> {
+			player?.seekTo(0)
+			boton = null
+		}
+		Boton.LUCES -> {
+			viewLifecycleOwner.lifecycleScope.launch {
+				intentar { casa.accion("apagar_luces") }.onFailure { aviso(it.mensajeCasa()) }
+			}
+			boton = null
+		}
 	}
 
 	private suspend fun actualizarDisponible() {
@@ -457,35 +573,77 @@ class VivoFragment : Fragment() {
 		posicion = actual.currentPosition
 	}
 
+	private val botones get() = Boton.entries.filter { it != Boton.LUCES || casa.conectada.value }
+
 	private fun onKey(keyCode: Int, event: KeyEvent): Boolean {
 		val accion: () -> Unit = when (keyCode) {
-			KeyEvent.KEYCODE_DPAD_CENTER,
-			KeyEvent.KEYCODE_ENTER,
-			KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
-			KeyEvent.KEYCODE_MEDIA_PLAY,
-			KeyEvent.KEYCODE_MEDIA_PAUSE -> {
-				{ if (ajustando) ajustando = false else player?.let { it.playWhenReady = !it.playWhenReady } }
+			KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> ::aceptar
+			KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE -> ::pausar
+			KeyEvent.KEYCODE_MEDIA_REWIND -> {
+				{ saltar(-SALTO) }
 			}
-
-			KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_MEDIA_REWIND -> {
-				{ if (ajustando) desfase -= AJUSTE else saltar(-SALTO) }
+			KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
+				{ saltar(SALTO) }
 			}
-			KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
-				{ if (ajustando) desfase += AJUSTE else saltar(SALTO) }
+			KeyEvent.KEYCODE_DPAD_LEFT -> {
+				{ costado(-1) }
 			}
-			KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_CAPTIONS -> {
-				{ siguienteSubtitulo() }
+			KeyEvent.KEYCODE_DPAD_RIGHT -> {
+				{ costado(1) }
+			}
+			KeyEvent.KEYCODE_DPAD_DOWN -> {
+				{ vertical(1) }
 			}
 			KeyEvent.KEYCODE_DPAD_UP -> {
-				{ ajustando = !ajustando && opcion == Opcion.Encontrado }
+				{ vertical(-1) }
 			}
+			KeyEvent.KEYCODE_CAPTIONS -> ::abrirMenu
 			else -> return false
 		}
 		if (event.action == KeyEvent.ACTION_DOWN) {
 			mostrarControles()
 			accion()
+			actualizarVolver()
 		}
 		return true
+	}
+
+	private fun pausar() {
+		player?.let { it.playWhenReady = !it.playWhenReady }
+	}
+
+	private fun aceptar() {
+		val columnas = menu
+		val actual = boton
+		when {
+			columnas != null -> {
+				columnas.getOrNull(columna)?.renglones?.getOrNull(filas.getOrElse(columna) { 0 })?.accion?.invoke()
+				armarMenu()
+			}
+			actual != null -> usarBoton(actual)
+			else -> pausar()
+		}
+	}
+
+	private fun costado(paso: Int) {
+		val columnas = menu
+		val actual = boton
+		when {
+			columnas != null -> columna = (columna + paso).coerceIn(0, columnas.lastIndex)
+			actual != null -> boton = botones[(botones.indexOf(actual) + paso).coerceIn(0, botones.lastIndex)]
+			else -> saltar(SALTO * paso)
+		}
+	}
+
+	private fun vertical(paso: Int) {
+		val columnas = menu
+		when {
+			columnas != null -> filas = filas.mapIndexed { indice, fila ->
+				if (indice == columna) (fila + paso).coerceIn(0, columnas[indice].renglones.lastIndex) else fila
+			}
+			paso < 0 -> boton = null
+			boton == null -> boton = botones.first()
+		}
 	}
 
 	private fun cerrar() {
@@ -502,25 +660,7 @@ class VivoFragment : Fragment() {
 			CircularProgressIndicator(Modifier.size(40.dp), color = CasaColores.violeta)
 			Text("Esperando que baje…", color = Color.White, fontSize = 15.sp)
 		}
-		if (ajustando) Column(
-			modifier = Modifier
-				.align(Alignment.TopCenter)
-				.padding(top = 40.dp)
-				.clip(RoundedCornerShape(12.dp))
-				.background(CasaColores.panel)
-				.padding(horizontal = 24.dp, vertical = 14.dp),
-			horizontalAlignment = Alignment.CenterHorizontally,
-			verticalArrangement = Arrangement.spacedBy(6.dp),
-		) {
-			Text(
-				if (desfase == 0L) "Subtítulos sin correr" else String.format(Locale.forLanguageTag("es-AR"), "Subtítulos %+.1f s", desfase / 1_000f),
-				color = Color.White,
-				fontSize = 20.sp,
-				fontWeight = FontWeight.Bold,
-			)
-			Text("Izquierda: aparecen antes.  Derecha: aparecen después.  OK: listo", color = CasaColores.textoSuave, fontSize = 14.sp)
-		}
-		AnimatedVisibility(controles || pausado, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.BottomCenter)) {
+		AnimatedVisibility((controles || pausado) && menu == null, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.BottomCenter)) {
 			Column(
 				modifier = Modifier
 					.fillMaxWidth()
@@ -549,7 +689,85 @@ class VivoFragment : Fragment() {
 					)
 					Text("${reloj(posicion)} / ${reloj(duracion)}", color = Color.White, fontSize = 14.sp)
 					if (disponible < 1f) Text("Descargado ${(disponible * 100).toInt()}%", color = CasaColores.textoSuave, fontSize = 14.sp)
-					Text(if (hayEncontrado) "Abajo: cambiar subtítulos.  Arriba: ajustarlos" else "Abajo: cambiar subtítulos", color = CasaColores.textoSuave, fontSize = 14.sp)
+				}
+				Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+					for (cual in botones) {
+						val elegido = cual == boton
+						val color = if (elegido) CasaColores.fondo else Color.White
+						Row(
+							modifier = Modifier
+								.clip(CircleShape)
+								.background(if (elegido) Color.White else Color.Transparent)
+								.padding(horizontal = 14.dp, vertical = 8.dp),
+							horizontalArrangement = Arrangement.spacedBy(8.dp),
+							verticalAlignment = Alignment.CenterVertically,
+						) {
+							Icon(painterResource(cual.icono), contentDescription = null, tint = color, modifier = Modifier.size(18.dp))
+							Text(cual.texto, color = color, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+						}
+					}
+				}
+			}
+		}
+		AnimatedVisibility(menu != null, enter = fadeIn(), exit = fadeOut()) {
+			// Keep the last content while it disappears
+			var visible by remember { mutableStateOf(menu.orEmpty()) }
+			menu?.let { visible = it }
+			Menu(visible)
+		}
+	}
+
+	@Composable
+	private fun Menu(columnas: List<Columna>) = Row(
+		modifier = Modifier
+			.fillMaxSize()
+			.background(Color.Black.copy(alpha = 0.82f))
+			.padding(start = 90.dp, end = 60.dp, top = 56.dp, bottom = 30.dp),
+		horizontalArrangement = Arrangement.spacedBy(36.dp),
+	) {
+		columnas.forEachIndexed { indice, actual ->
+			val fila = filas.getOrElse(indice) { 0 }
+			val listState = rememberLazyListState((fila - RENGLONES_ANTES).coerceAtLeast(0))
+			LaunchedEffect(fila) { listState.animateScrollToItem((fila - RENGLONES_ANTES).coerceAtLeast(0)) }
+			Column(Modifier.weight(if (actual.titulo == SUBTITULOS) 1.3f else 1f), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+				Text(
+					actual.titulo,
+					color = if (indice == columna) Color.White else CasaColores.textoSuave,
+					fontSize = 22.sp,
+					fontWeight = FontWeight.Bold,
+					maxLines = 1,
+					modifier = Modifier.padding(start = 40.dp),
+				)
+				LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(4.dp), contentPadding = PaddingValues(bottom = 60.dp)) {
+					itemsIndexed(actual.renglones) { numero, renglon ->
+						val elegido = indice == columna && numero == fila
+						val color = when {
+							elegido -> CasaColores.fondo
+							renglon.marcado -> Color.White
+							else -> CasaColores.textoSuave
+						}
+						Row(
+							modifier = Modifier
+								.fillMaxWidth()
+								.clip(RoundedCornerShape(8.dp))
+								.background(if (elegido) Color.White else Color.Transparent)
+								.padding(horizontal = 12.dp, vertical = 9.dp),
+							horizontalArrangement = Arrangement.spacedBy(10.dp),
+							verticalAlignment = Alignment.CenterVertically,
+						) {
+							Box(Modifier.size(18.dp)) {
+								if (renglon.marcado) Icon(painterResource(R.drawable.ic_check), contentDescription = null, tint = color, modifier = Modifier.size(18.dp))
+							}
+							Text(
+								renglon.texto,
+								color = color,
+								fontSize = 17.sp,
+								fontWeight = if (renglon.marcado) FontWeight.Bold else FontWeight.Normal,
+								maxLines = 1,
+								overflow = TextOverflow.Ellipsis,
+							)
+						}
+					}
 				}
 			}
 		}
