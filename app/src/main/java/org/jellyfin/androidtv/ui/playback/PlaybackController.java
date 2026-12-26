@@ -1198,6 +1198,8 @@ public class PlaybackController implements PlaybackControllerNotifiable {
     }
 
     private void itemComplete() {
+        // The next episode was already announced by the controls
+        boolean sigueSolo = mFragment != null && mFragment.getControles() != null && mFragment.getControles().getSigueSolo();
         interactionTracker.onEpisodeWatched();
         stop();
         resetPlayerErrors();
@@ -1212,13 +1214,14 @@ public class PlaybackController implements PlaybackControllerNotifiable {
         Timber.i("Moving to next queue item. Index: %s", (mCurrentIndex + 1));
         boolean stillWatchingEnabled = userPreferences.getValue().get(UserPreferences.Companion.getStillWatchingBehavior()) != StillWatchingBehavior.DISABLED;
         boolean nextUpEnabled = userPreferences.getValue().get(UserPreferences.Companion.getNextUpBehavior()) != NextUpBehavior.DISABLED;
-        if ((stillWatchingEnabled || nextUpEnabled) && curItem.getType() != BaseItemKind.TRAILER) {
+        boolean askStillWatching = stillWatchingEnabled && interactionTracker.getShowStillWatching();
+        if ((askStillWatching || !sigueSolo) && (stillWatchingEnabled || nextUpEnabled) && curItem.getType() != BaseItemKind.TRAILER) {
             mCurrentIndex++;
             videoQueueManager.getValue().setCurrentMediaPosition(mCurrentIndex);
             spinnerOff = false;
 
             if (mFragment != null) {
-                if (stillWatchingEnabled && interactionTracker.getShowStillWatching()) {
+                if (askStillWatching) {
                     // Show "Still Watching" fragment
                     mFragment.showStillWatching(nextItem.getId());
                 } else if (nextUpEnabled) {

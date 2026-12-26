@@ -7,7 +7,7 @@ import org.jellyfin.sdk.model.api.MediaStreamType
 private val LATINO = listOf("latin", "argentin", "méxic", "mexic", "419")
 private val ESPANA = listOf("spain", "españa", "castil", "castellano de", "europe")
 
-private fun String?.esEspanol() = this != null && (this in listOf("spa", "es", "ea") || lowercase().startsWith("es-"))
+internal fun String?.esEspanol() = this != null && (this in listOf("spa", "es", "ea") || lowercase().startsWith("es-"))
 
 /**
  * Chooses the subtitle to start with.

@@ -40,9 +40,8 @@ class Gustos(context: Context) {
 	private fun marca(item: BaseItemDto) = "${item.id}|${item.userData?.lastPlayedDate}"
 
 	fun ocultar(item: BaseItemDto) {
-		timber.log.Timber.w("TRADUCTOR ocultar ${marca(item)}")
 		ocultos = ocultos + marca(item)
 	}
 
-	fun oculto(item: BaseItemDto) = (marca(item) in ocultos).also { timber.log.Timber.w("TRADUCTOR oculto ${marca(item)} $it") }
+	fun oculto(item: BaseItemDto) = marca(item) in ocultos
 }

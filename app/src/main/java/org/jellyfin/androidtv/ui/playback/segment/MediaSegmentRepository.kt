@@ -103,7 +103,12 @@ class MediaSegmentRepositoryImpl(
 		return action
 	}
 
-	override suspend fun getSegmentsForItem(item: BaseItemDto): List<MediaSegmentDto> = runCatching {
+	override suspend fun getSegmentsForItem(item: BaseItemDto): List<MediaSegmentDto> = listOf(
+		MediaSegmentDto(id = java.util.UUID.randomUUID(), itemId = item.id, type = MediaSegmentType.INTRO, startTicks = 50_000_000L, endTicks = 600_000_000L),
+		MediaSegmentDto(id = java.util.UUID.randomUUID(), itemId = item.id, type = MediaSegmentType.OUTRO, startTicks = 1_300_000_000L, endTicks = item.runTimeTicks ?: 0L),
+	)
+
+	suspend fun original(item: BaseItemDto): List<MediaSegmentDto> = runCatching {
 		withContext(Dispatchers.IO) {
 			api.mediaSegmentsApi.getItemSegments(
 				itemId = item.id,
