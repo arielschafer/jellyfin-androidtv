@@ -126,7 +126,11 @@ private fun VerTodoPantalla(fila: String, nombre: String, seccion: Seccion) {
 		) {
 			Text(nombre, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
 			Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-				(if (esBiblioteca) FILTROS_BIBLIOTECA else FILTROS_TIPO).forEach { opcion ->
+				when {
+					esBiblioteca -> FILTROS_BIBLIOTECA
+					fila == Catalogo.MIS_SERIES || fila == Catalogo.MIS_PELICULAS -> emptyList()
+					else -> FILTROS_TIPO
+				}.forEach { opcion ->
 					Button(
 						onClick = {
 							filtro = opcion

@@ -147,6 +147,9 @@ class Catalogo(
 ) {
 	companion object {
 		const val BIBLIOTECA = "biblioteca-"
+		const val MIS_SERIES = "series"
+		const val MIS_PELICULAS = "peliculas"
+		private val CON_FILA = setOf(CollectionType.PLAYLISTS, CollectionType.TVSHOWS, CollectionType.MOVIES, CollectionType.BOXSETS)
 	}
 
 	private val limite = Semaphore(6)
@@ -432,9 +435,20 @@ class Catalogo(
 		).content.items
 	}.map { deJellyfin(it) }
 
+	// Series, movies and collections have their own row
 	private suspend fun bibliotecas(): List<Titulo> = withContext(Dispatchers.IO) {
 		api.userViewsApi.getUserViews().content.items
-	}.filter { it.collectionType != CollectionType.PLAYLISTS }.map { deJellyfin(it).copy(detalle = "") }
+	}.filter { it.collectionType !in CON_FILA }.map { deJellyfin(it).copy(detalle = "") }
+
+	private suspend fun colecciones(): List<Titulo> = withContext(Dispatchers.IO) {
+		api.itemsApi.getItems(
+			recursive = true,
+			includeItemTypes = setOf(BaseItemKind.BOX_SET),
+			fields = campos,
+			sortBy = setOf(ItemSortBy.SORT_NAME),
+			imageTypeLimit = 1,
+		).content.items
+	}.filter { (it.childCount ?: 1) > 0 }.map { deJellyfin(it).copy(sobrelinea = "Colección", datos = listOf("Colección")) }
 
 	/**
 	 * Titles requested with this app that are not available yet.
@@ -547,9 +561,10 @@ class Catalogo(
 				val pedidos = pedidos()
 				agregar("pedidos", "En camino", pedidos)
 			}
-			agregar("series", "Mis series", propios.filter { it.tipo == TipoTitulo.SERIE })
-			agregar("peliculas", "Mis películas", propios.filter { it.tipo == TipoTitulo.PELICULA })
-			agregar("bibliotecas", "Bibliotecas", intentar { bibliotecas() }.getOrDefault(emptyList()))
+			agregar(MIS_SERIES, "Mis series", propios.filter { it.tipo == TipoTitulo.SERIE }.take(MAX_FILA), verMas = true)
+			agregar(MIS_PELICULAS, "Mis películas", propios.filter { it.tipo == TipoTitulo.PELICULA }.take(MAX_FILA), verMas = true)
+			agregar("colecciones", "Colecciones", intentar { colecciones() }.getOrDefault(emptyList()))
+			agregar("bibliotecas", "Otras bibliotecas", intentar { bibliotecas() }.getOrDefault(emptyList()))
 		} else {
 			if (plataformas != null) {
 				val region = "watchRegion=${plataformas.region}&sortBy=popularity.desc"
@@ -617,6 +632,12 @@ class Catalogo(
 		if (fila == "recientes") {
 			if (pagina > 1) return@withContext null
 			return@withContext cargarBiblioteca().map { deJellyfin(it) }.filter { it.tipo in tipos }
+		}
+
+		if (fila == MIS_SERIES || fila == MIS_PELICULAS) {
+			if (pagina > 1) return@withContext null
+			val tipo = if (fila == MIS_SERIES) TipoTitulo.SERIE else TipoTitulo.PELICULA
+			return@withContext cargarBiblioteca().sortedBy { (it.sortName ?: it.name).orEmpty().lowercase() }.map { deJellyfin(it) }.filter { it.tipo == tipo }
 		}
 
 		val plataformas = plataformas()
