@@ -94,7 +94,7 @@ import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 
 private const val OCULTAR = 5_000L
-private const val REFRESCO = 250L
+private const val REFRESCO_CONTROLES = 250L
 private const val ESPERA_SALTO = 700L
 private const val SALTO = 10_000L
 private const val SALTO_LARGO = 30_000L
@@ -174,7 +174,7 @@ class ControlesCine(private val fragment: CustomPlaybackOverlayFragment, contene
 		fragment.viewLifecycleOwner.lifecycleScope.launch {
 			while (true) {
 				actualizar()
-				delay(REFRESCO)
+				delay(REFRESCO_CONTROLES)
 			}
 		}
 	}
@@ -261,7 +261,7 @@ class ControlesCine(private val fragment: CustomPlaybackOverlayFragment, contene
 			siguiente = ((posicion - inicio).toFloat() / FINAL_SIN_DATOS).coerceIn(0f, 1f)
 			return
 		}
-		if (!pausado && !menu.abierto && dialogo?.isShowing != true) cuenta += REFRESCO
+		if (!pausado && !menu.abierto && dialogo?.isShowing != true) cuenta += REFRESCO_CONTROLES
 		siguiente = (cuenta.toFloat() / CUENTA_SIGUIENTE).coerceIn(0f, 1f)
 		if (cuenta >= CUENTA_SIGUIENTE) pasarAlSiguiente(actual)
 	}
