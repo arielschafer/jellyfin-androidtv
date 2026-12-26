@@ -75,6 +75,7 @@ import java.util.UUID
 
 private const val TRAILERS = -1
 private const val ESPERA_TEMPORADA = 180L
+private const val ESPERA_BUSQUEDA = 6_000L
 private val ANCHO_FOTO = 208.dp
 private val ALTO_FOTO = 117.dp
 
@@ -86,6 +87,14 @@ class EpisodiosFragment : Fragment() {
 				item = arguments?.getString(DetalleFragment.ITEM)?.toUUIDOrNull(),
 			)
 		}
+	}
+}
+
+@Composable
+private fun SeguirPedidos(activo: Boolean, actualizar: () -> Unit) = LaunchedEffect(activo) {
+	while (activo) {
+		delay(REFRESCO)
+		actualizar()
 	}
 }
 
@@ -149,6 +158,10 @@ private fun EpisodiosContenido(ficha: Ficha, actualizar: () -> Unit) {
 	var enfocada by remember { mutableIntStateOf(seleccion) }
 	val capitulos = remember { mutableStateMapOf<Int, List<Capitulo>>() }
 	val temporada = ficha.temporadas.firstOrNull { it.numero == seleccion }
+	var pedidos by remember { mutableStateOf(emptySet<Pair<Int, Int>>()) }
+
+	// Keep looking for a while after asking for an episode, it takes some time to find it
+	SeguirPedidos(pedidos.isNotEmpty(), actualizar)
 
 	// Wait a moment so moving over the seasons doesn't load all of them
 	LaunchedEffect(enfocada) {
@@ -176,9 +189,27 @@ private fun EpisodiosContenido(ficha: Ficha, actualizar: () -> Unit) {
 		}
 	}
 
+	fun pedirCapitulo(temporada: Temporada, capitulo: Capitulo) {
+		val tmdb = ficha.tmdb ?: return
+		val clave = temporada.numero to capitulo.numero
+		if (clave in pedidos) return
+		pedidos += clave
+		Toast.makeText(context, "Buscando T${temporada.numero}: E${capitulo.numero}…", Toast.LENGTH_SHORT).show()
+		scope.launch {
+			intentar { catalogo.descargarCapitulo(tmdb, temporada.numero, capitulo.numero) }.onFailure {
+				pedidos -= clave
+				Toast.makeText(context, it.mensajeCasa(), Toast.LENGTH_LONG).show()
+			}
+			delay(ESPERA_BUSQUEDA)
+			actualizar()
+		}
+	}
+
 	fun entrada(temporada: Temporada, capitulo: Capitulo): Entrada {
 		val propio = capitulo.item
 		val descarga = ficha.descargas.takeIf { propio == null }?.firstOrNull { it.temporada == temporada.numero && it.episodio == capitulo.numero }
+		val clave = temporada.numero to capitulo.numero
+		val buscando = propio == null && descarga == null && (clave in pedidos || clave in ficha.buscando)
 		return Entrada(
 			clave = propio?.id?.toString() ?: "e${capitulo.numero}",
 			nombre = capitulo.nombre,
@@ -187,6 +218,7 @@ private fun EpisodiosContenido(ficha: Ficha, actualizar: () -> Unit) {
 				propio != null -> listOfNotNull(capitulo.minutos?.let { "$it min" }, "Visto".takeIf { capitulo.visto }).joinToString("  •  ")
 				descarga != null -> descarga.texto
 				capitulo.sinEstrenar -> capitulo.fecha?.let { "Estrena el ${it.enTexto()}" } ?: "Sin fecha de estreno"
+				buscando -> "Buscando para descargar"
 				temporada.pedida -> "En camino"
 				else -> "Descargar"
 			},
@@ -204,11 +236,14 @@ private fun EpisodiosContenido(ficha: Ficha, actualizar: () -> Unit) {
 				when {
 					propio != null -> fichas.reproducir(context, propio)
 					descarga != null -> Toast.makeText(context, descarga.texto, Toast.LENGTH_SHORT).show()
-					else -> pedir(temporada)
+					// Not released yet, it can only be downloaded together with its season
+					capitulo.sinEstrenar -> pedir(temporada)
+					else -> pedirCapitulo(temporada, capitulo)
 				}
 			},
 			onLongClick = {
-				if (propio != null) scope.launch {
+				if (propio == null) pedir(temporada)
+				else scope.launch {
 					intentar { mutation.setPlayed(propio.id, !capitulo.visto) }.onSuccess {
 						Toast.makeText(context, if (capitulo.visto) "Marcado como no visto" else "Marcado como visto", Toast.LENGTH_SHORT).show()
 						actualizar()

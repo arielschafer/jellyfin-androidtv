@@ -66,7 +66,7 @@ import org.jellyfin.sdk.model.serializer.toUUIDOrNull
 import org.koin.compose.koinInject
 
 private const val ANCHO_4K = 3000
-private const val REFRESCO = 20_000L
+const val REFRESCO = 20_000L
 private const val ANCHO_HD = 1200
 private const val CANALES_7 = 8
 private const val CANALES_5 = 6
