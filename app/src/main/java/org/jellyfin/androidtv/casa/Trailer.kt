@@ -9,7 +9,10 @@ import android.view.View
 import android.view.ViewGroup
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.core.net.toUri
@@ -26,6 +29,7 @@ class TrailerFragment : Fragment() {
 	companion object {
 		const val VIDEO = "video"
 		private const val SEEK_SECONDS = 10
+		private const val ORIGEN = "https://${BuildConfig.APPLICATION_ID}"
 		private const val YOUTUBE_TV = "com.google.android.youtube.tv"
 		private val VIDEO_REGEX = Regex("[A-Za-z0-9_-]{11}")
 	}
@@ -56,10 +60,16 @@ class TrailerFragment : Fragment() {
 				settings.javaScriptEnabled = true
 				settings.mediaPlaybackRequiresUserGesture = false
 				webChromeClient = WebChromeClient()
+				webViewClient = object : WebViewClient() {
+					// Serve the page as a normal website, YouTube refuses to play videos in pages without a real address
+					override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest) =
+						if (request.url.toString() != "$ORIGEN/trailer") null
+						else WebResourceResponse("text/html", "utf-8", pagina(video).byteInputStream())
+				}
 				if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true)
 				addJavascriptInterface(Puente(video), "Puente")
 				// YouTube requires the app to identify itself
-				loadDataWithBaseURL("https://${BuildConfig.APPLICATION_ID}", pagina(video), "text/html", "utf-8", null)
+				loadUrl("$ORIGEN/trailer")
 			}
 			layout.addView(webView, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
 		} catch (@Suppress("TooGenericExceptionCaught") err: RuntimeException) {

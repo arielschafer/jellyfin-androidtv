@@ -102,6 +102,7 @@ private data class Entrada(
 	val progreso: Float? = null,
 	@param:DrawableRes val icono: Int? = null,
 	val apagada: Boolean = false,
+	val descargando: Boolean = false,
 	val onClick: () -> Unit,
 	val onLongClick: () -> Unit = {},
 )
@@ -117,6 +118,8 @@ private fun EpisodiosPantalla(tmdb: Int?, item: UUID?) {
 		intentar { fichas.cargar(TipoTitulo.SERIE, tmdb, item).collect { ficha = it } }
 			.onFailure { if (ficha == null) error = it.mensajeCasa() }
 	}
+
+	SeguirDescargas(ficha) { intento++ }
 
 	Box(
 		Modifier
@@ -175,26 +178,35 @@ private fun EpisodiosContenido(ficha: Ficha, actualizar: () -> Unit) {
 
 	fun entrada(temporada: Temporada, capitulo: Capitulo): Entrada {
 		val propio = capitulo.item
+		val descarga = ficha.descargas.takeIf { propio == null }?.firstOrNull { it.temporada == temporada.numero && it.episodio == capitulo.numero }
 		return Entrada(
 			clave = propio?.id?.toString() ?: "e${capitulo.numero}",
 			nombre = capitulo.nombre,
 			resumen = capitulo.resumen,
 			pie = when {
 				propio != null -> listOfNotNull(capitulo.minutos?.let { "$it min" }, "Visto".takeIf { capitulo.visto }).joinToString("  •  ")
+				descarga != null -> descarga.texto
 				capitulo.sinEstrenar -> capitulo.fecha?.let { "Estrena el ${it.enTexto()}" } ?: "Sin fecha de estreno"
 				temporada.pedida -> "En camino"
 				else -> "Descargar"
 			},
 			etiqueta = "T${temporada.numero}: E${capitulo.numero}",
 			imagen = capitulo.imagen,
-			progreso = capitulo.progreso ?: 1f.takeIf { capitulo.visto },
+			progreso = descarga?.progreso ?: capitulo.progreso ?: 1f.takeIf { capitulo.visto },
+			descargando = descarga != null,
 			icono = when {
 				propio != null -> null
 				capitulo.sinEstrenar -> R.drawable.ic_casa_calendario
 				else -> R.drawable.ic_casa_nube
 			},
 			apagada = propio == null,
-			onClick = { if (propio != null) fichas.reproducir(context, propio) else pedir(temporada) },
+			onClick = {
+				when {
+					propio != null -> fichas.reproducir(context, propio)
+					descarga != null -> Toast.makeText(context, descarga.texto, Toast.LENGTH_SHORT).show()
+					else -> pedir(temporada)
+				}
+			},
 			onLongClick = {
 				if (propio != null) scope.launch {
 					intentar { mutation.setPlayed(propio.id, !capitulo.visto) }.onSuccess {
@@ -425,7 +437,11 @@ private fun EntradaFila(entrada: Entrada, onFocus: () -> Unit, modifier: Modifie
 					.padding(horizontal = 10.dp, vertical = 9.dp)
 			) {
 				Text(entrada.etiqueta, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-				if (entrada.progreso != null) BarraProgreso(entrada.progreso, Modifier.padding(top = 4.dp).fillMaxWidth())
+				if (entrada.progreso != null) BarraProgreso(
+					entrada.progreso,
+					Modifier.padding(top = 4.dp).fillMaxWidth(),
+					color = if (entrada.descargando) CasaColores.amarillo else CasaColores.violeta,
+				)
 			}
 		}
 		Column(Modifier.weight(1f)) {
@@ -439,7 +455,7 @@ private fun EntradaFila(entrada: Entrada, onFocus: () -> Unit, modifier: Modifie
 				overflow = TextOverflow.Ellipsis,
 				modifier = Modifier.padding(top = 3.dp),
 			)
-			if (entrada.pie.isNotBlank()) Text(entrada.pie, color = CasaColores.textoSuave, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp))
+			if (entrada.pie.isNotBlank()) Text(entrada.pie, color = if (entrada.descargando) CasaColores.amarillo else CasaColores.textoSuave, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp))
 		}
 	}
 }
