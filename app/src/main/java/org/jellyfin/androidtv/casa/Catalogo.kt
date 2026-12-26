@@ -6,6 +6,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
@@ -37,6 +38,7 @@ import java.net.URLEncoder
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 
 enum class Seccion(val texto: String) {
 	BUSCAR("Buscar"),
@@ -69,9 +71,14 @@ data class Titulo(
 	val progreso: Float? = null,
 	val item: BaseItemDto? = null,
 	val sobrelinea: String? = null,
-)
+) {
+	/**
+	 * Everything that is visible in a card, used to find titles that did not change.
+	 */
+	val firma get() = listOf(clave, nombre, detalle, estado, progreso, imagen, afiche).hashCode()
+}
 
-data class Fila(val clave: String, val titulo: String, val titulos: List<Titulo>)
+data class Fila(val clave: String, val titulo: String, val titulos: List<Titulo>, val verMas: Boolean = false)
 
 private data class Plataforma(val nombre: String, val id: Int, val red: Int?)
 private data class Plataformas(val region: String, val lista: List<Plataforma>, val excluir: List<Int>) {
@@ -103,6 +110,7 @@ private val NOMBRES_GENEROS = mapOf(
 private const val MAX_FILA = 24
 private const val PAGINAS_EXCLUIDAS = 5
 private const val CACHE_MS = 30 * 60 * 1000L
+private const val VIGENCIA_MS = 10 * 60 * 1000L
 private const val STATUS_PENDING = 2
 private const val STATUS_PROCESSING = 3
 private const val STATUS_PARTIAL = 4
@@ -127,19 +135,31 @@ class Catalogo(
 	private val cache = mutableMapOf<String, Pair<Long, List<JsonObject>>>()
 	private var plataformas: Plataformas? = null
 	private var excluidos: Set<String>? = null
+	@Volatile
 	private var biblioteca: Map<String, BaseItemDto> = emptyMap()
 
 	// Last known content, used to show a screen without waiting
-	private val ultimas = mutableMapOf<Seccion, List<Fila>>()
+	private val ultimas = ConcurrentHashMap<Seccion, List<Fila>>()
+	private val cargadas = ConcurrentHashMap<Seccion, Long>()
 	val ultimoFoco = mutableMapOf<Seccion, Pair<String, String>>()
 
 	var ultimaBusqueda = ""
+	var ultimoGenero: String? = null
+	var ultimosResultados: List<Titulo> = emptyList()
+
+	/**
+	 * Load the personal rows again the next time they are shown.
+	 */
+	fun vencerMiCine() {
+		cargadas.remove(Seccion.MI_CINE)
+	}
 
 	fun ultimas(seccion: Seccion) = ultimas[seccion].orEmpty()
 
 	suspend fun olvidar() = mutex.withLock {
 		cache.clear()
 		ultimas.clear()
+		cargadas.clear()
 		plataformas = null
 		excluidos = null
 	}
@@ -170,6 +190,7 @@ class Catalogo(
 		// The state of the title changed, so ask for it again
 		if (respuesta.booleano("ok")) {
 			mutex.withLock { cache.clear() }
+			cargadas.clear()
 			casa.pedidos += "${tipo.ruta}:$tmdb"
 		}
 		return respuesta.booleano("ok")
@@ -234,7 +255,7 @@ class Catalogo(
 			},
 			resumen = datos.texto("overview").orEmpty(),
 			imagen = (datos.texto("backdropPath") ?: datos.texto("posterPath"))?.let { "https://image.tmdb.org/t/p/w500$it" },
-			fondo = datos.texto("backdropPath")?.let { "https://image.tmdb.org/t/p/w1280$it" },
+			fondo = datos.texto("backdropPath")?.let { "https://image.tmdb.org/t/p/w780$it" },
 			afiche = datos.texto("posterPath")?.let { "https://image.tmdb.org/t/p/w342$it" },
 			logo = null,
 			datos = listOfNotNull(
@@ -288,7 +309,7 @@ class Catalogo(
 			}?.takeIf { it.isNotBlank() } ?: item.productionYear?.toString().orEmpty(),
 			resumen = item.overview.orEmpty(),
 			imagen = imagen?.getUrl(api, fillWidth = 500),
-			fondo = fondo?.getUrl(api, maxWidth = 1280),
+			fondo = fondo?.getUrl(api, maxWidth = 780),
 			afiche = (item.seriesPrimaryImage.takeIf { episodio } ?: item.itemImages[ImageType.PRIMARY])?.getUrl(api, fillWidth = 342),
 			logo = (item.itemImages[ImageType.LOGO] ?: item.parentImages[ImageType.LOGO])?.getUrl(api, maxWidth = 400),
 			datos = listOfNotNull(
@@ -313,6 +334,8 @@ class Catalogo(
 			},
 		)
 	}
+
+	fun fondoGrande(item: BaseItemDto) = (item.itemBackdropImages.firstOrNull() ?: item.parentBackdropImages.firstOrNull())?.getUrl(api, maxWidth = 1280)
 
 	private fun BaseItemDto.tmdb() = providerIds?.get("Tmdb")?.toIntOrNull()
 
@@ -425,10 +448,34 @@ class Catalogo(
 	 */
 	fun filas(seccion: Seccion): Flow<List<Fila>> = flow {
 		val filas = mutableListOf<Fila>()
-		suspend fun agregar(clave: String, titulo: String, titulos: List<Titulo>) {
+		val anteriores = ultimas[seccion].orEmpty()
+
+		// Reuse what did not change so the screen does not need to draw it again
+		fun conservar(nueva: Fila): Fila {
+			val anterior = anteriores.firstOrNull { it.clave == nueva.clave } ?: return nueva
+			val conocidos = anterior.titulos.associateBy { it.firma }
+			val titulos = nueva.titulos.map { conocidos[it.firma] ?: it }
+			val igual = titulos.size == anterior.titulos.size && titulos.indices.all { titulos[it] === anterior.titulos[it] }
+			return if (igual && nueva.verMas == anterior.verMas) anterior else nueva.copy(titulos = titulos)
+		}
+
+		suspend fun agregar(clave: String, titulo: String, titulos: List<Titulo>, verMas: Boolean = false) {
 			if (titulos.isEmpty()) return
-			filas += Fila(clave, titulo, titulos.distinctBy { it.clave })
+			filas += conservar(Fila(clave, titulo, titulos.distinctBy { it.clave }, verMas))
 			emit(filas.toList())
+		}
+
+		// Only the progress changes often, the other rows stay the same for a while
+		if (anteriores.isNotEmpty() && System.currentTimeMillis() - (cargadas[seccion] ?: 0L) < VIGENCIA_MS) {
+			if (anteriores.any { it.clave == "seguir" }) {
+				val seguir = conservar(Fila("seguir", "Seguir viendo", seguirViendo().distinctBy { it.clave }))
+				val lista = anteriores.map { if (it.clave == "seguir") seguir else it }.filter { it.titulos.isNotEmpty() }
+				ultimas[seccion] = lista
+				emit(lista)
+			} else {
+				emit(anteriores)
+			}
+			return@flow
 		}
 
 		val tipos = when (seccion) {
@@ -445,7 +492,7 @@ class Catalogo(
 		if (seccion == Seccion.MI_CINE) {
 			agregar("lista", "Mi lista", intentar { miLista() }.getOrDefault(emptyList()))
 		}
-		agregar("recientes", "Agregados recientemente", propios.take(MAX_FILA))
+		agregar("recientes", "Agregados recientemente", propios.take(MAX_FILA), verMas = propios.size > MAX_FILA)
 
 		val conSeerr = casa.conectada.value
 		val plataformas = if (conSeerr) intentar { plataformas() }.getOrNull() else null
@@ -465,11 +512,11 @@ class Catalogo(
 				val region = "watchRegion=${plataformas.region}&sortBy=popularity.desc"
 				agregar("novedades", "Novedades", mezclar(emptyList(), descubrir(tipos, ocultos) { tipo ->
 					"watchProviders=${plataformas.todas}&$region&${desde(tipo, hoy.minusMonths(6))}"
-				}))
+				}), verMas = true)
 				for (plataforma in plataformas.lista) {
 					agregar("plataforma-${plataforma.id}", "En ${plataforma.nombre}", mezclar(emptyList(), descubrir(tipos, ocultos) { tipo ->
 						"watchProviders=${plataforma.id}&$region&${desde(tipo, hoy.minusYears(3))}"
-					}))
+					}), verMas = true)
 				}
 				if (TipoTitulo.SERIE in tipos) {
 					val proximas = plataformas.lista.mapNotNull { it.red }.flatMap { red ->
@@ -494,14 +541,63 @@ class Catalogo(
 					Seccion.PELICULAS -> "Películas: "
 					else -> ""
 				}
-				agregar("genero-${genero.nombre}", (prefijo + genero.nombre).replaceFirstChar { it.uppercase() }, mezclar(mios, otros))
+				agregar("genero-${genero.nombre}", (prefijo + genero.nombre).replaceFirstChar { it.uppercase() }, mezclar(mios, otros), verMas = plataformas != null)
 			}
 		}
 
 		ultimas[seccion] = filas.toList()
+		if (!conSeerr || plataformas != null) cargadas[seccion] = System.currentTimeMillis()
+	}.flowOn(Dispatchers.Default)
+
+	val generos = GENEROS.map { it.nombre }
+
+	/**
+	 * Titles shown before searching.
+	 */
+	fun recomendaciones(): List<Titulo> = ultimas(Seccion.INICIO)
+		.filter { it.clave != "seguir" && it.clave != "proximamente" }
+		.map { it.titulos.take(6) }
+		.let { filas -> (0 until 6).flatMap { index -> filas.mapNotNull { it.getOrNull(index) } } }
+		.distinctBy { it.clave }
+		.take(MAX_FILA)
+
+	/**
+	 * All titles for a row, 20 for each type and page. Returns null when there are no more pages.
+	 */
+	suspend fun pagina(fila: String, tipos: List<TipoTitulo>, pagina: Int): List<Titulo>? = withContext(Dispatchers.Default) {
+		if (biblioteca.isEmpty()) cargarBiblioteca()
+
+		if (fila == "recientes") {
+			if (pagina > 1) return@withContext null
+			return@withContext cargarBiblioteca().map { deJellyfin(it) }.filter { it.tipo in tipos }
+		}
+
+		val plataformas = plataformas()
+		val region = "watchRegion=${plataformas.region}&sortBy=popularity.desc"
+		val genero = GENEROS.firstOrNull { fila == "genero-${it.nombre}" }
+		val propios = if (genero == null || pagina > 1) emptyList() else biblioteca.values.filter { item ->
+			item.genres.orEmpty().any { nombre -> genero.palabras.any { nombre.contains(it, ignoreCase = true) } }
+		}.map { deJellyfin(it) }.filter { it.tipo in tipos }
+
+		val listas = coroutineScope {
+			tipos.map { tipo ->
+				async {
+					val filtro = when {
+						fila == "novedades" -> "watchProviders=${plataformas.todas}&$region&${desde(tipo, LocalDate.now().minusMonths(6))}"
+						fila.startsWith("plataforma-") -> "watchProviders=${fila.substringAfter('-')}&$region"
+						genero != null -> (if (tipo == TipoTitulo.SERIE) genero.serie else genero.pelicula)
+							?.let { "genre=$it&watchProviders=${plataformas.todas}&$region" }
+						else -> null
+					} ?: return@async emptyList()
+					resultados("${tipo.descubrir}?page=$pagina&$filtro").mapNotNull { deSeerr(it, tipo) }
+				}
+			}.awaitAll()
+		}
+		if (listas.all { it.isEmpty() } && propios.isEmpty()) return@withContext null
+		propios + (0 until listas.maxOf { it.size }).flatMap { index -> listas.mapNotNull { it.getOrNull(index) } }
 	}
 
-	suspend fun buscar(texto: String): List<Titulo> = coroutineScope {
+	suspend fun buscar(texto: String): List<Titulo> = withContext(Dispatchers.Default) {
 		if (biblioteca.isEmpty()) intentar { cargarBiblioteca() }
 		val mios = async(Dispatchers.IO) {
 			intentar {

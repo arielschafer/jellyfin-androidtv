@@ -216,7 +216,9 @@ class CasaApi(context: Context) {
 	suspend fun script(nombre: String, datos: JsonObject = JsonObject(emptyMap()), timeout: Int = 30_000): JsonObject {
 		val response = autorizado("/api/services/script/$nombre?return_response", datos.toString().toByteArray(), timeout)
 		if (response.codigo != HttpURLConnection.HTTP_OK) throw CasaException("Home Assistant respondió con un error (${response.codigo})")
-		return Json.parseToJsonElement(response.texto).jsonObject.objeto("service_response") ?: JsonObject(emptyMap())
+		return withContext(Dispatchers.Default) {
+			Json.parseToJsonElement(response.texto).jsonObject.objeto("service_response") ?: JsonObject(emptyMap())
+		}
 	}
 
 	private suspend fun ejecutar(nombre: String, datos: JsonObject) {

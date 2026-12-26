@@ -28,9 +28,12 @@ def script(n,b):
     if n=='cine_seerr':
         r=b['ruta'];q=parse_qs(urlparse(r).query)
         if q.get('watchProviders')==['8']: return {'ok':True,'datos':{'results':[]}}
+        m=re.match(r'tv/(\d+)/season/(\d+)$',r)
+        if m:
+            n=int(m[2]);return {'ok':True,'datos':{'seasonNumber':n,'episodes':[{'episodeNumber':i,'name':f'Capítulo de prueba {i}','overview':'Resumen del capítulo, con un par de renglones para ver cómo entra el texto al lado de la foto y si se corta bien.','stillPath':'https://image.tmdb.org/t/p/original//'+T[(n+i)%9][2]+'.jpg','airDate':'2027-02-0%d'%i if n==4 or (n==3 and i>6) else f'{2020+n}-01-0{i}'} for i in range(1,9)]}}
         m=re.match(r'(tv|movie)/(\d+)$',r)
         if m:
-            x=[y for y in T+M if y[0]==m[2]][0];d=it(x,m[1]=='tv');d['genres']=[{'name':'Drama'},{'name':'Suspenso'}];d['runtime']=128
+            x=([y for y in T+M if y[0]==m[2]] or [[m[2],'Título']+T[0][2:]])[0];d=it(x,m[1]=='tv');d['genres']=[{'name':'Drama'},{'name':'Suspenso'}];d['runtime']=128;d['videos']=[{'clave':'Way9Dexny3w','nombre':'Tráiler oficial','tipo':'Trailer'},{'clave':'U2Qp5pL3ovA','nombre':'Tráiler 2','tipo':'Trailer'}]
             d['seasons']=[{'seasonNumber':i,'episodeCount':8,'airDate':f'{2020+i}-01-10' if i<4 else '2027-03-10'} for i in range(5)]
             return {'ok':True,'datos':d}
         if 'network' in q: return {'ok':True,'datos':{'results':[dict(it(T[int(q['network'][0])%7],True),id=900+int(q['network'][0]),firstAirDate='2027-01-14')]}}

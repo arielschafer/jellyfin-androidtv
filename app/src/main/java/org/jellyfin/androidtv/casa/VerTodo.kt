@@ -1,0 +1,218 @@
+package org.jellyfin.androidtv.casa
+
+import android.os.Bundle
+import android.view.LayoutInflater
+import android.view.ViewGroup
+import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.fragment.app.Fragment
+import androidx.fragment.compose.content
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import org.jellyfin.androidtv.ui.base.CircularProgressIndicator
+import org.jellyfin.androidtv.ui.base.JellyfinTheme
+import org.jellyfin.androidtv.ui.base.Text
+import org.jellyfin.androidtv.ui.base.button.Button
+import org.jellyfin.androidtv.ui.base.button.ButtonDefaults
+import org.koin.compose.koinInject
+
+private const val COLUMNAS = 6
+private const val FILAS_ANTICIPADAS = 4
+private val ANCHO_POSTER = 137.dp
+private val ALTO_POSTER = 205.dp
+
+/**
+ * Keeps what was loaded while another screen is open.
+ */
+private class EstadoVerTodo(val clave: String) {
+	var titulos: List<Titulo> = emptyList()
+	var pagina = 0
+	var completo = false
+	var foco: String? = null
+}
+
+private var guardado: EstadoVerTodo? = null
+
+class VerTodoFragment : Fragment() {
+	companion object {
+		const val FILA = "fila"
+		const val TITULO = "titulo"
+		const val SECCION = "seccion"
+	}
+
+	override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?) = content {
+		val seccion = Seccion.entries.firstOrNull { it.name == arguments?.getString(SECCION) } ?: Seccion.INICIO
+		JellyfinTheme {
+			VerTodoPantalla(arguments?.getString(FILA).orEmpty(), arguments?.getString(TITULO).orEmpty(), seccion)
+		}
+	}
+}
+
+private enum class Filtro(val texto: String, val tipos: List<TipoTitulo>) {
+	TODO("Todo", TipoTitulo.entries),
+	SERIES("Series", listOf(TipoTitulo.SERIE)),
+	PELICULAS("Películas", listOf(TipoTitulo.PELICULA)),
+}
+
+private var ultimoFiltro: Pair<String, Filtro>? = null
+
+@Composable
+private fun VerTodoPantalla(fila: String, nombre: String, seccion: Seccion) {
+	var filtro by remember {
+		mutableStateOf(
+			ultimoFiltro?.takeIf { it.first == fila + seccion }?.second ?: when (seccion) {
+				Seccion.PELICULAS -> Filtro.PELICULAS
+				Seccion.INICIO -> Filtro.TODO
+				else -> Filtro.SERIES
+			}
+		)
+	}
+
+	Column(
+		Modifier
+			.fillMaxSize()
+			.background(CasaColores.fondo)
+	) {
+		Row(
+			modifier = Modifier
+				.fillMaxWidth()
+				.padding(start = MARGEN, end = MARGEN, top = 18.dp, bottom = 10.dp)
+				.height(40.dp),
+			horizontalArrangement = Arrangement.SpaceBetween,
+			verticalAlignment = Alignment.CenterVertically,
+		) {
+			Text(nombre, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+			Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+				Filtro.entries.forEach { opcion ->
+					Button(
+						onClick = {
+							filtro = opcion
+							ultimoFiltro = fila + seccion to opcion
+						},
+						shape = CircleShape,
+						colors = ButtonDefaults.colors(
+							containerColor = if (opcion == filtro) Color.White.copy(alpha = 0.22f) else Color.Transparent,
+							contentColor = Color.White,
+							focusedContainerColor = Color.White,
+							focusedContentColor = CasaColores.fondo,
+						),
+					) { Text(opcion.texto, fontWeight = FontWeight.Bold, maxLines = 1) }
+				}
+			}
+		}
+		// Every filter has its own list and position
+		androidx.compose.runtime.key(filtro) { Grilla(fila, filtro) }
+	}
+}
+
+@Composable
+private fun Grilla(fila: String, filtro: Filtro) {
+	val catalogo = koinInject<Catalogo>()
+	val (abrir, mantener) = rememberAbrirTitulo()
+	val focusRequester = remember { FocusRequester() }
+	val clave = "$fila/${filtro.name}"
+	val estado = remember { guardado?.takeIf { it.clave == clave } ?: EstadoVerTodo(clave).also { guardado = it } }
+	val focoInicial = remember { estado.foco }
+
+	var titulos by remember { mutableStateOf(estado.titulos) }
+	var cargando by remember { mutableStateOf(false) }
+	var error by remember { mutableStateOf<String?>(null) }
+	val filas = remember(titulos) { titulos.chunked(COLUMNAS) }
+	val listState = rememberLazyListState(remember { filas.indexOfFirst { fila -> fila.any { it.clave == focoInicial } }.coerceAtLeast(0) })
+
+	// Load the next page before the end is reached
+	LaunchedEffect(Unit) {
+		while (!estado.completo) {
+			snapshotFlow { (listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= titulos.size / COLUMNAS - FILAS_ANTICIPADAS }.first { it }
+			cargando = true
+			val resultado = intentar { catalogo.pagina(fila, filtro.tipos, estado.pagina + 1) }
+			cargando = false
+			if (resultado.isFailure) {
+				error = resultado.exceptionOrNull()?.mensajeCasa()
+				delay(5_000)
+				continue
+			}
+			error = null
+			val nuevos = resultado.getOrNull()
+			if (nuevos == null) {
+				estado.completo = true
+			} else {
+				estado.pagina++
+				estado.titulos = (estado.titulos + nuevos).distinctBy { it.clave }
+				titulos = estado.titulos
+			}
+		}
+	}
+
+	val primero = focoInicial ?: titulos.firstOrNull()?.clave
+	LaunchedEffect(primero) {
+		if (primero != null && estado.foco == focoInicial) repeat(10) {
+			delay(40)
+			if (estado.foco != null && it > 0) return@LaunchedEffect
+			runCatching { focusRequester.requestFocus() }
+		}
+	}
+
+	Box(Modifier.fillMaxSize()) {
+		LazyColumn(
+			state = listState,
+			contentPadding = PaddingValues(start = MARGEN, top = 4.dp, bottom = 60.dp),
+			verticalArrangement = Arrangement.spacedBy(10.dp),
+			modifier = Modifier.focusGroup(),
+		) {
+			itemsIndexed(filas, key = { _, fila -> fila.first().clave }, contentType = { _, _ -> "fila" }) { _, fila ->
+				Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+					fila.forEach { titulo ->
+						AficheGrilla(
+							titulo = titulo,
+							ancho = ANCHO_POSTER,
+							alto = ALTO_POSTER,
+							onClick = { abrir(titulo) },
+							onLongClick = { mantener(titulo) },
+							onFocus = { estado.foco = titulo.clave },
+							modifier = if (titulo.clave == primero) Modifier.focusRequester(focusRequester) else Modifier,
+						)
+					}
+				}
+			}
+		}
+		if (error != null && titulos.isEmpty()) Text(error.orEmpty(), color = CasaColores.textoSuave, fontSize = 16.sp, modifier = Modifier.align(Alignment.Center))
+		else if (cargando) CircularProgressIndicator(
+			modifier = Modifier
+				.align(if (titulos.isEmpty()) Alignment.Center else Alignment.BottomCenter)
+				.padding(14.dp)
+				.size(if (titulos.isEmpty()) 36.dp else 22.dp),
+			color = CasaColores.violeta,
+		)
+	}
+}

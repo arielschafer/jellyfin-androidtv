@@ -57,7 +57,7 @@ fun CasaAjustes() {
 	SettingsColumn {
 		item {
 			ListSection(
-				overlineContent = { Text("CINE EN CASA") },
+				overlineContent = { Text("JELLYFIN") },
 				headingContent = { Text("Casa") },
 				captionContent = {
 					Text(estado ?: if (conectada) "Conectada a ${casa.direccion}" else "Conectar con un usuario de Home Assistant")
