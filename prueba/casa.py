@@ -65,4 +65,31 @@ class H(BaseHTTPRequestHandler):
             r=script(p.split('/')[-1],json.loads(b or '{}'));o={'changed_states':[],'service_response':r} if r is not None else []
         d=json.dumps(o).encode();s.send_response(200);s.send_header('Content-Type','application/json');s.send_header('Content-Length',str(len(d)));s.end_headers();s.wfile.write(d)
     def log_message(s,*a): print(s.path,flush=True)
+
+import threading,time
+VIVO='a'*40;V=open('prueba/v.mkv','rb').read();T0=[None]
+def LISTO():
+    if T0[0] is None: return int(len(V)*.25)
+    return min(len(V),int(len(V)*(.25+(time.time()-T0[0])/400)))
+class S(BaseHTTPRequestHandler):
+    protocol_version='HTTP/1.1'
+    def log_message(s,*a): pass
+    def do_GET(s):
+        if s.path=='/estado':
+            d=json.dumps({'ok':True,'videos':{VIVO:{'total':len(V),'listo':LISTO()}}}).encode();s.send_response(200);s.send_header('Content-Length',str(len(d)));s.end_headers();s.wfile.write(d);return
+        if T0[0] is None: T0[0]=time.time()
+        r=re.match(r'bytes=(\d+)-',s.headers.get('Range','') or '');a=int(r[1]) if r else 0;print('VIVO rango',a,flush=True)
+        s.send_response(206 if r else 200);s.send_header('Content-Length',str(len(V)-a));s.send_header('Accept-Ranges','bytes');s.send_header('Content-Type','video/x-matroska')
+        if r: s.send_header('Content-Range',f'bytes {a}-{len(V)-1}/{len(V)}')
+        s.end_headers()
+        try:
+            while a<len(V):
+                h=len(V) if a>len(V)*.98 else LISTO()
+                if h<=a: time.sleep(.5);continue
+                b=min(h,a+65536);s.wfile.write(V[a:b]);a=b
+        except OSError: pass
+threading.Thread(target=ThreadingHTTPServer(('0.0.0.0',8099),S).serve_forever,daemon=True).start()
+def vv(l,v,c=False): return dict(url='http://10.0.2.2:8099/v/'+VIVO,total=100e6,listo=l,velocidad=v,completo=c,final=True)
+DL[0].update(duracion=43,total=1.6e9,falta=8e8,vivo=vv(5e8,9e5));DL[1].update(duracion=22)
+DL.insert(1,dict(DL[0],hash='AAAAAAAA9',nombre='The Simpsons',falta=1.5e9,vivo=vv(1e7,3.5e5)))
 ThreadingHTTPServer(('0.0.0.0',8123),H).serve_forever()

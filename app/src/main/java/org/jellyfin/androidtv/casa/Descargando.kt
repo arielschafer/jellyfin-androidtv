@@ -47,6 +47,8 @@ import kotlinx.serialization.json.put
 import org.jellyfin.androidtv.R
 import org.jellyfin.androidtv.ui.base.CircularProgressIndicator
 import org.jellyfin.androidtv.ui.base.Text
+import org.jellyfin.androidtv.ui.navigation.Destinations
+import org.jellyfin.androidtv.ui.navigation.NavigationRepository
 import org.koin.compose.koinInject
 import java.util.Locale
 
@@ -55,6 +57,12 @@ private const val REFRESCO_DESCARGAS = 5_000L
 // The download programs need some time before they report a change
 private const val ESPERA_CAMBIO = 90_000L
 private const val ESPERA_CONFIRMAR = 5_000L
+
+// Seconds of video that should be available, and the extra time in case the download gets slower
+private const val INICIO_MINIMO = 60
+private const val RESERVA = 1.15
+private const val ESPERA_CORTA = 5.0
+private const val ESPERA_MAXIMA = 3 * 3600.0
 private const val GB = 1_073_741_824.0
 private const val MB = 1_048_576.0
 
@@ -73,9 +81,40 @@ private data class Bajada(
 	val estado: String,
 	val paso: String,
 	val aviso: String?,
+	val vivo: Vivo?,
 ) {
 	val progreso get() = if (total > 0) (1 - falta / total).toFloat().coerceIn(0f, 1f) else 0f
 	val terminada get() = estado == "completed" || paso.startsWith("import")
+}
+
+/**
+ * What is needed to watch a video before it is complete.
+ */
+private data class Vivo(val url: String, val total: Double, val listo: Double, val velocidad: Double, val completo: Boolean, val final: Boolean, val segundos: Double) {
+	/**
+	 * Seconds to wait before it can be watched without interruptions, null when that is unknown.
+	 */
+	fun espera(falta: Double): Double? {
+		if (completo) return 0.0
+		if (velocidad <= 0 || total <= 0) return null
+		val inicio = (total / segundos * INICIO_MINIMO - listo) / velocidad
+		val resto = falta / velocidad * RESERVA - segundos
+		return maxOf(inicio, resto, if (final) 0.0 else 30.0)
+	}
+}
+
+private fun vivo(datos: JsonObject?, minutos: Int?, pelicula: Boolean): Vivo? {
+	val url = datos?.texto("url") ?: return null
+	fun valor(clave: String) = datos.texto(clave)?.toDoubleOrNull() ?: 0.0
+	return Vivo(
+		url = url,
+		total = valor("total"),
+		listo = valor("listo"),
+		velocidad = valor("velocidad"),
+		completo = datos.booleano("completo"),
+		final = datos.booleano("final"),
+		segundos = 60.0 * (minutos?.takeIf { it > 0 } ?: if (pelicula) 110 else 40),
+	)
 }
 
 private fun bajadas(datos: JsonObject): List<Bajada> = datos.lista("lista").groupBy { it.texto("hash") ?: it.texto("id").orEmpty() }.map { (hash, partes) ->
@@ -98,6 +137,7 @@ private fun bajadas(datos: JsonObject): List<Bajada> = datos.lista("lista").grou
 		estado = una.texto("estado").orEmpty(),
 		paso = una.texto("paso").orEmpty(),
 		aviso = una.texto("aviso"),
+		vivo = if (partes.size == 1) vivo(una.objeto("vivo"), una.numero("duracion"), temporada == null) else null,
 	)
 }
 
@@ -127,6 +167,7 @@ private fun Bajada.texto(detenida: Boolean): String {
 fun DescargandoPantalla() {
 	val casa = koinInject<CasaApi>()
 	val catalogo = koinInject<Catalogo>()
+	val navigation = koinInject<NavigationRepository>()
 	val context = LocalContext.current
 	val scope = rememberCoroutineScope()
 	val primero = remember { FocusRequester() }
@@ -214,6 +255,7 @@ fun DescargandoPantalla() {
 					detenida = detenida,
 					ocupada = ocupada == bajada.hash,
 					requester = primero.takeIf { bajada.hash == visibles.first().hash },
+					onVer = { bajada.vivo?.let { navigation.navigate(Destinations.vivo(it.url, bajada.nombre, bajada.detalle)) } },
 					onCambiar = { ejecutar(if (detenida) "seguir" else "detener", bajada) },
 					onEliminar = { ejecutar("eliminar", bajada) },
 				)
@@ -233,11 +275,19 @@ private fun FilaBajada(
 	detenida: Boolean,
 	ocupada: Boolean,
 	requester: FocusRequester?,
+	onVer: () -> Unit,
 	onCambiar: () -> Unit,
 	onEliminar: () -> Unit,
 ) {
 	var conFoco by remember { mutableStateOf(false) }
 	var confirmar by remember { mutableStateOf(false) }
+	val espera = bajada.vivo?.takeIf { !detenida }?.espera(bajada.falta)
+	// Keep the button once it is shown, the speed changes all the time
+	var seVe by remember { mutableStateOf(false) }
+	LaunchedEffect(espera, detenida) {
+		if (espera != null && espera <= ESPERA_CORTA) seVe = true
+		if (detenida || bajada.vivo == null) seVe = false
+	}
 	LaunchedEffect(confirmar) {
 		if (confirmar) {
 			delay(ESPERA_CONFIRMAR)
@@ -281,8 +331,10 @@ private fun FilaBajada(
 						.background(if (detenida) CasaColores.textoSuave else CasaColores.amarillo)
 				)
 			}
-			Text(bajada.texto(detenida), color = CasaColores.textoSuave, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+			val aviso = espera?.takeIf { !seVe && it > ESPERA_CORTA && it < ESPERA_MAXIMA }?.let { "  ·  para ver en ${(it / 60).toInt() + 1} min" }.orEmpty()
+			Text(bajada.texto(detenida) + aviso, color = CasaColores.textoSuave, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
 		}
+		if (seVe) CasaBoton(texto = "Ver ahora", icono = R.drawable.ic_tv_play, onClick = onVer, modifier = Modifier.width(140.dp))
 		CasaBoton(
 			texto = if (detenida) "Seguir" else "Detener",
 			icono = if (detenida) R.drawable.ic_play else R.drawable.ic_pause,
