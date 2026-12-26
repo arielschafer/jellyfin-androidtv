@@ -160,6 +160,8 @@ private fun EpisodiosContenido(ficha: Ficha, actualizar: () -> Unit) {
 	val temporada = ficha.temporadas.firstOrNull { it.numero == seleccion }
 	var pedidos by remember { mutableStateOf(emptySet<Pair<Int, Int>>()) }
 
+	val enVivo = rememberEnVivo(ficha, ficha.enCamino || pedidos.isNotEmpty())
+
 	// Keep looking for a while after asking for an episode, it takes some time to find it
 	SeguirPedidos(pedidos.isNotEmpty(), actualizar)
 
@@ -208,15 +210,20 @@ private fun EpisodiosContenido(ficha: Ficha, actualizar: () -> Unit) {
 	fun entrada(temporada: Temporada, capitulo: Capitulo): Entrada {
 		val propio = capitulo.item
 		val descarga = ficha.descargas.takeIf { propio == null }?.firstOrNull { it.temporada == temporada.numero && it.episodio == capitulo.numero }
+		val vivo = enVivo.takeIf { propio == null }?.firstOrNull { it.bajada.temporada == temporada.numero && it.bajada.episodio == capitulo.numero }
+		val progreso = vivo?.bajada?.progreso ?: descarga?.progreso
 		val clave = temporada.numero to capitulo.numero
-		val buscando = propio == null && descarga == null && (clave in pedidos || clave in ficha.buscando)
+		val buscando = propio == null && progreso == null && (clave in pedidos || clave in ficha.buscando)
 		return Entrada(
 			clave = propio?.id?.toString() ?: "e${capitulo.numero}",
 			nombre = capitulo.nombre,
 			resumen = capitulo.resumen,
 			pie = when {
 				propio != null -> listOfNotNull(capitulo.minutos?.let { "$it min" }, "Visto".takeIf { capitulo.visto }).joinToString("  •  ")
+				vivo?.lista == true -> "Listo para ver  •  Descargando, ${((progreso ?: 0f) * 100).toInt()}%"
+				vivo?.minutos != null -> "Descargando, ${((progreso ?: 0f) * 100).toInt()}%, para ver en ${vivo.minutos} min"
 				descarga != null -> descarga.texto
+				vivo != null -> "Descargando, ${((progreso ?: 0f) * 100).toInt()}%"
 				capitulo.sinEstrenar -> capitulo.fecha?.let { "Estrena el ${it.enTexto()}" } ?: "Sin fecha de estreno"
 				buscando -> "Buscando para descargar"
 				temporada.pedida -> "En camino"
@@ -224,18 +231,23 @@ private fun EpisodiosContenido(ficha: Ficha, actualizar: () -> Unit) {
 			},
 			etiqueta = "T${temporada.numero}: E${capitulo.numero}",
 			imagen = capitulo.imagen,
-			progreso = descarga?.progreso ?: capitulo.progreso ?: 1f.takeIf { capitulo.visto },
-			descargando = descarga != null,
+			progreso = progreso ?: capitulo.progreso ?: 1f.takeIf { capitulo.visto },
+			descargando = progreso != null,
 			icono = when {
 				propio != null -> null
+				vivo?.lista == true -> R.drawable.ic_play
 				capitulo.sinEstrenar -> R.drawable.ic_casa_calendario
 				else -> R.drawable.ic_casa_nube
 			},
-			apagada = propio == null,
+			apagada = propio == null && vivo?.lista != true,
 			onClick = {
 				when {
 					propio != null -> fichas.reproducir(context, propio)
-					descarga != null -> Toast.makeText(context, descarga.texto, Toast.LENGTH_SHORT).show()
+					vivo?.lista == true -> vivo.bajada.vivo?.let {
+						navigation.navigate(Destinations.vivo(it.url, ficha.titulo.nombre, "T${temporada.numero}:E${capitulo.numero}  ${capitulo.nombre}", vivo.bajada.origen))
+					}
+					vivo?.minutos != null -> Toast.makeText(context, "Vas a poder verlo en unos ${vivo.minutos} min", Toast.LENGTH_SHORT).show()
+					progreso != null -> Toast.makeText(context, descarga?.texto ?: "Todavía está bajando", Toast.LENGTH_SHORT).show()
 					// Not released yet, it can only be downloaded together with its season
 					capitulo.sinEstrenar -> pedir(temporada)
 					else -> pedirCapitulo(temporada, capitulo)
