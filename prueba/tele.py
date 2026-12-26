@@ -45,6 +45,6 @@ L_=lambda t:print('LOG '+t,re.findall(r'(?:TrailerFrag[^:]*: |CONSOLE|START u0).
 
 for i in range(3): k(U,w=.4)
 k(L,w=.6);k(O);time.sleep(4);sh('input text simpsons');time.sleep(8);k(R,R,R,R,R,R,w=.5);k(D,w=.8);k(R,R,R,w=.6);shot('elegido',1);k(O);shot('ficha',9);k(O);shot('reproduce',6);k(B,w=3);shot('ficha2',4)
-k(D);k(O);shot('episodios',7);k(D,D,w=1);shot('temp2',6);k(R,w=1);shot('lista',5);k(D,w=1);k(O);shot('espera',1);k(U,w=1);k(O);shot('repr2',6);k(B,w=3);shot('fin',3)
+k(D);k(O);shot('episodios',7);time.sleep(3);k(R,w=1);shot('lista',5);k(D,w=1);k(O);shot('espera',1);k(U,w=1);k(O);shot('repr2',6);k(B,w=3);shot('fin',3)
 print('LOG',re.findall(r'TRADUCTOR.*(?:largo|error).*',a('logcat','-d').decode(errors='replace'))[-40:],flush=True)
 open('salida/log.txt','w').write('\n'.join(l for l in a('logcat','-d').decode(errors='replace').splitlines() if re.search(r'FATAL|AndroidRuntime|jellyfin|TrailerFrag|chromium|TRADUCTOR|Casa|Catalogo| E ',l))[-60000:])
