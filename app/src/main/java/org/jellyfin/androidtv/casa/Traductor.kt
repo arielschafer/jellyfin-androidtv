@@ -14,7 +14,6 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 private const val LARGO_RENGLON = 42
-private const val PRUEBA = true
 private const val DESCARGA_TIMEOUT = 180_000L
 private val ETIQUETAS = Regex("<[^>]+>|\\{\\\\[^}]*\\}")
 private val POSICION = Regex("^\\{\\\\an\\d\\}")

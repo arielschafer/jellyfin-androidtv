@@ -12,6 +12,7 @@ import android.view.WindowManager;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
+import org.jellyfin.androidtv.casa.SubtituloInicial;
 import org.jellyfin.androidtv.R;
 import org.jellyfin.androidtv.casa.CasaReproductor;
 import org.jellyfin.androidtv.data.compat.PlaybackException;
@@ -673,6 +674,11 @@ public class PlaybackController implements PlaybackControllerNotifiable {
             mCurrentOptions.setSubtitleStreamIndex(defaultSubtitleIndex);
         }
         setDefaultAudioIndex(response);
+        // Start with subtitles in Spanish when the audio is in another language, unless something else was chosen before
+        if (lastSubtitleLanguage == null || (!lastSubtitleLanguage.isEmpty() && SubtituloInicial.esForzado(response.getMediaSource(), mCurrentOptions.getSubtitleStreamIndex()))) {
+            Integer spanishIndex = SubtituloInicial.elegir(response.getMediaSource(), mDefaultAudioIndex);
+            if (spanishIndex != null) mCurrentOptions.setSubtitleStreamIndex(spanishIndex);
+        }
         Timber.i("default audio index set to %s remote default %s", mDefaultAudioIndex, response.getMediaSource().getDefaultAudioStreamIndex());
         Timber.i("default sub index set to %s remote default %s", mCurrentOptions.getSubtitleStreamIndex(), response.getMediaSource().getDefaultSubtitleStreamIndex());
 
