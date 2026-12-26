@@ -129,11 +129,11 @@ class TrailerFragment : Fragment() {
 		}
 
 		@JavascriptInterface
-		fun aviso(mensaje: String) = Timber.i("YouTube %s", mensaje)
+		fun aviso(mensaje: String) { android.util.Log.i("TRAILERX", mensaje) }
 
 		@JavascriptInterface
 		fun error(codigo: Int) {
-			Timber.w("YouTube error %d", codigo)
+			android.util.Log.w("TRAILERX", "error $codigo"); Timber.w("YouTube error %d", codigo)
 			view?.post { abrirAfuera(video) }
 		}
 	}
@@ -149,7 +149,7 @@ class TrailerFragment : Fragment() {
 				playerVars:{autoplay:1,controls:0,rel:0,playsinline:1,fs:0,disablekb:1,iv_load_policy:3,hl:'es',cc_lang_pref:'es',cc_load_policy:1,origin:location.origin,widget_referrer:location.origin},
 				events:{onReady:function(e){e.target.playVideo()},
 					onStateChange:function(e){Puente.aviso('state '+e.data+' '+hosts[n]);if(e.data===0)Puente.fin()},
-					onError:function(e){if(++n<hosts.length){p.destroy();document.body.insertAdjacentHTML('afterbegin','<div id="v"></div>');onYouTubeIframeAPIReady()}else Puente.error(e.data)}}});
+					onError:function(e){Puente.aviso('error '+e.data+' '+hosts[n]);if(++n<hosts.length){p.destroy();document.body.insertAdjacentHTML('afterbegin','<div id="v"></div>');onYouTubeIframeAPIReady()}else Puente.error(e.data)}}});
 		}
 		</script><script src="https://www.youtube.com/iframe_api" onerror="Puente.error(0)"></script></body></html>
 	""".trimIndent()

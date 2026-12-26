@@ -282,6 +282,19 @@ fun CinePantalla(seccion: Seccion) {
 	val focusRequester = remember { FocusRequester() }
 	val (abrir, mantener) = rememberAbrirTitulo()
 
+	LaunchedEffect(Unit) {
+		if (!probado) kotlinx.coroutines.GlobalScope.launch {
+			probado = true
+			val frases = listOf("TEN YEARS LATER", "<i>My love.</i>", "-Get her!\n-Hey, where are you going?", "I have spent ten years in this prison\nwaiting for the day I could see you again.", "{\\an8}Can you believe that? She bit my ear.", "THE COUNTESS OF MONTE CRISTO", "He was arrested on his wedding day.", "Come on, keep moving.")
+			fun srt(n: Int) = (0 until n).joinToString("\n\n") { "${it + 1}\n00:00:0${it % 10},000 --> 00:00:0${it % 10},900\n${frases[it % frases.size]}" }
+			val r = intentar { Traductor.traducir(srt(8), "en") { android.util.Log.i("TRADUCTOR", it) } }
+			r.getOrNull()?.lines()?.filter { it.isNotBlank() && "-->" !in it }?.forEach { android.util.Log.i("TRADUCTOR", it) }
+			r.exceptionOrNull()?.let { android.util.Log.e("TRADUCTOR", "error", it) }
+			val t = System.currentTimeMillis()
+			intentar { Traductor.traducir(srt(500), "en") { m -> if (m.endsWith("0%")) android.util.Log.i("TRADUCTOR", "largo $m ${System.currentTimeMillis() - t} ms") } }
+			android.util.Log.i("TRADUCTOR", "500 en ${System.currentTimeMillis() - t} ms")
+		}
+	}
 	var filas by remember(seccion) { mutableStateOf(catalogo.ultimas(seccion)) }
 	var error by remember(seccion) { mutableStateOf<String?>(null) }
 	val navigation = koinInject<NavigationRepository>()
@@ -804,3 +817,5 @@ fun colorEstado(titulo: Titulo) = when (titulo.estado) {
 	EstadoTitulo.PEDIDO, EstadoTitulo.AGENDADO -> CasaColores.amarillo
 	else -> Color(0xFFDEDAF0)
 }
+
+private var probado = false
