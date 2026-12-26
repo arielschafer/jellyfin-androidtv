@@ -794,6 +794,8 @@ public class PlaybackController implements PlaybackControllerNotifiable {
 
         if (lastChosenLanguage != null)
             mDefaultAudioIndex = lastChosenLanguage;
+        else if (SubtituloInicial.elegirAudio(info.getMediaSource()) != null)
+            mDefaultAudioIndex = SubtituloInicial.elegirAudio(info.getMediaSource());
         else if (remoteDefault != null)
             mDefaultAudioIndex = remoteDefault;
         else if (bestGuess != null)

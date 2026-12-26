@@ -178,6 +178,7 @@ class VivoFragment : Fragment() {
 			.setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
 			.build()
 		player = nuevo
+		nuevo.trackSelectionParameters = nuevo.trackSelectionParameters.buildUpon().setPreferredAudioLanguages("es-419", "es-MX", "es").build()
 		nuevo.addListener(listener)
 		nuevo.setMediaItem(MediaItem.fromUri(direccion), posiciones[direccion] ?: 0L)
 		nuevo.prepare()

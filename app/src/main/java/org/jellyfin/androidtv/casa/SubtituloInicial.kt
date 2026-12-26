@@ -31,6 +31,19 @@ object SubtituloInicial {
 	}
 
 	/**
+	 * Returns the audio in Spanish, Latin American first, or null when there is none.
+	 */
+	@JvmStatic
+	fun elegirAudio(source: MediaSourceInfo): Int? = source.mediaStreams.orEmpty()
+		.filter { it.type == MediaStreamType.AUDIO && it.language.esEspanol() && "comenta" !in it.nombre() && "commentary" !in it.nombre() && "descrip" !in it.nombre() }
+		.maxByOrNull { audio ->
+			val nombre = audio.nombre()
+			val latino = LATINO.any { it in nombre } || audio.language == "es-419" || audio.language == "es-MX"
+			(if (latino) 20 else 0) - (if (ESPANA.any { it in nombre }) 10 else 0) + (audio.channels ?: 0)
+		}
+		?.index
+
+	/**
 	 * Forced subtitles only translate signs, so they are not useful for someone who doesn't understand the audio.
 	 */
 	@JvmStatic
