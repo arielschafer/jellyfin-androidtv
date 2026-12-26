@@ -99,11 +99,12 @@ object Traductor {
 		val texto = frases.map { frase ->
 			val guion = if (frase.startsWith("-")) "-" else ""
 			val contenido = frase.removePrefix("-").trim()
+			suspend fun igual(texto: String) = traducir(texto).let { if (texto.last().isLetterOrDigit()) it.removeSuffix(".") else it }
 			when {
 				contenido.none { it.isLetter() } -> frase
 				// Text in capitals is translated badly
-				contenido.length > 1 && contenido == contenido.uppercase() -> guion + traducir(contenido.lowercase().replaceFirstChar { it.uppercase() }).uppercase()
-				else -> guion + traducir(contenido)
+				contenido.length > 1 && contenido == contenido.uppercase() -> guion + igual(contenido.lowercase().replaceFirstChar { it.uppercase() }).uppercase()
+				else -> guion + igual(contenido)
 			}
 		}.joinToString("\n") { if (dialogo) it else partir(it) }
 		return posicion + if (cursiva) "<i>$texto</i>" else texto
