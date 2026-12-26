@@ -56,6 +56,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
@@ -450,11 +451,18 @@ private fun FilaTitulos(
 		CompositionLocalProvider(LocalBringIntoViewSpec provides sinDesplazar) {
 			LazyRow(
 				state = listState,
-				contentPadding = PaddingValues(start = MARGEN, end = ANCHO_PANTALLA - MARGEN - ANCHO_ABIERTA),
+				// Enough space to align the last title before it is opened
+				contentPadding = PaddingValues(start = MARGEN, end = ANCHO_PANTALLA - MARGEN - ANCHO_AFICHE),
 				horizontalArrangement = Arrangement.spacedBy(10.dp),
 				modifier = Modifier
 					.height(ALTO_AFICHE)
 					.focusRestorer()
+					.focusProperties {
+						// Stay in the row when there are no more titles
+						onExit = {
+							if (requestedFocusDirection == FocusDirection.Left || requestedFocusDirection == FocusDirection.Right) cancelFocusChange()
+						}
+					}
 					.focusGroup(),
 			) {
 				itemsIndexed(fila.titulos, key = { _, titulo -> titulo.clave }) { _, titulo ->

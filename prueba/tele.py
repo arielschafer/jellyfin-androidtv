@@ -40,7 +40,7 @@ shot('entrando',10);shot('inicio',8)
 sh(f'am force-stop {PK}');k('HOME',L,R,w=1);print(sh(f'am start -a android.intent.action.MAIN -c android.intent.category.LEANBACK_LAUNCHER -n {PK}/org.jellyfin.androidtv.ui.startup.StartupActivity'));shot('frio',9);shot('frio2',14)
 F=lambda:[tuple(map(int,re.search(r'bounds="\[(\d+),(\d+)\]',x).groups())) for x in re.findall(r'<node [^>]*focused="true"[^>]*>',dump())]
 k(L);print('FOCO',F(),flush=True);shot('uno',2)
-k(R,w=.1);shot('mov1',0);shot('mov2',0);shot('dos',1);k(R,R,w=.15);shot('cuatro',1.5);k(L);shot('tres',1.5)
+k(R,R,R,R,R,R,w=.15);shot('final',1.5);k(L);shot('final-1',1.5)
 k(D);shot('fila2',2);k(R,R,R,R,R,w=.12);shot('rapido',1.5);k(D);shot('fila3',2);k(R);shot('fila3b',2);k(D,D);shot('fila5',2);k(U);shot('fila4',2)
 k(O);shot('ficha',5);k(B);shot('vuelta',4)
 for i in range(6): k(U,w=.6)
