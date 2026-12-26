@@ -1,0 +1,51 @@
+package org.jellyfin.androidtv.casa
+
+import android.content.Context
+import android.view.Gravity
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import org.jellyfin.androidtv.ui.base.Text
+
+/**
+ * Options for a title, shown after holding OK.
+ */
+fun mostrarMenuTitulo(context: Context, nombre: String, opciones: List<Pair<String, () -> Unit>>) = dialogoCasa(context, Gravity.CENTER) { cerrar ->
+	val primero = remember { FocusRequester() }
+	LaunchedEffect(Unit) { runCatching { primero.requestFocus() } }
+	Column(
+		modifier = Modifier
+			.width(340.dp)
+			.background(CasaColores.panel, RoundedCornerShape(16.dp))
+			.padding(20.dp),
+		verticalArrangement = Arrangement.spacedBy(10.dp),
+	) {
+		Text(nombre, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+		opciones.forEachIndexed { indice, (texto, accion) ->
+			CasaBoton(
+				texto = texto,
+				onClick = {
+					cerrar()
+					accion()
+				},
+				modifier = Modifier
+					.fillMaxWidth()
+					.then(if (indice == 0) Modifier.focusRequester(primero) else Modifier),
+			)
+		}
+	}
+}.show()

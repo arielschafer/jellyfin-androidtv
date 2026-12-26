@@ -6,26 +6,41 @@ import android.view.LayoutInflater
 import android.view.ViewGroup
 import android.widget.Toast
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -35,6 +50,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -42,6 +59,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -50,8 +68,10 @@ import androidx.compose.ui.unit.sp
 import androidx.fragment.app.Fragment
 import androidx.fragment.compose.content
 import coil3.compose.AsyncImage
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
 import org.jellyfin.androidtv.R
 import org.jellyfin.androidtv.data.repository.ItemMutationRepository
 import org.jellyfin.androidtv.ui.base.CircularProgressIndicator
@@ -66,6 +86,8 @@ import org.jellyfin.sdk.model.serializer.toUUIDOrNull
 import org.koin.compose.koinInject
 
 private const val ANCHO_4K = 3000
+private const val ESPERA_VIDEO = 2_000L
+private val ASOMA = 58.dp
 const val REFRESCO = 20_000L
 private const val ANCHO_HD = 1200
 private const val CANALES_7 = 8
@@ -145,10 +167,10 @@ private fun resumenDescargas(descargas: List<Descarga>): Descarga? {
 	return Descarga(null, null, descargas.map { it.progreso }.average().toFloat(), descargas.mapNotNull { it.faltan }.maxOrNull())
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun FichaContenido(ficha: Ficha, actualizar: () -> Unit) {
 	val focusRequester = remember { FocusRequester() }
-	val siguiente = ficha.siguiente
 
 	// The window can refuse focus while the screen opens
 	LaunchedEffect(Unit) {
@@ -158,23 +180,83 @@ private fun FichaContenido(ficha: Ficha, actualizar: () -> Unit) {
 		}
 	}
 
+	val catalogo = koinInject<Catalogo>()
+	val previa = rememberVistaPrevia()
+	val listState = rememberLazyListState()
+	val scope = rememberCoroutineScope()
+	val (abrir, mantener) = rememberAbrirTitulo()
+	val abajo by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0 } }
+	val oscuro by animateFloatAsState(if (abajo) 0.88f else 0f, tween(300))
+
+	var similares by remember(ficha.tipo, ficha.tmdb) { mutableStateOf(emptyList<Titulo>()) }
+	LaunchedEffect(ficha.tipo, ficha.tmdb) {
+		if (ficha.tmdb != null) similares = intentar { catalogo.recomendados(ficha.tipo, ficha.tmdb) }.getOrDefault(emptyList())
+	}
+	val elenco = remember(ficha.datos) { ficha.datos?.lista("elenco").orEmpty().mapNotNull { it.actor() } }
+
+	LaunchedEffect(ficha.item?.id, abajo) {
+		if (ficha.item == null || abajo) return@LaunchedEffect
+		delay(ESPERA_VIDEO)
+		try {
+			previa.mostrar(ficha.titulo)
+			awaitCancellation()
+		} finally {
+			previa.parar()
+		}
+	}
+
 	AsyncImage(
 		model = ficha.fondo,
 		contentDescription = null,
 		contentScale = ContentScale.Crop,
 		modifier = Modifier.fillMaxSize(),
 	)
+	CompositionLocalProvider(LocalVistaPrevia provides previa) {
+		BoxWithConstraints(Modifier.fillMaxSize().clipToBounds()) { VideoPrevio(ficha.titulo, maxWidth, maxHeight) }
+	}
 	Box(
 		Modifier
 			.fillMaxSize()
 			.background(Brush.horizontalGradient(0f to CasaColores.fondo.copy(alpha = 0.97f), 0.42f to CasaColores.fondo.copy(alpha = 0.86f), 0.75f to Color.Transparent))
 			.background(Brush.verticalGradient(0.7f to Color.Transparent, 1f to CasaColores.fondo.copy(alpha = 0.7f)))
+			.drawBehind { drawRect(CasaColores.fondo, alpha = oscuro) }
 	)
 
+	BoxWithConstraints(Modifier.fillMaxSize()) {
+		val alto = maxHeight
+		CompositionLocalProvider(LocalBringIntoViewSpec provides rememberPosicionFilas()) {
+			LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 60.dp)) {
+				item(key = "ficha") {
+					Box(
+						Modifier
+							.fillMaxWidth()
+							.heightIn(min = if (similares.isEmpty() && elenco.isEmpty()) alto else alto - ASOMA)
+							.onFocusChanged { if (it.hasFocus && abajo) scope.launch { listState.animateScrollToItem(0) } }
+					) { FichaPrincipal(ficha, focusRequester, actualizar) }
+				}
+				if (similares.isNotEmpty()) item(key = "similares") {
+					FilaTitulos(
+						fila = remember(similares) { Fila("similares", "Títulos similares", similares) },
+						inicial = null,
+						requester = { null },
+						onFocus = {},
+						onClick = abrir,
+						onLongClick = mantener,
+						onVerMas = {},
+					)
+				}
+				if (elenco.isNotEmpty()) item(key = "elenco") { FilaElenco(elenco) }
+			}
+		}
+	}
+}
+
+@Composable
+private fun FichaPrincipal(ficha: Ficha, focusRequester: FocusRequester, actualizar: () -> Unit) {
+	val siguiente = ficha.siguiente
 	Column(
 		modifier = Modifier
-			.fillMaxHeight()
-			.padding(start = 42.dp, top = 30.dp, bottom = 24.dp)
+			.padding(start = 42.dp, top = 30.dp, bottom = 10.dp)
 			.width(420.dp),
 	) {
 		ficha.datos?.origen()?.let { origen ->
@@ -226,7 +308,7 @@ private fun FichaContenido(ficha: Ficha, actualizar: () -> Unit) {
 			Text(it, color = if (ficha.item == null) colorEstado(ficha.titulo) else Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 10.dp))
 		}
 
-		if (ficha.item != null) Iconos(ficha, ficha.item, Modifier.padding(top = 12.dp))
+		Iconos(ficha, ficha.item, Modifier.padding(top = 12.dp))
 		Spacer(Modifier.height(14.dp))
 		Acciones(ficha, focusRequester, actualizar)
 	}
@@ -312,18 +394,19 @@ private fun Calidad(item: BaseItemDto) {
  * Small actions, the name is only shown for the focused one.
  */
 @Composable
-fun Iconos(ficha: Ficha, item: BaseItemDto, modifier: Modifier = Modifier) {
+fun Iconos(ficha: Ficha, item: BaseItemDto?, modifier: Modifier = Modifier) {
 	val mutation = koinInject<ItemMutationRepository>()
 	val navigation = koinInject<NavigationRepository>()
 	val catalogo = koinInject<Catalogo>()
+	val gustos = koinInject<Gustos>()
 	val scope = rememberCoroutineScope()
-	var enLista by remember(item) { mutableStateOf(item.userData?.isFavorite == true) }
-	var visto by remember(item) { mutableStateOf(item.userData?.played == true) }
+	var enLista by remember(item) { mutableStateOf(item?.userData?.isFavorite == true) }
+	var visto by remember(item) { mutableStateOf(item?.userData?.played == true) }
 	var nombre by remember { mutableStateOf("") }
 
 	Row(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
 		val textoLista = if (enLista) "Quitar de Mi lista" else "Agregar a Mi lista"
-		BotonIcono(if (enLista) R.drawable.ic_check else R.drawable.ic_add, textoLista, { nombre = if (it) "lista" else "" }) {
+		if (item != null) BotonIcono(if (enLista) R.drawable.ic_check else R.drawable.ic_add, textoLista, { nombre = if (it) "lista" else "" }) {
 			scope.launch {
 				intentar { mutation.setFavorite(item.id, !enLista) }.onSuccess {
 					enLista = it.isFavorite
@@ -332,15 +415,25 @@ fun Iconos(ficha: Ficha, item: BaseItemDto, modifier: Modifier = Modifier) {
 			}
 		}
 		val textoVisto = if (visto) "Marcar como no vista" else "Marcar como vista"
-		if (ficha.tipo == TipoTitulo.PELICULA) BotonIcono(if (visto) R.drawable.ic_unwatch else R.drawable.ic_watch, textoVisto, { nombre = if (it) "visto" else "" }) {
+		if (item != null && ficha.tipo == TipoTitulo.PELICULA) BotonIcono(if (visto) R.drawable.ic_unwatch else R.drawable.ic_watch, textoVisto, { nombre = if (it) "visto" else "" }) {
 			scope.launch { intentar { mutation.setPlayed(item.id, !visto) }.onSuccess { visto = it.played } }
 		}
-		BotonIcono(R.drawable.ic_more, "Más opciones", { nombre = if (it) "mas" else "" }) { navigation.navigate(Destinations.itemDetails(item.id)) }
+		val clave = ficha.titulo.clave
+		val gusto = gustos[clave]
+		fun marcar(gusta: Boolean) {
+			gustos.marcar(clave, ficha.titulo.nombre, gusta.takeIf { it != gusto })
+			catalogo.recargar(todo = true)
+		}
+		BotonIcono(R.drawable.ic_casa_gusta, "Me gusta", { nombre = if (it) "gusta" else "" }, activo = gusto == true) { marcar(true) }
+		BotonIcono(R.drawable.ic_casa_no_gusta, "No es para mí", { nombre = if (it) "nogusta" else "" }, activo = gusto == false) { marcar(false) }
+		if (item != null) BotonIcono(R.drawable.ic_more, "Más opciones", { nombre = if (it) "mas" else "" }) { navigation.navigate(Destinations.itemDetails(item.id)) }
 		Text(
 			when (nombre) {
 				"lista" -> textoLista
 				"visto" -> textoVisto
 				"mas" -> "Más opciones"
+				"gusta" -> if (gusto == true) "Te gusta" else "Me gusta"
+				"nogusta" -> if (gusto == false) "No te lo muestro más" else "No es para mí"
 				else -> ""
 			},
 			color = Color.White,
@@ -353,7 +446,7 @@ fun Iconos(ficha: Ficha, item: BaseItemDto, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun BotonIcono(@DrawableRes icono: Int, texto: String, onFocus: (Boolean) -> Unit, onClick: () -> Unit) {
+private fun BotonIcono(@DrawableRes icono: Int, texto: String, onFocus: (Boolean) -> Unit, activo: Boolean = false, onClick: () -> Unit) {
 	var focused by remember { mutableStateOf(false) }
 	Box(
 		modifier = Modifier
@@ -368,7 +461,7 @@ private fun BotonIcono(@DrawableRes icono: Int, texto: String, onFocus: (Boolean
 			.clickable(remember { MutableInteractionSource() }, indication = null, onClick = onClick),
 		contentAlignment = Alignment.Center,
 	) {
-		Icon(painterResource(icono), contentDescription = texto, tint = if (focused) CasaColores.fondo else Color.White, modifier = Modifier.size(22.dp))
+		Icon(painterResource(icono), contentDescription = texto, tint = if (focused) CasaColores.fondo else if (activo) CasaColores.violeta else Color.White, modifier = Modifier.size(22.dp))
 	}
 }
 
@@ -478,4 +571,68 @@ fun BarraProgreso(progreso: Float, modifier: Modifier = Modifier, pista: Color =
 			.height(3.dp)
 			.background(color)
 	)
+}
+
+private data class Actor(val nombre: String, val personaje: String, val foto: String?)
+
+private fun JsonObject.actor(): Actor? = Actor(
+	nombre = texto("nombre") ?: return null,
+	personaje = texto("personaje").orEmpty(),
+	foto = texto("foto")?.let { "https://image.tmdb.org/t/p/w185$it" },
+)
+
+/**
+ * Keeps rows at a fixed position, but doesn't move for small elements that are visible already.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun rememberPosicionFilas(): BringIntoViewSpec {
+	val density = LocalDensity.current
+	return remember(density) {
+		object : BringIntoViewSpec {
+			private val fila = with(density) { 100.dp.toPx() }
+			private val lugar = with(density) { 80.dp.toPx() }
+			override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float) = when {
+				size > fila -> offset - lugar
+				offset < 0f -> offset
+				offset + size > containerSize -> offset + size - containerSize
+				else -> 0f
+			}
+		}
+	}
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun FilaElenco(elenco: List<Actor>) = Column(Modifier.padding(top = 4.dp)) {
+	Text("Elenco", color = Color(0xFFBDBAC8), fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 42.dp, bottom = 12.dp))
+	CompositionLocalProvider(LocalBringIntoViewSpec provides rememberPosicionFija(42.dp)) {
+		LazyRow(contentPadding = PaddingValues(start = 42.dp, end = 700.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+			items(elenco) { actor ->
+				var focused by remember { mutableStateOf(false) }
+				Column(
+					modifier = Modifier
+						.width(104.dp)
+						.onFocusChanged { focused = it.isFocused }
+						.focusable(),
+					horizontalAlignment = Alignment.CenterHorizontally,
+				) {
+					Box(
+						modifier = Modifier
+							.size(92.dp)
+							.border(if (focused) 3.dp else 0.dp, if (focused) Color.White else Color.Transparent, CircleShape)
+							.padding(5.dp)
+							.clip(CircleShape)
+							.background(CasaColores.control),
+						contentAlignment = Alignment.Center,
+					) {
+						Text(actor.nombre.take(1), color = CasaColores.textoSuave, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+						AsyncImage(model = actor.foto, contentDescription = actor.nombre, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+					}
+					Text(actor.nombre, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
+					Text(actor.personaje, color = CasaColores.textoSuave, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+				}
+			}
+		}
+	}
 }

@@ -39,9 +39,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -50,8 +52,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -65,6 +67,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
@@ -77,6 +80,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
@@ -84,6 +88,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.fragment.app.Fragment
 import androidx.fragment.compose.content
@@ -120,6 +125,10 @@ import org.koin.compose.viewmodel.koinActivityViewModel
 val MARGEN = 42.dp
 private val ALTO_ENCABEZADO = 34.dp
 private val ALTO_LOGO = 20.dp
+private val ROJO = Color(0xFFC8102E)
+
+// The logo of Disney+ has thin lines and a lot of empty space
+private const val LOGO_CALADO = "plataforma-337"
 private val ALTO_AFICHE = 204.dp
 private val ANCHO_AFICHE = 136.dp
 private val ANCHO_ABIERTA = 362.dp
@@ -180,6 +189,9 @@ fun CineMenu(activa: Seccion, modifier: Modifier = Modifier) {
 	val catalogo = koinInject<Catalogo>()
 	val ajustes = koinActivityViewModel<SettingsViewModel>()
 	val context = LocalContext.current
+	val playback = koinInject<PlaybackHelper>()
+	val scope = rememberCoroutineScope()
+	var eligiendo by remember { mutableStateOf(false) }
 	val focusRequester = remember { FocusRequester() }
 	val colores = ButtonDefaults.colors(
 		containerColor = Color.Transparent,
@@ -195,7 +207,7 @@ fun CineMenu(activa: Seccion, modifier: Modifier = Modifier) {
 			.padding(horizontal = MARGEN, vertical = 16.dp)
 	) {
 		Text(
-			"Jellyfin",
+			remember { casa.nombreApp },
 			color = Color.White,
 			fontSize = 16.sp,
 			fontWeight = FontWeight.Bold,
@@ -243,6 +255,25 @@ fun CineMenu(activa: Seccion, modifier: Modifier = Modifier) {
 			horizontalArrangement = Arrangement.spacedBy(10.dp),
 			verticalAlignment = Alignment.CenterVertically,
 		) {
+			IconButton(
+				onClick = {
+					if (!eligiendo) {
+						eligiendo = true
+						scope.launch {
+							val sorpresa = intentar { catalogo.sorpresa() }.getOrNull()
+							if (sorpresa == null) Toast.makeText(context, "No encontré nada para poner", Toast.LENGTH_SHORT).show()
+							else {
+								Toast.makeText(context, "Hoy toca: ${sorpresa.first.nombre}", Toast.LENGTH_LONG).show()
+								playback.retrieveAndPlay(sorpresa.second.id, false, context)
+							}
+							eligiendo = false
+						}
+					}
+				},
+				colors = colores,
+			) {
+				Icon(painterResource(R.drawable.ic_shuffle), contentDescription = "Sorprendeme")
+			}
 			IconButton(onClick = { ajustes.show() }, colors = colores) {
 				Icon(painterResource(R.drawable.ic_settings), contentDescription = "Ajustes")
 			}
@@ -259,6 +290,8 @@ fun rememberAbrirTitulo(): Pair<(Titulo) -> Unit, (Titulo) -> Unit> {
 	val navigation = koinInject<NavigationRepository>()
 	val playback = koinInject<PlaybackHelper>()
 	val catalogo = koinInject<Catalogo>()
+	val fichas = koinInject<Fichas>()
+	val gustos = koinInject<Gustos>()
 	val context = LocalContext.current
 	val scope = rememberCoroutineScope()
 
@@ -278,6 +311,18 @@ fun rememberAbrirTitulo(): Pair<(Titulo) -> Unit, (Titulo) -> Unit> {
 		val item = titulo.item
 		when {
 			titulo.estado == EstadoTitulo.DESCARGABLE || titulo.estado == EstadoTitulo.SIN_ESTRENAR -> scope.launch { pedirTitulo(context, catalogo, titulo) }
+			item != null && (item.type == BaseItemKind.EPISODE || titulo.progreso != null) -> mostrarMenuTitulo(context, titulo.nombre, listOf(
+				"Ver la ficha" to {
+					val serie = item.seriesId
+					if (item.type == BaseItemKind.EPISODE && serie != null) navigation.navigate(Destinations.detalle(TipoTitulo.SERIE, null, serie))
+					else navigation.navigate(Destinations.detalle(TipoTitulo.PELICULA, titulo.tmdb, item.id))
+				},
+				"Ver desde el inicio" to { fichas.reproducirDesdeElInicio(context, item) },
+				"Quitar de Seguir viendo" to {
+					gustos.ocultar(item)
+					catalogo.recargar(todo = false)
+				},
+			))
 			item?.type == BaseItemKind.EPISODE && item.seriesId != null -> navigation.navigate(Destinations.detalle(TipoTitulo.SERIE, null, item.seriesId))
 			item != null && titulo.tipo != null -> navigation.navigate(Destinations.detalle(titulo.tipo, titulo.tmdb, item.id))
 			item != null && titulo.tipo == null -> navigation.navigate(Destinations.itemDetails(item.id))
@@ -320,7 +365,8 @@ fun CinePantalla(seccion: Seccion) {
 	// The position to focus, stays the same for the whole lifetime of the screen
 	val focoInicial = remember(seccion) { catalogo.ultimoFoco[seccion] }
 
-	LaunchedEffect(seccion) {
+	val version by catalogo.version.collectAsState()
+	LaunchedEffect(seccion, version) {
 		// The server can only be used after the session is restored
 		userRepository.currentUser.filterNotNull().first()
 
@@ -437,7 +483,7 @@ fun Fondo(titulo: Titulo?) {
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun FilaTitulos(
+internal fun FilaTitulos(
 	fila: Fila,
 	inicial: String?,
 	requester: (clave: String) -> FocusRequester?,
@@ -503,7 +549,7 @@ private fun FilaTitulos(
 				.padding(start = MARGEN),
 			contentAlignment = Alignment.CenterStart,
 		) {
-			Logo(logoFila(fila.clave), fila.titulo, ALTO_LOGO, alfa = if (enfocada) 1f else 0.75f) {
+			Logo(logoFila(fila.clave), fila.titulo, if (fila.clave == LOGO_CALADO) ALTO_ENCABEZADO - 5.dp else ALTO_LOGO, alfa = if (enfocada) 1f else 0.75f) {
 				Text(
 					fila.titulo,
 					color = if (enfocada) Color.White else Color(0xFFBDBAC8),
@@ -706,7 +752,40 @@ private fun Afiche(titulo: Titulo?, modifier: Modifier = Modifier) {
 		)
 		Insignia(titulo, Modifier.align(Alignment.TopEnd))
 		Progreso(titulo, Modifier.align(Alignment.BottomCenter))
+		if (titulo.puesto != null) Puesto(titulo.puesto, Modifier.align(Alignment.BottomStart))
+		else if (titulo.etiqueta != null && titulo.progreso == null) Etiqueta(titulo.etiqueta, Modifier.align(Alignment.BottomCenter).padding(bottom = 7.dp))
 	}
+}
+
+@Composable
+private fun Etiqueta(texto: String, modifier: Modifier = Modifier) = Text(
+	texto,
+	color = Color.White,
+	fontSize = 11.sp,
+	fontWeight = FontWeight.Bold,
+	maxLines = 1,
+	modifier = modifier
+		.background(ROJO, RoundedCornerShape(4.dp))
+		.padding(horizontal = 7.dp, vertical = 2.dp),
+)
+
+/**
+ * The position in the list, as a big number with an outline.
+ */
+@Composable
+private fun Puesto(numero: Int, modifier: Modifier = Modifier) = Box(
+	modifier
+		.fillMaxWidth()
+		.height(120.dp)
+		.background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.75f)))),
+	contentAlignment = Alignment.BottomStart,
+) {
+	val estilo = TextStyle(fontSize = 104.sp, lineHeight = 104.sp, fontWeight = FontWeight.Black, letterSpacing = (-0.08).em)
+	val lugar = Modifier
+		.padding(start = 6.dp)
+		.offset(y = 16.dp)
+	BasicText(numero.toString(), style = estilo.copy(color = CasaColores.fondo), modifier = lugar)
+	BasicText(numero.toString(), style = estilo.copy(color = Color.White, drawStyle = Stroke(7f, join = StrokeJoin.Round)), modifier = lugar)
 }
 
 @Composable
@@ -748,6 +827,8 @@ private fun Panoramica(original: Titulo, modifier: Modifier = Modifier) {
 			overflow = TextOverflow.Ellipsis,
 			modifier = abajo.width(300.dp),
 		)
+		val etiqueta = titulo.puesto?.let { "N.º $it de hoy" } ?: titulo.etiqueta
+		if (etiqueta != null) Etiqueta(etiqueta, Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = 12.dp))
 	}
 }
 

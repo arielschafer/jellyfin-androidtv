@@ -19,6 +19,7 @@ import org.jellyfin.androidtv.casa.CasaApi
 import org.jellyfin.androidtv.casa.Castellano
 import org.jellyfin.androidtv.casa.Catalogo
 import org.jellyfin.androidtv.casa.Fichas
+import org.jellyfin.androidtv.casa.Gustos
 import org.jellyfin.androidtv.casa.Origenes
 import org.jellyfin.androidtv.casa.ReintentarImagenes
 import org.jellyfin.androidtv.data.eventhandling.SocketHandler
@@ -68,6 +69,7 @@ import org.jellyfin.androidtv.util.apiclient.ReportingHelper
 import org.jellyfin.androidtv.util.coil.CoilTimberLogger
 import org.jellyfin.androidtv.util.coil.createCoilConnectivityChecker
 import org.jellyfin.androidtv.util.sdk.SdkPlaybackHelper
+import org.jellyfin.sdk.Jellyfin as JellyfinSdk
 import org.jellyfin.sdk.android.androidDevice
 import org.jellyfin.sdk.api.client.HttpClientOptions
 import org.jellyfin.sdk.api.okhttp.OkHttpFactory
@@ -78,7 +80,6 @@ import org.koin.core.module.dsl.viewModel
 import org.koin.core.qualifier.named
 import org.koin.dsl.bind
 import org.koin.dsl.module
-import org.jellyfin.sdk.Jellyfin as JellyfinSdk
 
 val defaultDeviceInfo = named("defaultDeviceInfo")
 
@@ -146,7 +147,8 @@ val appModule = module {
 	// Non API related
 	single { DataRefreshService() }
 	single { CasaApi(androidContext()) }
-	single { Catalogo(get(), get()) }
+	single { Gustos(androidContext()) }
+	single { Catalogo(get(), get(), get()) }
 	single { Castellano(androidContext(), get(), get()) }
 	single { Origenes(androidContext(), get(), get()) }
 	single { Fichas(get(), get(), get(), get(), get()) }
