@@ -42,7 +42,7 @@ F=lambda:[tuple(map(int,re.search(r'bounds="\[(\d+),(\d+)\]',x).groups())) for x
 k(L);print('FOCO',F(),flush=True);shot('uno',2)
 k(R,R,R,R,R,R,w=.15);shot('final',1.5);k(L);shot('final-1',1.5)
 k(D);shot('fila2',2);k(R,R,R,R,R,w=.12);shot('rapido',1.5);k(D);shot('fila3',2);k(R);shot('fila3b',2);k(D,D);shot('fila5',2);k(U);shot('fila4',2)
-k(O);shot('ficha',5);k(B);shot('vuelta',4)
+k(D,D);shot('nubes',2);k(R);shot('nubes2',2);k(O);shot('ficha',5);k(B);shot('vuelta',4)
 for i in range(6): k(U,w=.6)
 shot('menu');k(R);shot('menu2',.5);k(O);shot('seccion',9);k(D);shot('seccion-f2',2)
 for i in range(4): k(U,w=.5)
