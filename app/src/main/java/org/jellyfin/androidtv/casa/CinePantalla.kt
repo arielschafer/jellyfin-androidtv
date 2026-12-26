@@ -415,7 +415,8 @@ fun CinePantalla(seccion: Seccion) {
 			.fillMaxSize()
 			.background(CasaColores.fondo)
 			.onPreviewKeyEvent {
-				conFoco = true
+				// The key that closed the previous screen can be released in this one
+				if (it.type == KeyEventType.KeyDown) conFoco = true
 				false
 			}
 	) {
