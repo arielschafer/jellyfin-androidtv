@@ -120,6 +120,9 @@ import org.koin.compose.viewmodel.koinActivityViewModel
 val MARGEN = 42.dp
 private val ALTO_ENCABEZADO = 34.dp
 private val ALTO_LOGO = 20.dp
+
+// The logo of Disney+ has thin lines and a lot of empty space
+private const val LOGO_CALADO = "plataforma-337"
 private val ALTO_AFICHE = 204.dp
 private val ANCHO_AFICHE = 136.dp
 private val ANCHO_ABIERTA = 362.dp
@@ -503,7 +506,7 @@ private fun FilaTitulos(
 				.padding(start = MARGEN),
 			contentAlignment = Alignment.CenterStart,
 		) {
-			Logo(logoFila(fila.clave), fila.titulo, ALTO_LOGO, alfa = if (enfocada) 1f else 0.75f) {
+			Logo(logoFila(fila.clave), fila.titulo, if (fila.clave == LOGO_CALADO) ALTO_ENCABEZADO - 5.dp else ALTO_LOGO, alfa = if (enfocada) 1f else 0.75f) {
 				Text(
 					fila.titulo,
 					color = if (enfocada) Color.White else Color(0xFFBDBAC8),
