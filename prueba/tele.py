@@ -34,9 +34,8 @@ if 'id/username' not in dump():
 if 'use_credentials' in dump() and 'id/username' not in dump(): tap('id/use_credentials')
 x=dump();print(re.findall(r'(?:text|resource-id)="([^"]+)"',x)[:40],flush=True)
 if 'id/username' in x:
-    if 'text="demo"' not in x: tap('id/username"');sh('input text demo');time.sleep(1)
-    k('ENTER','ENTER')
-    if 'id/confirm' in dump(): k(B) ;tap('id/confirm"',tries=2)
+    if 'text="demo"' not in x: tap('id/username"');sh('input text demo');time.sleep(1);k(B,w=2)
+    tap('id/confirm"',tries=2)
 shot('entrando',10);shot('inicio',25)
 k(R,R);shot('inicio-derecha');k(D);shot('fila2');k(D,R,R);shot('fila3');k(D);shot('fila4',4);k(R);shot('nube')
 k(O);shot('detalle',5);k(O);shot('pedido',4);k(B);shot('vuelta',4)
