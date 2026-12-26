@@ -25,6 +25,7 @@ import androidx.leanback.widget.RowPresenter;
 import org.jellyfin.androidtv.R;
 import org.jellyfin.androidtv.casa.BuscarSubtituloAction;
 import org.jellyfin.androidtv.casa.CasaAction;
+import org.jellyfin.androidtv.casa.LucesAction;
 import org.jellyfin.androidtv.preference.UserPreferences;
 import org.jellyfin.androidtv.preference.constant.ClockBehavior;
 import org.jellyfin.androidtv.ui.playback.PlaybackController;
@@ -65,6 +66,7 @@ public class CustomPlaybackTransportControlGlue extends PlaybackTransportControl
     private SubtitleDelayAction subtitleDelayAction;
     private BuscarSubtituloAction buscarSubtituloAction;
     private CasaAction casaAction;
+    private LucesAction lucesAction;
     private SelectQualityAction selectQualityAction;
     private PlaybackSpeedAction playbackSpeedAction;
     private ZoomAction zoomAction;
@@ -211,6 +213,8 @@ public class CustomPlaybackTransportControlGlue extends PlaybackTransportControl
         buscarSubtituloAction.setLabels(new String[]{"Buscar subtítulo"});
         casaAction = new CasaAction(context, this);
         casaAction.setLabels(new String[]{"Casa"});
+        lucesAction = new LucesAction(context, this);
+        lucesAction.setLabels(new String[]{"Apagar las luces"});
         selectQualityAction = new SelectQualityAction(context, this, KoinJavaComponent.get(UserPreferences.class));
         selectQualityAction.setLabels(new String[]{context.getString(R.string.lbl_quality_profile)});
         playbackSpeedAction = new PlaybackSpeedAction(context, this, playbackController);
@@ -270,6 +274,7 @@ public class CustomPlaybackTransportControlGlue extends PlaybackTransportControl
         if (!playerAdapter.isLiveTv()) {
             primaryActionsAdapter.add(buscarSubtituloAction);
         }
+        primaryActionsAdapter.add(lucesAction);
         primaryActionsAdapter.add(casaAction);
 
         if (playerAdapter.isLiveTv()) {

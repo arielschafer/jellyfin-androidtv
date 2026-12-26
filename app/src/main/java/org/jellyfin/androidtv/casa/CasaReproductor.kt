@@ -4,6 +4,7 @@ import android.content.Context
 import android.view.View
 import android.widget.Toast
 import androidx.activity.ComponentDialog
+import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import org.jellyfin.androidtv.R
@@ -90,6 +91,43 @@ class CasaAction(
 	fun cerrar() {
 		dialog?.dismiss()
 		dialog = null
+	}
+}
+
+/**
+ * Turns off the lights of the room without opening the panel.
+ */
+class LucesAction(
+	context: Context,
+	glue: CustomPlaybackTransportControlGlue,
+) : CustomAction(context, glue), KoinComponent {
+	private val casa by inject<CasaApi>()
+
+	init {
+		initializeWithIcon(R.drawable.ic_lightbulb)
+	}
+
+	override fun handleClickAction(
+		playbackController: PlaybackController,
+		videoPlayerAdapter: VideoPlayerAdapter,
+		context: Context,
+		view: View,
+	) {
+		if (!casa.conectada.value) {
+			Toast.makeText(context, SIN_CONEXION, Toast.LENGTH_LONG).show()
+			return
+		}
+		ProcessLifecycleOwner.get().lifecycleScope.launch {
+			val mensaje = intentar {
+				if (casa.panel().lucesPrendidas) {
+					casa.accion("apagar_luces")
+					"Luces apagadas"
+				} else {
+					"Las luces ya están apagadas"
+				}
+			}.getOrElse { it.mensajeCasa() }
+			Toast.makeText(context.applicationContext, mensaje, Toast.LENGTH_SHORT).show()
+		}
 	}
 }
 

@@ -47,5 +47,7 @@ print('LOG',re.findall(r'(?:TRAILERX|START u0).{0,200}',a('logcat','-d').decode(
 sh(f'am force-stop {PK}');sh(f'am start -n {PK}/org.jellyfin.androidtv.ui.startup.StartupActivity');shot('denuevo',14)
 for i in range(3): k(U,w=.5)
 k(R,R,R);k(O);shot('micine',10);k(D,D,D,D,D,D);shot('bibliotecas',2);k(O);shot('biblioteca',7);k(D);shot('biblioteca-d',2);k(U,U);k(R);k(O);shot('biblioteca-f',5);k(B);shot('micine2',3)
+for i in range(12): k(U,w=.3)
+k(L,L,L);k(O);time.sleep(6);k(O);time.sleep(10);k(B);k(D);shot('barra',1);k(*[R]*4);shot('barra-luz',.3);k(O);shot('luz',1)
 print('LOG',re.findall(r'TRADUCTOR.*(?:largo|error).*',a('logcat','-d').decode(errors='replace'))[-40:],flush=True)
 open('salida/log.txt','w').write('\n'.join(l for l in a('logcat','-d').decode(errors='replace').splitlines() if re.search(r'FATAL|AndroidRuntime|jellyfin|TrailerFrag|chromium|TRADUCTOR|Casa|Catalogo| E ',l))[-60000:])
