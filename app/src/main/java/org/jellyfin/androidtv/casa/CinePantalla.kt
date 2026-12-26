@@ -67,8 +67,11 @@ import androidx.fragment.app.Fragment
 import androidx.fragment.compose.content
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.jellyfin.androidtv.R
+import org.jellyfin.androidtv.auth.repository.UserRepository
 import org.jellyfin.androidtv.ui.base.CircularProgressIndicator
 import org.jellyfin.androidtv.ui.base.Icon
 import org.jellyfin.androidtv.ui.base.JellyfinTheme
@@ -92,6 +95,7 @@ private val ANCHO_TARJETA = 160.dp
 private val ALTO_TARJETA = 90.dp
 private val ALTO_ENCABEZADO = 34.dp
 private const val HERO_DELAY = 220L
+private const val RETRY_DELAY = 5_000L
 private const val SEARCH_DELAY = 600L
 private const val COLUMNAS = 5
 
@@ -257,7 +261,7 @@ suspend fun pedirTitulo(context: Context, catalogo: Catalogo, titulo: Titulo): B
 @Composable
 fun CinePantalla(seccion: Seccion) {
 	val catalogo = koinInject<Catalogo>()
-	val context = LocalContext.current
+	val userRepository = koinInject<UserRepository>()
 	val listState = rememberLazyListState()
 	val focusRequester = remember { FocusRequester() }
 	val (abrir, mantener) = rememberAbrirTitulo()
@@ -272,15 +276,24 @@ fun CinePantalla(seccion: Seccion) {
 	val focoInicial = remember(seccion) { catalogo.ultimoFoco[seccion] }
 
 	LaunchedEffect(seccion) {
+		// The server can only be used after the session is restored
+		userRepository.currentUser.filterNotNull().first()
+
 		val anteriores = filas
-		intentar {
-			catalogo.filas(seccion).collect { nuevas ->
-				// Keep the rows that are already visible until their replacement is loaded
-				val claves = nuevas.map { it.clave }.toSet()
-				filas = nuevas + anteriores.filter { it.clave !in claves }
+		while (true) {
+			val resultado = intentar {
+				catalogo.filas(seccion).collect { nuevas ->
+					error = null
+					// Keep the rows that are already visible until their replacement is loaded
+					val claves = nuevas.map { it.clave }.toSet()
+					filas = nuevas + anteriores.filter { it.clave !in claves }
+				}
+				filas = catalogo.ultimas(seccion)
 			}
-			filas = catalogo.ultimas(seccion)
-		}.onFailure { if (filas.isEmpty()) error = "No hay conexión con Jellyfin" }
+			if (resultado.isSuccess) break
+			if (filas.isEmpty()) error = "No hay conexión con Jellyfin. Probando de nuevo…"
+			delay(RETRY_DELAY)
+		}
 	}
 
 	val foco = focoInicial?.takeIf { (fila, titulo) -> filas.any { it.clave == fila && it.titulos.any { it.clave == titulo } } }
