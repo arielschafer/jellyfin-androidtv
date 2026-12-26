@@ -8,6 +8,7 @@ import org.jellyfin.androidtv.casa.Seccion
 import org.jellyfin.androidtv.casa.TipoTitulo
 import org.jellyfin.androidtv.casa.TrailerFragment
 import org.jellyfin.androidtv.casa.VerTodoFragment
+import org.jellyfin.androidtv.casa.VivoFragment
 import org.jellyfin.androidtv.constant.Extras
 import org.jellyfin.androidtv.ui.browsing.BrowseGridFragment
 import org.jellyfin.androidtv.ui.browsing.BrowseRecordingsFragment
@@ -65,6 +66,12 @@ object Destinations {
 		putString(VerTodoFragment.FILA, fila)
 		putString(VerTodoFragment.TITULO, titulo)
 		putString(VerTodoFragment.SECCION, seccion.name)
+	}
+
+	fun vivo(direccion: String, nombre: String, detalle: String) = fragmentDestination<VivoFragment> {
+		putString(VivoFragment.DIRECCION, direccion)
+		putString(VivoFragment.NOMBRE, nombre)
+		putString(VivoFragment.DETALLE, detalle)
 	}
 
 	fun trailer(video: String) = fragmentDestination<TrailerFragment> {

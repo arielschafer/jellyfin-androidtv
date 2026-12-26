@@ -1,0 +1,365 @@
+#!/bin/bash
+# Instala el programa que deja ver un video mientras se descarga. Se corre dentro del contenedor de qBittorrent.
+# Para quitarlo: bash instalar-vivo.sh quitar
+set -e
+if [ "$1" = quitar ]; then
+	systemctl disable --now cine-vivo 2>/dev/null || true
+	rm -f /etc/systemd/system/cine-vivo.service /etc/cine-vivo.json /usr/local/bin/cine-vivo.py
+	systemctl daemon-reload
+	echo "Quitado."
+	exit 0
+fi
+command -v systemctl >/dev/null || { echo "Este contenedor no usa systemd, no se puede instalar acá."; exit 1; }
+if ! command -v python3 >/dev/null; then
+	echo "Instalando Python…"
+	apt-get update -qq && apt-get install -y -qq python3 >/dev/null
+fi
+
+cat > /usr/local/bin/cine-vivo.py <<'FIN_DEL_PROGRAMA'
+#!/usr/bin/env python3
+"""Entrega a la tele el video de un torrent mientras se descarga. Solo lee archivos, no modifica ninguno."""
+import http.cookiejar
+import json
+import os
+import re
+import sys
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from collections import deque
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+CONF = json.load(open(sys.argv[1] if len(sys.argv) > 1 else '/etc/cine-vivo.json'))
+QBIT = CONF.get('qbit', 'http://127.0.0.1:8080')
+PUERTO = CONF.get('puerto', 8099)
+CATEGORIAS = set(CONF.get('categorias', ['tv-sonarr', 'radarr']))
+EN_ORDEN_HASTA = 12e9  # Lo más grande no se llega a ver mientras baja
+VIDEO = ('.mkv', '.mp4', '.m4v', '.webm', '.ts')
+BLOQUE = 256 * 1024
+PACIENCIA = 600  # Segundos sin avanzar antes de cortar
+CONTENIDO = {'.mkv': 'video/x-matroska', '.webm': 'video/webm', '.ts': 'video/mp2t'}
+
+
+class Qbit:
+    def __init__(self):
+        self.cerrojo = threading.Lock()
+        self.abridor = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+        self.bloqueado = 0
+
+    def _pedir(self, ruta, datos=None):
+        cuerpo = urllib.parse.urlencode(datos).encode() if datos is not None else None
+        with self.abridor.open(urllib.request.Request(QBIT + '/api/v2/' + ruta, cuerpo), timeout=15) as r:
+            return r.read()
+
+    def _entrar(self):
+        # Tras varios intentos fallidos qBittorrent bloquea al que insiste
+        if time.time() < self.bloqueado:
+            raise OSError('usuario o clave de qBittorrent incorrectos')
+        self.bloqueado = time.time() + 900
+        r = self._pedir('auth/login', {'username': CONF['usuario'], 'password': CONF['clave']})
+        if r.strip() == b'Fails.':
+            raise OSError('usuario o clave de qBittorrent incorrectos')
+        self.bloqueado = 0
+
+    def pedir(self, ruta, datos=None):
+        with self.cerrojo:
+            try:
+                return self._pedir(ruta, datos)
+            except urllib.error.HTTPError as e:
+                if e.code not in (401, 403):
+                    raise
+            self._entrar()
+            return self._pedir(ruta, datos)
+
+    def json(self, ruta):
+        return json.loads(self.pedir(ruta))
+
+
+class Video:
+    """El video de un torrent, con las partes que ya están en el disco."""
+
+    def __init__(self, hash_, archivo, desde, pieza, ruta):
+        self.hash = hash_
+        self.nombre = archivo['name']
+        self.total = archivo['size']
+        self.desde = desde
+        self.pieza = pieza
+        self.ruta = ruta
+        self.piezas = []
+        self.completo = False
+        self.muestras = deque(maxlen=30)
+        self.usado = 0
+        self.visto = time.time()
+
+    def actualizar(self, t, piezas):
+        self.visto = time.time()
+        self.completo = t['progress'] >= 1
+        self.piezas = piezas
+        self.muestras.append((time.time(), t['completed']))
+
+    @property
+    def velocidad(self):
+        if len(self.muestras) < 2:
+            return 0
+        (t0, b0), (t1, b1) = self.muestras[0], self.muestras[-1]
+        return max(0, int((b1 - b0) / max(1, t1 - t0)))
+
+    def listo(self, pos):
+        """Hasta qué byte se puede leer sin interrupciones a partir de una posición."""
+        if self.completo:
+            return self.total
+        n = (self.desde + pos) // self.pieza
+        while n < len(self.piezas) and self.piezas[n] == 2:
+            n += 1
+        return max(pos, min(self.total, n * self.pieza - self.desde))
+
+    def estado(self):
+        # El reproductor necesita leer el índice, que está al final del archivo
+        final = max(0, self.total - 1 - int(min(self.total * 0.005, 8e6)))
+        return {'nombre': os.path.basename(self.nombre), 'total': self.total, 'listo': self.listo(0),
+                'velocidad': self.velocidad, 'completo': self.completo,
+                'final': self.listo(final) >= self.total}
+
+
+qbit = Qbit()
+videos = {}
+descartados = {}
+cambio = threading.Condition()
+problema = 'arrancando'
+
+
+def preparar(t):
+    archivos = qbit.json('torrents/files?hash=' + t['hash'])
+    if not archivos:
+        return None
+    grandes = [a for a in archivos if a['name'].lower().endswith(VIDEO) and a['size'] > CONF.get('minimo', 50e6)]
+    pieza = qbit.json('torrents/properties?hash=' + t['hash'])['piece_size']
+    if len(grandes) != 1 or pieza <= 0:
+        descartados[t['hash']] = time.time()
+        return None
+    video = grandes[0]
+    desde = 0
+    for a in sorted(archivos, key=lambda a: a['index']):
+        if a['index'] == video['index']:
+            break
+        desde += a['size']
+    # La cuenta tiene que coincidir con lo que informa qBittorrent
+    if desde // pieza != video['piece_range'][0]:
+        if len(archivos) > 1 and video['piece_range'][0] * pieza >= desde:
+            desde = video['piece_range'][0] * pieza  # Archivos alineados al inicio de una pieza
+        else:
+            descartados[t['hash']] = time.time()
+            return None
+    return Video(t['hash'], video, desde, pieza, os.path.join(t['save_path'], video['name']))
+
+
+def revisar():
+    vistos = set()
+    for t in qbit.json('torrents/info'):
+        h = t['hash']
+        bajando = t['progress'] < 1
+        if t['category'] not in CATEGORIAS or not (bajando or h in videos) or h in descartados:
+            continue
+        if h not in videos:
+            v = preparar(t)
+            if v is None:
+                continue
+            videos[h] = v
+        if bajando and t['size'] < EN_ORDEN_HASTA:
+            if not t['seq_dl']:
+                qbit.pedir('torrents/toggleSequentialDownload', {'hashes': h})
+            if not t['f_l_piece_prio']:
+                qbit.pedir('torrents/toggleFirstLastPiecePrio', {'hashes': h})
+        vistos.add(h)
+        videos[h].actualizar(t, qbit.json('torrents/pieceStates?hash=' + h) if bajando else [])
+    ahora = time.time()
+    for h, v in list(videos.items()):
+        # Conservar un rato lo terminado, alguien puede estar viéndolo
+        if h not in vistos and ahora - max(v.visto, v.usado) > 60 or v.completo and ahora - v.usado > 6 * 3600 and len(videos) > 20:
+            del videos[h]
+
+
+def vigilar():
+    global problema
+    while True:
+        try:
+            revisar()
+            problema = None
+        except Exception as e:  # El servicio tiene que seguir aunque qBittorrent se reinicie
+            if problema != str(e):
+                print('qBittorrent:', e, flush=True)
+            problema = str(e)
+        with cambio:
+            cambio.notify_all()
+        time.sleep(2 if any(time.time() - v.usado < 30 for v in videos.values()) else 6)
+
+
+class Atender(BaseHTTPRequestHandler):
+    protocol_version = 'HTTP/1.1'
+    timeout = 900
+
+    def log_message(self, *_):
+        pass
+
+    def responder(self, codigo, datos):
+        cuerpo = json.dumps(datos).encode()
+        self.send_response(codigo)
+        self.send_header('Content-Type', 'application/json')
+        self.send_header('Content-Length', str(len(cuerpo)))
+        self.end_headers()
+        if self.command != 'HEAD':
+            self.wfile.write(cuerpo)
+
+    def do_HEAD(self):
+        self.do_GET()
+
+    def do_GET(self):
+        ruta = self.path.split('?')[0]
+        if ruta == '/estado':
+            return self.responder(200, {'ok': problema is None, 'mensaje': problema or '', 'videos': {h: v.estado() for h, v in list(videos.items())}})
+        m = re.fullmatch(r'/v/([0-9A-Fa-f]{40,64})', ruta)
+        v = videos.get(m[1].lower()) if m else None
+        if v is None:
+            return self.responder(404, {'ok': False})
+        self.enviar(v)
+
+    def enviar(self, v):
+        inicio, fin = 0, v.total - 1
+        rango = re.fullmatch(r'bytes=(\d*)-(\d*)', self.headers.get('Range', '').strip())
+        if rango and (rango[1] or rango[2]):
+            if rango[1]:
+                inicio = int(rango[1])
+                fin = min(fin, int(rango[2])) if rango[2] else fin
+            else:
+                inicio = max(0, v.total - int(rango[2]))
+        if inicio > fin:
+            self.send_response(416)
+            self.send_header('Content-Range', f'bytes */{v.total}')
+            self.send_header('Content-Length', '0')
+            return self.end_headers()
+        self.send_response(206 if rango else 200)
+        self.send_header('Content-Type', CONTENIDO.get(os.path.splitext(v.nombre)[1].lower(), 'video/mp4'))
+        self.send_header('Accept-Ranges', 'bytes')
+        self.send_header('Content-Length', str(fin - inicio + 1))
+        if rango:
+            self.send_header('Content-Range', f'bytes {inicio}-{fin}/{v.total}')
+        self.end_headers()
+        if self.command == 'HEAD':
+            return
+        self.connection.settimeout(900)
+        archivo = None
+        try:
+            pos = inicio
+            while pos <= fin:
+                hasta = self.esperar(v, pos)
+                if archivo is None:
+                    archivo = self.abrir(v)
+                if hasta is None or archivo is None:
+                    self.close_connection = True
+                    return
+                archivo.seek(pos)
+                datos = archivo.read(min(BLOQUE, hasta - pos, fin + 1 - pos))
+                # Una parte recién terminada puede tardar un momento en llegar al disco
+                intentos = 0
+                while not v.completo and intentos < 30 and (not datos or self.vacio(datos)):
+                    time.sleep(1)
+                    intentos += 1
+                    archivo.seek(pos)
+                    datos = archivo.read(min(BLOQUE, hasta - pos, fin + 1 - pos))
+                if not datos:
+                    self.close_connection = True
+                    return
+                self.wfile.write(datos)
+                pos += len(datos)
+                v.usado = time.time()
+        except (BrokenPipeError, ConnectionError, TimeoutError):
+            self.close_connection = True
+        finally:
+            if archivo:
+                archivo.close()
+
+    @staticmethod
+    def vacio(datos):
+        return bytes(4096) in datos
+
+    @staticmethod
+    def abrir(v):
+        for ruta in (v.ruta, v.ruta + '.!qB'):
+            try:
+                return open(ruta, 'rb')
+            except FileNotFoundError:
+                pass
+        return None
+
+    @staticmethod
+    def esperar(v, pos):
+        limite = time.time() + PACIENCIA
+        while True:
+            hasta = v.listo(pos)
+            if hasta > pos:
+                return hasta
+            if time.time() > limite or v.hash not in videos:
+                return None
+            v.usado = time.time()
+            with cambio:
+                cambio.wait(5)
+
+
+if __name__ == '__main__':
+    threading.Thread(target=vigilar, daemon=True).start()
+    ThreadingHTTPServer.daemon_threads = True
+    ThreadingHTTPServer(('0.0.0.0', PUERTO), Atender).serve_forever()
+FIN_DEL_PROGRAMA
+
+if [ ! -s /etc/cine-vivo.json ]; then
+	QBIT="${QBIT:-http://127.0.0.1:8080}"
+	for intento in 1 2 3; do
+		read -r -p "Usuario de qBittorrent: " CV_USUARIO
+		read -r -s -p "Clave de qBittorrent (no se ve mientras escribís): " CV_CLAVE
+		echo
+		export QBIT CV_USUARIO CV_CLAVE
+		if python3 - <<'FIN'
+import json, os, sys, urllib.error, urllib.parse, urllib.request
+e = os.environ
+try:
+    r = urllib.request.urlopen(e['QBIT'] + '/api/v2/auth/login', urllib.parse.urlencode({'username': e['CV_USUARIO'], 'password': e['CV_CLAVE']}).encode(), timeout=15)
+    if r.read().strip() == b'Fails.':
+        sys.exit('Usuario o clave incorrectos.')
+except urllib.error.HTTPError as err:
+    sys.exit('Usuario o clave incorrectos.' if err.code in (401, 403) else f'qBittorrent respondió {err.code}.')
+except OSError as err:
+    sys.exit(f'No se pudo hablar con qBittorrent: {err}')
+os.umask(0o077)
+json.dump({'qbit': e['QBIT'], 'usuario': e['CV_USUARIO'], 'clave': e['CV_CLAVE'], 'puerto': 8099}, open('/etc/cine-vivo.json', 'w'))
+FIN
+		then break; fi
+		[ "$intento" = 3 ] && { echo "No se instaló. Revisá los datos y volvé a probar."; exit 1; }
+	done
+	unset CV_CLAVE CV_USUARIO
+fi
+
+cat > /etc/systemd/system/cine-vivo.service <<'FIN'
+[Unit]
+Description=Video de los torrents mientras se descargan, para la app de la tele
+After=network.target
+
+[Service]
+ExecStart=/usr/bin/env python3 /usr/local/bin/cine-vivo.py
+Restart=always
+RestartSec=5
+MemoryMax=256M
+
+[Install]
+WantedBy=multi-user.target
+FIN
+systemctl daemon-reload
+systemctl enable -q cine-vivo
+systemctl restart cine-vivo
+sleep 9
+if python3 -c "import json,urllib.request as u,sys; d=json.load(u.urlopen('http://127.0.0.1:8099/estado',timeout=10)); print(d['mensaje'] or 'Conectado con qBittorrent.'); sys.exit(not d['ok'])"; then
+	echo "LISTO: quedó instalado y andando."
+else
+	echo "Quedó instalado, pero algo no anda. Pasale a Claude lo que dice arriba."
+fi
