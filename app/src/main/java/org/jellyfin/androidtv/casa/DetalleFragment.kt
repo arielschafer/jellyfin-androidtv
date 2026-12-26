@@ -418,8 +418,8 @@ private fun Acciones(ficha: Ficha, focusRequester: FocusRequester, actualizar: (
 	if (serie && ficha.temporadas.isNotEmpty()) Accion("Episodios y más", R.drawable.ic_tv_guide) {
 		navigation.navigate(Destinations.episodios(ficha.tipo, ficha.tmdb, ficha.item?.id))
 	}
-	ficha.trailers.firstOrNull()?.let { trailer ->
-		Accion("Tráiler", R.drawable.ic_trailer) { navigation.navigate(Destinations.trailer(trailer.clave)) }
+	ficha.trailers.takeIf { it.isNotEmpty() }?.let { trailers ->
+		Accion("Tráiler", R.drawable.ic_trailer) { navigation.navigate(Destinations.trailer(trailers.joinToString(",") { it.clave })) }
 	}
 }
 

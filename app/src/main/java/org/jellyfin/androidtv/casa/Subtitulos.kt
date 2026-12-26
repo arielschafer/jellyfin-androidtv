@@ -53,7 +53,7 @@ import org.koin.core.component.inject
 import java.net.URL
 
 private const val POLL = 3_000L
-private const val BAZARR_TIMEOUT = 150_000L
+private const val BAZARR_TIMEOUT = 300_000L
 private const val JELLYFIN_TIMEOUT = 100_000L
 private val IDIOMAS = listOf("ea", "es")
 private val IDIOMAS_TRADUCIBLES = mapOf("en" to "inglés", "fr" to "francés", "pt" to "portugués", "it" to "italiano")
@@ -99,7 +99,7 @@ private class BuscadorSubtitulos(
 		val respuesta = casa.script(
 			"cine_subtitulo",
 			JsonObject(video + ("paso" to JsonPrimitive(paso)) + (idioma?.let { mapOf("idioma" to JsonPrimitive(it)) }.orEmpty())),
-			timeout = 120_000,
+			timeout = 250_000,
 		)
 		if (!respuesta.booleano("ok")) throw CasaException(respuesta.texto("mensaje") ?: "Bazarr no pudo hacerlo")
 		return respuesta
@@ -111,12 +111,13 @@ private class BuscadorSubtitulos(
 
 	private suspend fun esperar(video: Map<String, JsonPrimitive>): Set<ArchivoSubtitulo> {
 		val limite = System.currentTimeMillis() + BAZARR_TIMEOUT
-		var estado: JsonObject
+		var estado: Result<JsonObject>
 		do {
 			delay(POLL)
-			estado = llamar(video, "estado")
-		} while (estado.booleano("trabajando") && System.currentTimeMillis() < limite)
-		return estado.archivos()
+			// Bazarr doesn't answer for a while when it is busy with the audio of a video
+			estado = intentar { llamar(video, "estado") }
+		} while ((estado.isFailure || estado.getOrThrow().booleano("trabajando")) && System.currentTimeMillis() < limite)
+		return estado.getOrThrow().archivos()
 	}
 
 	private suspend fun subtitulosJellyfin(item: BaseItemDto): List<MediaStream> = withContext(Dispatchers.IO) {
@@ -203,14 +204,17 @@ private class BuscadorSubtitulos(
 		var original = traducible(item)
 		if (original == null) {
 			val video = datosVideo(item)
-			suspend fun descargado() = (llamar(video, "estado")["fuentes"] as? JsonArray).orEmpty().isNotEmpty()
+			suspend fun descargado() = intentar { (llamar(video, "estado")["fuentes"] as? JsonArray).orEmpty().isNotEmpty() }.getOrDefault(false)
 
 			var hay = descargado()
 			if (!hay) for ((codigo, nombre) in IDIOMAS_TRADUCIBLES) {
 				avisar("Buscando un subtítulo en $nombre…")
-				llamar(video, "buscar", codigo)
-				esperar(video)
-				hay = descargado()
+				val busqueda = intentar {
+					llamar(video, "buscar", codigo)
+					esperar(video)
+				}
+				hay = descargado() || traducible(item) != null
+				if (!hay && busqueda.isFailure) throw CasaException("Bazarr dejó de responder. Probá de nuevo en unos minutos")
 				if (hay) break
 			}
 			if (!hay) throw CasaException("No hay subtítulos de este video en ningún idioma")

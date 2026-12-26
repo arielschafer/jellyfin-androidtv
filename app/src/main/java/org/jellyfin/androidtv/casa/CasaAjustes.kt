@@ -101,11 +101,23 @@ fun CasaAjustes() {
 					},
 				)
 			}
-			item {
-				Campo("Habitación", habitacion, {
-					habitacion = it
-					casa.habitacion = it.trim().lowercase()
-				}, KeyboardType.Text)
+			item { ListSection(headingContent = { Text("¿En qué habitación está esta tele?") }) }
+			items(CasaApi.HABITACIONES.entries.toList()) { (clave, nombre) ->
+				ListButton(
+					headingContent = { Text(nombre) },
+					trailingContent = { RadioButton(checked = habitacion == clave) },
+					onClick = {
+						habitacion = clave
+						casa.habitacion = clave
+						estado = null
+						scope.launch {
+							estado = intentar { casa.panel() }.fold(
+								{ if (it.controles.isEmpty()) "Todavía no hay un panel para $nombre" else "Funciona: ${it.nombre} ${it.temperatura}" },
+								{ it.mensajeCasa() },
+							)
+						}
+					},
+				)
 			}
 		}
 

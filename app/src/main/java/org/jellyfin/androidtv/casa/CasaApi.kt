@@ -46,6 +46,13 @@ class CasaApi(context: Context) {
 		private const val CONNECT_TIMEOUT = 8_000
 		private const val TOKEN_MARGIN = 60_000L
 		const val HABITACION_DEFAULT = "dormitorio"
+		val HABITACIONES = linkedMapOf(
+			"dormitorio" to "Dormitorio",
+			"living" to "Living",
+			"cocina" to "Cocina",
+			"abril" to "Abril",
+			"seba" to "Seba",
+		)
 	}
 
 	private data class Respuesta(val codigo: Int, val datos: ByteArray) {
