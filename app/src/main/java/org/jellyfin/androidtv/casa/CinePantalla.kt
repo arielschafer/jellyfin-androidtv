@@ -291,7 +291,7 @@ fun CinePantalla(seccion: Seccion) {
 			r.getOrNull()?.lines()?.filter { it.isNotBlank() && "-->" !in it }?.forEach { android.util.Log.i("TRADUCTOR", it) }
 			r.exceptionOrNull()?.let { android.util.Log.e("TRADUCTOR", "error", it) }
 			val t = System.currentTimeMillis()
-			intentar { Traductor.traducir(srt(500), "en") { } }
+			intentar { Traductor.traducir(srt(500), "en") { m -> if (m.endsWith("0%")) android.util.Log.i("TRADUCTOR", "largo $m ${System.currentTimeMillis() - t} ms") } }
 			android.util.Log.i("TRADUCTOR", "500 en ${System.currentTimeMillis() - t} ms")
 		}
 	}

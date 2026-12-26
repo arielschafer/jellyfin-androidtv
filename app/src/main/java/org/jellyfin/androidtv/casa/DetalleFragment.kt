@@ -145,7 +145,7 @@ private fun FichaContenido(ficha: Ficha, actualizar: () -> Unit) {
 	Box(
 		Modifier
 			.fillMaxSize()
-			.background(Brush.horizontalGradient(0f to CasaColores.fondo.copy(alpha = 0.96f), 0.36f to CasaColores.fondo.copy(alpha = 0.8f), 0.68f to Color.Transparent))
+			.background(Brush.horizontalGradient(0f to CasaColores.fondo.copy(alpha = 0.97f), 0.42f to CasaColores.fondo.copy(alpha = 0.86f), 0.75f to Color.Transparent))
 			.background(Brush.verticalGradient(0.7f to Color.Transparent, 1f to CasaColores.fondo.copy(alpha = 0.7f)))
 	)
 
@@ -230,7 +230,7 @@ fun resumenDatos(ficha: Ficha, corto: Boolean = false): String {
 			temporadas.size == 1 -> temporadas.first().capitulos.takeIf { it > 0 }?.let { if (it == 1) "1 episodio" else "$it episodios" }
 			else -> "${temporadas.size} temporadas"
 		},
-		ticks?.let { minutos((it / 600_000_000L).toInt()) } ?: datos?.numero("runtime")?.takeIf { it > 0 }?.let(::minutos),
+		ticks?.let { minutos((it / 600_000_000L).toInt()) } ?: datos?.numero("runtime")?.takeIf { it > 0 && ficha.tipo == TipoTitulo.PELICULA }?.let(::minutos),
 		ficha.item?.officialRating,
 	).joinToString("  •  ")
 }
