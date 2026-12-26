@@ -1,10 +1,19 @@
 package org.jellyfin.androidtv.casa
 
+import java.net.URLEncoder
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.sync.Mutex
@@ -34,12 +43,6 @@ import org.jellyfin.sdk.model.api.ItemFilter
 import org.jellyfin.sdk.model.api.ItemSortBy
 import org.jellyfin.sdk.model.api.MediaType
 import org.jellyfin.sdk.model.api.SortOrder
-import java.net.URLEncoder
-import java.time.LocalDate
-import java.time.format.DateTimeFormatter
-import java.util.Locale
-import java.util.UUID
-import java.util.concurrent.ConcurrentHashMap
 
 enum class Seccion(val texto: String) {
 	BUSCAR("Buscar"),
@@ -73,11 +76,13 @@ data class Titulo(
 	val progreso: Float? = null,
 	val item: BaseItemDto? = null,
 	val sobrelinea: String? = null,
+	val etiqueta: String? = null,
+	val puesto: Int? = null,
 ) {
 	/**
 	 * Everything that is visible in a card, used to find titles that did not change.
 	 */
-	val firma get() = listOf(clave, nombre, detalle, estado, progreso, imagen, afiche).hashCode()
+	val firma get() = listOf(clave, nombre, detalle, estado, progreso, imagen, afiche, etiqueta, puesto).hashCode()
 }
 
 data class Fila(val clave: String, val titulo: String, val titulos: List<Titulo>, val verMas: Boolean = false)
@@ -131,6 +136,15 @@ private const val STATUS_PROCESSING = 3
 private const val STATUS_PARTIAL = 4
 private const val STATUS_AVAILABLE = 5
 private const val TICKS_PER_MINUTE = 600_000_000L
+private const val DIAS_NUEVO = 10L
+private const val DIAS_ESTRENO = 21L
+private const val MAX_NUEVOS = 100
+private const val PAGINAS_TOP = 3
+private const val CANTIDAD_TOP = 10
+private const val MAX_VISTOS = 2
+private const val MAX_GUSTADOS = 2
+private const val MIN_RECOMENDADOS = 5
+private const val MAX_INTENTOS = 5
 
 private val formatoFecha = DateTimeFormatter.ofPattern("d 'de' MMMM", Locale.forLanguageTag("es-AR"))
 private val formatoFechaLarga = DateTimeFormatter.ofPattern("d 'de' MMMM 'de' yyyy", Locale.forLanguageTag("es-AR"))
@@ -144,9 +158,11 @@ fun LocalDate.enTexto(): String = format(if (year == LocalDate.now().year) forma
 class Catalogo(
 	private val api: ApiClient,
 	private val casa: CasaApi,
+	private val gustos: Gustos,
 ) {
 	companion object {
 		const val BIBLIOTECA = "biblioteca-"
+		const val TOP = "top"
 		const val MIS_SERIES = "series"
 		const val MIS_PELICULAS = "peliculas"
 		private val CON_FILA = setOf(CollectionType.PLAYLISTS, CollectionType.TVSHOWS, CollectionType.MOVIES, CollectionType.BOXSETS)
@@ -159,6 +175,22 @@ class Catalogo(
 	private var excluidos: Set<String>? = null
 	@Volatile
 	private var biblioteca: Map<String, BaseItemDto> = emptyMap()
+
+	// Labels for what was added recently, for the items in the library
+	@Volatile
+	private var etiquetas: Map<UUID, String> = emptyMap()
+
+	private val _version = MutableStateFlow(0)
+
+	/**
+	 * Changes when the rows should be loaded again.
+	 */
+	val version = _version.asStateFlow()
+
+	fun recargar(todo: Boolean) {
+		if (todo) cargadas.clear()
+		_version.value++
+	}
 
 	// Last known content, used to show a screen without waiting
 	private val ultimas = ConcurrentHashMap<Seccion, List<Fila>>()
@@ -317,6 +349,7 @@ class Catalogo(
 				else -> EstadoTitulo.DESCARGABLE
 			},
 			progreso = progreso,
+			etiqueta = if (!sinEstrenar && fecha != null && fecha.isAfter(LocalDate.now().minusDays(DIAS_ESTRENO))) "Estreno" else null,
 			sobrelinea = if (tipo == TipoTitulo.SERIE) "Serie" else "Película",
 		)
 	}
@@ -372,6 +405,7 @@ class Catalogo(
 			estado = EstadoTitulo.DISPONIBLE,
 			progreso = if (seguir && duracion > 0 && posicion > 0) (posicion.toFloat() / duracion).coerceIn(0f, 1f) else null,
 			item = item,
+			etiqueta = etiquetas[item.id].takeIf { !seguir },
 			sobrelinea = when {
 				episodio -> listOfNotNull(codigo, item.name).joinToString(" ")
 				tipo == TipoTitulo.SERIE -> "Serie"
@@ -410,7 +444,102 @@ class Catalogo(
 			val tipo = if (item.type == BaseItemKind.SERIES) TipoTitulo.SERIE else TipoTitulo.PELICULA
 			claveSeerr(tipo, item.tmdb())?.let { it to item }
 		}.toMap()
+		etiquetas = intentar { cargarEtiquetas(items) }.getOrDefault(emptyMap())
 		return items
+	}
+
+	private suspend fun cargarEtiquetas(items: List<BaseItemDto>): Map<UUID, String> {
+		val desde = LocalDateTime.now().minusDays(DIAS_NUEVO)
+		val capitulos = withContext(Dispatchers.IO) {
+			api.itemsApi.getItems(
+				recursive = true,
+				includeItemTypes = setOf(BaseItemKind.EPISODE),
+				fields = setOf(ItemFields.DATE_CREATED),
+				sortBy = setOf(ItemSortBy.DATE_CREATED),
+				sortOrder = setOf(SortOrder.DESCENDING),
+				isMissing = false,
+				enableImages = false,
+				enableTotalRecordCount = false,
+				limit = MAX_NUEVOS,
+			).content.items
+		}.filter { it.dateCreated?.isAfter(desde) == true }.groupBy { it.seriesId }
+		return items.mapNotNull { item ->
+			val nuevos = capitulos[item.id].orEmpty()
+			val texto = when {
+				item.dateCreated?.isAfter(desde) == true -> if (item.type == BaseItemKind.SERIES) "Serie nueva" else "Recién agregada"
+				nuevos.any { it.indexNumber == 1 && (it.parentIndexNumber ?: 0) > 1 } -> "Nueva temporada"
+				nuevos.size > 1 -> "Nuevos episodios"
+				nuevos.size == 1 -> "Nuevo episodio"
+				else -> null
+			}
+			texto?.let { item.id to it }
+		}.toMap()
+	}
+
+	/**
+	 * The most watched titles of the day.
+	 */
+	private suspend fun top(tipos: List<TipoTitulo>): List<Titulo> = (1..PAGINAS_TOP)
+		.flatMap { resultados("discover/trending?page=$it") }
+		.mapNotNull { datos -> TipoTitulo.entries.firstOrNull { it.ruta == datos.texto("mediaType") }?.let { deSeerr(datos, it) } }
+		.filter { it.tipo in tipos && it.estado != EstadoTitulo.SIN_ESTRENAR && it.estado != EstadoTitulo.AGENDADO && it.clave !in gustos.rechazados }
+		.distinctBy { it.clave }
+		.take(CANTIDAD_TOP)
+		.mapIndexed { indice, titulo -> titulo.copy(puesto = indice + 1, etiqueta = null) }
+
+	suspend fun recomendados(tipo: TipoTitulo, tmdb: Int): List<Titulo> = resultados("${tipo.ruta}/$tmdb/recommendations?page=1")
+		.mapNotNull { deSeerr(it, tipo) }
+		.filter { it.clave !in gustos.rechazados }
+
+	private suspend fun ultimosVistos(): List<BaseItemDto> = withContext(Dispatchers.IO) {
+		api.itemsApi.getItems(
+			recursive = true,
+			includeItemTypes = setOf(BaseItemKind.MOVIE, BaseItemKind.EPISODE),
+			filters = setOf(ItemFilter.IS_PLAYED),
+			sortBy = setOf(ItemSortBy.DATE_PLAYED),
+			sortOrder = setOf(SortOrder.DESCENDING),
+			enableImages = false,
+			enableTotalRecordCount = false,
+			limit = MAX_NUEVOS,
+		).content.items
+	}
+
+	/**
+	 * Rows with recommendations, based on what was liked and watched last.
+	 */
+	private suspend fun porque(tipos: List<TipoTitulo>): List<Fila> = coroutineScope {
+		val vistos = intentar { ultimosVistos() }.getOrDefault(emptyList())
+			.mapNotNull { visto -> biblioteca.entries.firstOrNull { it.value.id == (visto.seriesId ?: visto.id) } }
+			.distinctBy { it.key }
+			.map { Triple("Porque viste", it.key, it.value.name.orEmpty()) }
+		val gustados = gustos.gustados.map { Triple("Porque te gustó", it.clave, it.nombre) }
+		val elegidos = (vistos.take(MAX_VISTOS) + gustados.take(MAX_GUSTADOS))
+			.distinctBy { it.second }
+			.filter { (_, clave) -> clave !in gustos.rechazados && tipos.any { clave.startsWith("${it.ruta}:") } }
+		elegidos.map { (texto, clave, nombre) ->
+			async {
+				val tipo = TipoTitulo.entries.first { clave.startsWith("${it.ruta}:") }
+				val tmdb = clave.substringAfter(':').toIntOrNull() ?: return@async null
+				val titulos = recomendados(tipo, tmdb)
+				Fila("porque-$clave", "$texto $nombre", titulos).takeIf { titulos.size >= MIN_RECOMENDADOS }
+			}
+		}.awaitAll().filterNotNull()
+	}
+
+	/**
+	 * Something from the library that was not watched yet, ready to be played.
+	 */
+	suspend fun sorpresa(): Pair<Titulo, BaseItemDto>? {
+		if (biblioteca.isEmpty()) cargarBiblioteca()
+		val opciones = biblioteca.filter { (clave, item) -> item.userData?.played != true && clave !in gustos.rechazados }.values.shuffled()
+		for (item in opciones.take(MAX_INTENTOS)) {
+			val video = if (item.type == BaseItemKind.MOVIE) item else withContext(Dispatchers.IO) {
+				api.tvShowsApi.getNextUp(seriesId = item.id, limit = 1).content.items.firstOrNull()
+					?: api.tvShowsApi.getEpisodes(seriesId = item.id, isMissing = false, limit = 1).content.items.firstOrNull()
+			}
+			if (video != null) return deJellyfin(item) to video
+		}
+		return null
 	}
 
 	private suspend fun seguirViendo(): List<Titulo> = coroutineScope {
@@ -422,7 +551,7 @@ class Catalogo(
 		}
 		val primeros = empezados.await()
 		val series = primeros.mapNotNull { it.seriesId }.toSet()
-		(primeros + siguientes.await().filter { it.seriesId !in series }).map { deJellyfin(it, seguir = true) }
+		(primeros + siguientes.await().filter { it.seriesId !in series }).filterNot(gustos::oculto).map { deJellyfin(it, seguir = true) }
 	}
 
 	private suspend fun miLista(): List<Titulo> = withContext(Dispatchers.IO) {
@@ -518,7 +647,8 @@ class Catalogo(
 
 		suspend fun agregar(clave: String, titulo: String, titulos: List<Titulo>, verMas: Boolean = false) {
 			if (titulos.isEmpty()) return
-			filas += conservar(Fila(clave, titulo, titulos.distinctBy { it.clave }, verMas))
+			val visibles = titulos.filter { it.estado == EstadoTitulo.DISPONIBLE || it.clave !in gustos.rechazados }
+			filas += conservar(Fila(clave, titulo, visibles.distinctBy { it.clave }, verMas))
 			emit(filas.toList())
 		}
 
@@ -568,9 +698,11 @@ class Catalogo(
 		} else {
 			if (plataformas != null) {
 				val region = "watchRegion=${plataformas.region}&sortBy=popularity.desc"
+				agregar(TOP, "Top 10 de hoy", top(tipos))
 				agregar("novedades", "Novedades", mezclar(emptyList(), descubrir(tipos, ocultos) { tipo ->
 					"watchProviders=${plataformas.todas}&$region&${desde(tipo, hoy.minusMonths(6))}"
 				}), verMas = true)
+				for (fila in porque(tipos)) agregar(fila.clave, fila.titulo, fila.titulos)
 				for (plataforma in plataformas.lista) {
 					agregar(plataforma.clave, "En ${plataforma.nombre}", mezclar(emptyList(), descubrir(tipos, ocultos) { tipo ->
 						when {

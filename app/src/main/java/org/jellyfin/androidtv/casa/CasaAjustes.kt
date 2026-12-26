@@ -38,6 +38,8 @@ import org.jellyfin.androidtv.ui.base.list.ListSection
 import org.jellyfin.androidtv.ui.settings.composable.SettingsColumn
 import org.koin.compose.koinInject
 
+private const val LARGO_NOMBRE = 24
+
 @Composable
 fun CasaAjustes() {
 	val casa = koinInject<CasaApi>()
@@ -50,6 +52,7 @@ fun CasaAjustes() {
 	var clave by remember { mutableStateOf("") }
 	var habitacion by remember { mutableStateOf(casa.habitacion) }
 	var modoLuces by remember { mutableStateOf(casa.modoLuces) }
+	var nombreApp by remember { mutableStateOf(casa.nombreApp) }
 	var actualizado by remember { mutableStateOf<String?>(null) }
 	var modoPrevia by remember { mutableStateOf(casa.modoPrevia) }
 	var inicioNuevo by remember { mutableStateOf(casa.inicioNuevo) }
@@ -148,6 +151,7 @@ fun CasaAjustes() {
 		}
 
 		item { ListSection(headingContent = { Text("Pantalla de inicio") }) }
+		item { Campo("Nombre de la app", nombreApp, { nombreApp = it.take(LARGO_NOMBRE); casa.nombreApp = nombreApp }, KeyboardType.Text) }
 		item {
 			ListButton(
 				headingContent = { Text("Actualizar catálogo") },
