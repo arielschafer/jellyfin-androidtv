@@ -45,10 +45,12 @@ L_=lambda t:print('LOG '+t,re.findall(r'(?:TrailerFrag[^:]*: |CONSOLE|START u0).
 
 for i in range(3): k(U,w=.4)
 
-k(U,U,U,w=.5);k(D,w=1);shot('inicio',2);sh('input keyevent --longpress DPAD_CENTER');time.sleep(2);k(D,D,w=.6);k(O);shot('quitado',6)
-k(D,w=1);shot('etiquetas',1);k(U,w=1);k(R,R,w=.7);shot('elegido',1.5);k(O);shot('ficha',4);shot('fichavideo',7);k(D,D,w=.8);shot('fichaabajo',3);k(D,w=1);shot('elenco',2.5);k(R,R,w=.6);shot('elenco2',1);k(U,U,w=.9);shot('volver',2);k(U,U,w=.6);shot('iconos',1);k(R,R,w=.5);k(O);shot('gusta',2);k(R,w=.5);k(O);shot('nogusta',1.5);k(O);k(L,w=.4);k(B,w=3);shot('fin',6)
-for i in range(9): k(U,w=.4)
-for i in range(6): k(R,w=.4)
-shot('sorpresa',1);k(O);shot('sorpresa2',3);shot('sorpresa3',9)
+k(U,U,U,w=.5);k(D,w=1);shot('inicio',2);sh('input keyevent --longpress DPAD_CENTER');shot('menu',2);k(D,D,w=.7);k(O);shot('quitado',6)
+k(D,w=1.2);k(R,w=1);shot('elegido',1);k(O);shot('ficha',4);shot('video',5);shot('video2',4)
+for n in range(5): k(D,w=1);shot('baja%d'%n,2)
+k(R,R,w=.6);shot('actor',1)
+for n in range(4): k(U,w=1);shot('sube%d'%n,1.5)
+k(U,U,U,w=.6);shot('iconos',1);k(R,R,w=.5);k(O);shot('gusta',2);k(B,w=3);shot('fin',7)
+k(U,U,U,U,U,U,w=.5);k(R,R,R,R,R,R,w=.4);shot('sorpresa',1);k(O);shot('sorpresa2',3)
 print('LOG',re.findall(r'TRADUCTOR.*(?:largo|error).*',a('logcat','-d').decode(errors='replace'))[-40:],flush=True)
 open('salida/log.txt','w').write('\n'.join(l for l in a('logcat','-d').decode(errors='replace').splitlines() if re.search(r'FATAL|AndroidRuntime|jellyfin|TrailerFrag|chromium|TRADUCTOR|Casa|Catalogo| E ',l))[-60000:])
