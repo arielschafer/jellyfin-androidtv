@@ -288,15 +288,7 @@ class VivoFragment : Fragment() {
 			}
 		}
 
-		override fun onCues(cueGroup: CueGroup) {
-			if (opcion !is Opcion.Traducido) return
-			val texto = cueGroup.cues.mapNotNull { it.text?.toString() }.joinToString("\n").trim()
-			traduccion?.cancel()
-			if (texto.isEmpty() || !traductorListo) return mostrarPropio(null)
-			traduccion = viewLifecycleOwner.lifecycleScope.launch {
-				mostrarPropio(intentar { traductor?.traducir(texto) }.getOrNull() ?: texto)
-			}
-		}
+		override fun onCues(cueGroup: CueGroup) = traducir(cueGroup)
 
 		override fun onPlayerError(error: PlaybackException) {
 			Timber.w(error, "Unable to play unfinished download")
@@ -358,7 +350,18 @@ class VivoFragment : Fragment() {
 			val listo = intentar { nuevo.preparar() }.isSuccess
 			if (traductor !== nuevo) return@launch
 			traductorListo = listo
+			player?.let { traducir(it.currentCues) }
 			mostrarDelArchivo()
+		}
+	}
+
+	private fun traducir(cueGroup: CueGroup) {
+		if (opcion !is Opcion.Traducido) return
+		val texto = cueGroup.cues.mapNotNull { it.text?.toString() }.joinToString("\n").trim()
+		traduccion?.cancel()
+		if (texto.isEmpty() || !traductorListo) return mostrarPropio(null)
+		traduccion = viewLifecycleOwner.lifecycleScope.launch {
+			mostrarPropio(intentar { traductor?.traducir(texto) }.getOrNull() ?: texto)
 		}
 	}
 
