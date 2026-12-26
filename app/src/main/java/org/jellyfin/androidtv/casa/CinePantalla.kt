@@ -48,6 +48,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
@@ -302,9 +303,9 @@ fun CinePantalla(seccion: Seccion) {
 	LaunchedEffect(foco) {
 		if (conFoco || foco == null) return@LaunchedEffect
 		listState.scrollToItem(filas.indexOfFirst { it.clave == foco.first }.coerceAtLeast(0))
-		repeat(5) {
+		repeat(20) {
 			withFrameNanos { }
-			if (runCatching { focusRequester.requestFocus() }.isSuccess) {
+			if (runCatching { focusRequester.requestFocus(FocusDirection.Enter) }.getOrDefault(false)) {
 				conFoco = true
 				return@LaunchedEffect
 			}
@@ -321,8 +322,10 @@ fun CinePantalla(seccion: Seccion) {
 			.fillMaxSize()
 			.background(CasaColores.fondo)
 	) {
-		Fondo(hero)
-		hero?.let { Encabezado(it, Modifier.padding(start = MARGEN, top = 76.dp)) }
+		// Show something before the first card is focused
+		val visible = hero ?: filas.firstOrNull()?.titulos?.firstOrNull()
+		Fondo(visible)
+		visible?.let { Encabezado(it, Modifier.padding(start = MARGEN, top = 76.dp)) }
 
 		val vertical = rememberPosicionFija(ALTO_ENCABEZADO)
 		val horizontal = rememberPosicionFija(MARGEN)
@@ -411,7 +414,7 @@ fun Fondo(titulo: Titulo?) {
 				.align(Alignment.TopEnd)
 				.width(720.dp)
 				.height(405.dp)
-				.background(Brush.horizontalGradient(0f to CasaColores.fondo, 0.65f to Color.Transparent))
+				.background(Brush.horizontalGradient(0f to CasaColores.fondo, 0.35f to CasaColores.fondo.copy(alpha = 0.72f), 0.75f to Color.Transparent))
 				.background(Brush.verticalGradient(0f to CasaColores.fondo.copy(alpha = 0.75f), 0.3f to Color.Transparent, 0.55f to Color.Transparent, 1f to CasaColores.fondo))
 		)
 	}
