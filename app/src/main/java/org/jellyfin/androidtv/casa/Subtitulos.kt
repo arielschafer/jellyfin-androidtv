@@ -155,13 +155,27 @@ private class BuscadorSubtitulos(
 			nuevo = (esperar(video) - antes).firstOrNull()
 			if (nuevo != null) break
 		}
+		var automatico = false
+		if (nuevo == null && antes.isEmpty()) {
+			// Bazarr rejects translations made by a machine, but those are better than nothing
+			avisar("Buscando una traducción automática…")
+			nuevo = intentar {
+				llamar(video, "automatico")
+				(esperar(video) - antes).firstOrNull()
+			}.getOrNull()
+			automatico = nuevo != null
+		}
 		if (nuevo == null && antes.isEmpty()) throw SinSubtitulosException("No hay subtítulos en español para este video. Se puede traducir uno de otro idioma.")
 		if (nuevo == null) throw CasaException("No hay uno mejor que el que ya está. Se puede sincronizar")
 
 		avisar("Sincronizando con el audio…")
 		val sincronizado = sincronizarArchivo(video, nuevo)
 		usar(item, nuevo, avisar)
-		return if (sincronizado) "Subtítulo agregado y sincronizado" else "Subtítulo agregado"
+		return when {
+			automatico -> "Agregado. Es una traducción automática, puede tener errores"
+			sincronizado -> "Subtítulo agregado y sincronizado"
+			else -> "Subtítulo agregado"
+		}
 	}
 
 	private suspend fun actualizarJellyfin(item: BaseItemDto) = intentar {
