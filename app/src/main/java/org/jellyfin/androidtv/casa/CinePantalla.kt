@@ -400,6 +400,7 @@ fun CinePantalla(seccion: Seccion) {
 	}
 
 	LaunchedEffect(foco) {
+		timber.log.Timber.w("TRADUCTOR empieza $foco inicial $focoInicial conFoco $conFoco version $version $versionInicial")
 		if (conFoco || foco == null) return@LaunchedEffect
 		listState.scrollToItem(filas.indexOfFirst { it.clave == foco.first }.coerceAtLeast(0))
 		// The window can refuse focus while the app is starting, so keep trying until a card has focus or a button is used
@@ -409,7 +410,8 @@ fun CinePantalla(seccion: Seccion) {
 			withFrameNanos { }
 			if (!enfocado) {
 				firme = 0
-				runCatching { focusRequester.requestFocus(FocusDirection.Enter) }
+				val salio = runCatching { focusRequester.requestFocus(FocusDirection.Enter) }
+				timber.log.Timber.w("TRADUCTOR pido $foco -> $salio, enfocado $enfocado, lista ${listState.firstVisibleItemIndex} ${filas.take(3).map { it.clave }}")
 			}
 			delay(FOCUS_RETRY_DELAY)
 			if (enfocado && ++firme >= FOCO_FIRME) conFoco = true
@@ -423,6 +425,7 @@ fun CinePantalla(seccion: Seccion) {
 			.onPreviewKeyEvent {
 				// The key that closed the previous screen can be released in this one
 				if (it.type == KeyEventType.KeyDown) conFoco = true
+				timber.log.Timber.w("TRADUCTOR tecla ${it.key} ${it.type}")
 				false
 			}
 	) {
@@ -435,7 +438,7 @@ fun CinePantalla(seccion: Seccion) {
 				modifier = Modifier
 					.fillMaxSize()
 					.padding(top = 70.dp)
-					.onFocusChanged { enfocado = it.hasFocus }
+					.onFocusChanged { enfocado = it.hasFocus; timber.log.Timber.w("TRADUCTOR filas foco $it") }
 					.focusRestorer()
 					.focusGroup(),
 			) {
