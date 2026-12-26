@@ -137,6 +137,9 @@ dependencies {
 	implementation(libs.kotlinx.coroutines)
 	implementation(libs.kotlinx.serialization.json)
 
+	// Translate subtitles on the device
+	implementation(libs.mlkit.translate)
+
 	// Android(x)
 	implementation(libs.androidx.core)
 	implementation(libs.androidx.activity)

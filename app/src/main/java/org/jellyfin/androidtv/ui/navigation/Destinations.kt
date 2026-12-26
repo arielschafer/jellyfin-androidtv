@@ -3,6 +3,7 @@ package org.jellyfin.androidtv.ui.navigation
 import kotlinx.serialization.json.Json
 import org.jellyfin.androidtv.casa.CineFragment
 import org.jellyfin.androidtv.casa.DetalleFragment
+import org.jellyfin.androidtv.casa.EpisodiosFragment
 import org.jellyfin.androidtv.casa.Seccion
 import org.jellyfin.androidtv.casa.TipoTitulo
 import org.jellyfin.androidtv.casa.TrailerFragment
@@ -48,9 +49,16 @@ object Destinations {
 		putString(CineFragment.SECCION, seccion.name)
 	}
 
-	fun detalle(tipo: TipoTitulo, tmdb: Int) = fragmentDestination<DetalleFragment> {
+	fun detalle(tipo: TipoTitulo, tmdb: Int?, item: UUID? = null) = fragmentDestination<DetalleFragment> {
 		putString(DetalleFragment.TIPO, tipo.name)
-		putInt(DetalleFragment.TMDB, tmdb)
+		putInt(DetalleFragment.TMDB, tmdb ?: 0)
+		putString(DetalleFragment.ITEM, item?.toString())
+	}
+
+	fun episodios(tipo: TipoTitulo, tmdb: Int?, item: UUID?) = fragmentDestination<EpisodiosFragment> {
+		putString(DetalleFragment.TIPO, tipo.name)
+		putInt(DetalleFragment.TMDB, tmdb ?: 0)
+		putString(DetalleFragment.ITEM, item?.toString())
 	}
 
 	fun verTodo(fila: String, titulo: String, seccion: Seccion) = fragmentDestination<VerTodoFragment> {

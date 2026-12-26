@@ -1,20 +1,29 @@
 package org.jellyfin.androidtv.casa
 
+import android.content.Context
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.ViewGroup
 import android.widget.Toast
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -25,9 +34,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -36,203 +49,378 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.fragment.app.Fragment
 import androidx.fragment.compose.content
+import coil3.compose.AsyncImage
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.JsonObject
 import org.jellyfin.androidtv.R
+import org.jellyfin.androidtv.data.repository.ItemMutationRepository
 import org.jellyfin.androidtv.ui.base.CircularProgressIndicator
 import org.jellyfin.androidtv.ui.base.Icon
 import org.jellyfin.androidtv.ui.base.JellyfinTheme
 import org.jellyfin.androidtv.ui.base.Text
 import org.jellyfin.androidtv.ui.navigation.Destinations
 import org.jellyfin.androidtv.ui.navigation.NavigationRepository
+import org.jellyfin.sdk.model.api.BaseItemDto
+import org.jellyfin.sdk.model.api.MediaStreamType
+import org.jellyfin.sdk.model.serializer.toUUIDOrNull
 import org.koin.compose.koinInject
-import java.time.LocalDate
 
-private const val SEASON_AVAILABLE = 5
-private const val SEASON_PENDING = 2
-private const val SEASON_PARTIAL = 4
+private const val ANCHO_4K = 3000
+private const val ANCHO_HD = 1200
+private const val CANALES_7 = 8
+private const val CANALES_5 = 6
+val TEXTO_CLARO = Color(0xFFDEDAF0)
 
 class DetalleFragment : Fragment() {
 	companion object {
 		const val TIPO = "tipo"
 		const val TMDB = "tmdb"
+		const val ITEM = "item"
 	}
 
 	override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?) = content {
 		val tipo = TipoTitulo.entries.firstOrNull { it.name == arguments?.getString(TIPO) } ?: TipoTitulo.PELICULA
-		JellyfinTheme { DetallePantalla(tipo, arguments?.getInt(TMDB) ?: 0) }
+		JellyfinTheme {
+			DetallePantalla(tipo, arguments?.getInt(TMDB)?.takeIf { it > 0 }, arguments?.getString(ITEM)?.toUUIDOrNull())
+		}
 	}
 }
 
-private data class Temporada(val numero: Int, val capitulos: Int, val fecha: LocalDate?, val estado: Int) {
-	val disponible get() = estado == SEASON_AVAILABLE || estado == SEASON_PARTIAL
-	val pedida get() = estado in SEASON_PENDING until SEASON_PARTIAL
-	val sinEstrenar get() = fecha == null || fecha.isAfter(LocalDate.now())
-}
-
-private fun temporadas(datos: JsonObject): List<Temporada> {
-	val media = datos.objeto("mediaInfo")
-	val estados = media?.lista("seasons").orEmpty().associate { it.numero("seasonNumber") to (it.numero("status") ?: 0) }
-	val pedidas = media?.lista("requests").orEmpty().flatMap { it.lista("seasons") }.mapNotNull { it.numero("seasonNumber") }.toSet()
-	return datos.lista("seasons").mapNotNull { temporada ->
-		val numero = temporada.numero("seasonNumber")?.takeIf { it > 0 } ?: return@mapNotNull null
-		val estado = estados[numero] ?: 0
-		Temporada(
-			numero = numero,
-			capitulos = temporada.numero("episodeCount") ?: 0,
-			fecha = temporada.texto("airDate")?.fecha(),
-			estado = if (estado < SEASON_PENDING && numero in pedidas) SEASON_PENDING else estado,
-		)
+suspend fun pedirTemporada(context: Context, catalogo: Catalogo, ficha: Ficha, temporada: Int?, sinEstrenar: Boolean) {
+	val resultado = intentar { catalogo.descargar(ficha.tipo, ficha.tmdb ?: throw CasaException("Este título no está en Seerr"), temporada) }
+	val mensaje = when {
+		resultado.isFailure -> resultado.exceptionOrNull()?.mensajeCasa()
+		resultado.getOrDefault(false) && sinEstrenar -> "Se va a bajar cuando salga"
+		resultado.getOrDefault(false) -> "Descargando"
+		else -> "No se pudo pedir"
 	}
+	Toast.makeText(context, mensaje, Toast.LENGTH_LONG).show()
 }
 
 @Composable
-private fun DetallePantalla(tipo: TipoTitulo, tmdb: Int) {
-	val catalogo = koinInject<Catalogo>()
-	val navigation = koinInject<NavigationRepository>()
-	val context = LocalContext.current
-	val scope = rememberCoroutineScope()
-	val focusRequester = remember { FocusRequester() }
-
-	var datos by remember { mutableStateOf<JsonObject?>(null) }
+private fun DetallePantalla(tipo: TipoTitulo, tmdb: Int?, item: java.util.UUID?) {
+	val fichas = koinInject<Fichas>()
+	var ficha by remember { mutableStateOf(fichas.ultima(tipo, tmdb, item)) }
 	var error by remember { mutableStateOf<String?>(null) }
 	var intento by remember { mutableIntStateOf(0) }
-	var pidiendo by remember { mutableStateOf(false) }
 
 	LaunchedEffect(intento) {
-		intentar { catalogo.seerr("${tipo.ruta}/$tmdb") }
-			.onSuccess { datos = it }
-			.onFailure { error = it.mensajeCasa() }
+		intentar { fichas.cargar(tipo, tmdb, item).collect { ficha = it } }
+			.onFailure { error = if (item != null && it !is CasaException) "No hay conexión con Jellyfin" else it.mensajeCasa() }
 	}
-
-	val actual = datos
-	val titulo = remember(actual) { actual?.let { catalogo.deSeerr(it, tipo) } }
-	val trailer = remember(actual) { actual?.lista("videos")?.firstNotNullOfOrNull { it.texto("clave") } }
-	LaunchedEffect(titulo != null) { if (titulo != null) runCatching { focusRequester.requestFocus() } }
 
 	Box(
 		Modifier
 			.fillMaxSize()
 			.background(CasaColores.fondo)
 	) {
-		if (actual == null || titulo == null) {
-			Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-				if (error != null) Text(error.orEmpty(), color = CasaColores.textoSuave, fontSize = 16.sp)
-				else CircularProgressIndicator(Modifier.size(36.dp), color = CasaColores.violeta)
-			}
-			return@Box
-		}
-
-		Fondo(titulo.copy(fondo = titulo.fondo ?: actual.texto("backdropPath")?.let { "https://image.tmdb.org/t/p/w1280$it" }))
-
-		fun pedir(temporada: Int?, sinEstrenar: Boolean) {
-			if (pidiendo) return
-			pidiendo = true
-			scope.launch {
-				val resultado = intentar { catalogo.descargar(tipo, tmdb, temporada) }
-				val mensaje = when {
-					resultado.isFailure -> resultado.exceptionOrNull()?.mensajeCasa()
-					resultado.getOrDefault(false) && sinEstrenar -> "Se va a bajar cuando salga"
-					resultado.getOrDefault(false) -> "Descargando"
-					else -> "No se pudo pedir"
-				}
-				Toast.makeText(context, mensaje, Toast.LENGTH_LONG).show()
-				intento++
-				pidiendo = false
-			}
-		}
-
-		val listaTemporadas = if (tipo == TipoTitulo.SERIE) temporadas(actual) else emptyList()
-		val siguiente = listaTemporadas.firstOrNull { !it.disponible && !it.pedida }
-		val generos = actual.lista("genres").mapNotNull { it.texto("name") }.take(3).joinToString(", ")
-		val duracion = actual.numero("runtime")?.takeIf { it > 0 }?.let { if (it >= 60) "${it / 60} h ${it % 60} min" else "$it min" }
-		val fecha = (actual.texto("firstAirDate") ?: actual.texto("releaseDate"))?.fecha()
-
-		Column(
-			modifier = Modifier.padding(start = 42.dp, top = 84.dp, bottom = 24.dp),
-			verticalArrangement = Arrangement.spacedBy(12.dp),
-		) {
-			Column(Modifier.width(480.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-				Text(titulo.nombre, color = Color.White, fontSize = 36.sp, lineHeight = 39.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-				Text(
-					listOfNotNull(
-						fecha?.year?.toString(),
-						listaTemporadas.size.takeIf { it > 0 }?.let { if (it == 1) "1 temporada" else "$it temporadas" },
-						duracion,
-						generos.takeIf { it.isNotBlank() },
-					).joinToString("   "),
-					color = Color(0xFFDEDAF0),
-					fontSize = 14.sp,
-				)
-				if (titulo.estado != EstadoTitulo.DISPONIBLE && titulo.estado != EstadoTitulo.DESCARGABLE) {
-					Text(titulo.detalle, color = colorEstado(titulo), fontSize = 14.sp, fontWeight = FontWeight.Bold)
-				}
-				Text(
-					actual.texto("overview").orEmpty(),
-					color = Color(0xFFDEDAF0),
-					fontSize = 15.sp,
-					lineHeight = 21.sp,
-					maxLines = 5,
-					overflow = TextOverflow.Ellipsis,
-				)
-			}
-
-			Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-				val item = titulo.item
-				when {
-					item != null -> CasaBoton("Ver", { navigation.navigate(Destinations.itemDetails(item.id)) }, Modifier.focusRequester(focusRequester), R.drawable.ic_play)
-					titulo.estado == EstadoTitulo.DESCARGABLE -> CasaBoton(
-						texto = if (pidiendo) "Pidiendo…" else "Descargar",
-						onClick = { pedir(siguiente?.numero, false) },
-						modifier = Modifier.focusRequester(focusRequester),
-						icono = R.drawable.ic_casa_nube,
-					)
-					titulo.estado == EstadoTitulo.SIN_ESTRENAR -> CasaBoton(
-						texto = if (pidiendo) "Pidiendo…" else "Bajar cuando salga",
-						onClick = { pedir(siguiente?.numero ?: 1.takeIf { tipo == TipoTitulo.SERIE }, true) },
-						modifier = Modifier.focusRequester(focusRequester),
-						icono = R.drawable.ic_casa_calendario,
-					)
-					else -> CasaBoton("Actualizar", { intento++ }, Modifier.focusRequester(focusRequester))
-				}
-				if (trailer != null) CasaBoton("Tráiler", { navigation.navigate(Destinations.trailer(trailer)) }, icono = R.drawable.ic_trailer)
-				CasaBoton("Volver", { navigation.goBack() })
-			}
-
-			if (listaTemporadas.size > 1 || titulo.item != null && listaTemporadas.isNotEmpty()) {
-				Text("Temporadas", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 6.dp))
-				LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-					items(listaTemporadas, key = { it.numero }) { temporada ->
-						CasaBoton(onClick = {
-							when {
-								temporada.disponible && titulo.item != null -> navigation.navigate(Destinations.itemDetails(titulo.item.id))
-								!temporada.disponible && !temporada.pedida -> pedir(temporada.numero, temporada.sinEstrenar)
-							}
-						}) {
-							val icono = when {
-								temporada.disponible -> R.drawable.ic_check
-								temporada.pedida && temporada.sinEstrenar -> R.drawable.ic_casa_agendado
-								temporada.sinEstrenar -> R.drawable.ic_casa_calendario
-								else -> R.drawable.ic_casa_nube
-							}
-							Icon(painterResource(icono), contentDescription = null, modifier = Modifier.size(20.dp))
-							Column(Modifier.padding(start = 10.dp)) {
-								Text("Temporada ${temporada.numero}", fontWeight = FontWeight.Bold)
-								Text(
-									when {
-										temporada.disponible -> "Disponible"
-										temporada.pedida -> if (temporada.sinEstrenar) "Se baja sola" else "En camino"
-										temporada.fecha == null -> "Sin fecha"
-										temporada.sinEstrenar -> temporada.fecha.enTexto()
-										else -> "${temporada.capitulos} episodios"
-									},
-									fontSize = 12.sp,
-								)
-							}
-						}
-					}
-				}
-			}
+		val actual = ficha
+		if (actual != null) FichaContenido(actual, actualizar = { intento++ })
+		else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+			if (error != null) Text(error.orEmpty(), color = CasaColores.textoSuave, fontSize = 16.sp)
+			else CircularProgressIndicator(Modifier.size(36.dp), color = CasaColores.violeta)
 		}
 	}
+}
+
+@Composable
+private fun FichaContenido(ficha: Ficha, actualizar: () -> Unit) {
+	val focusRequester = remember { FocusRequester() }
+	val siguiente = ficha.siguiente
+
+	// The window can refuse focus while the screen opens
+	LaunchedEffect(Unit) {
+		repeat(5) {
+			if (runCatching { focusRequester.requestFocus() }.getOrDefault(false)) return@LaunchedEffect
+			delay(60)
+		}
+	}
+
+	AsyncImage(
+		model = ficha.fondo,
+		contentDescription = null,
+		contentScale = ContentScale.Crop,
+		modifier = Modifier.fillMaxSize(),
+	)
+	Box(
+		Modifier
+			.fillMaxSize()
+			.background(Brush.horizontalGradient(0f to CasaColores.fondo.copy(alpha = 0.96f), 0.36f to CasaColores.fondo.copy(alpha = 0.8f), 0.68f to Color.Transparent))
+			.background(Brush.verticalGradient(0.7f to Color.Transparent, 1f to CasaColores.fondo.copy(alpha = 0.7f)))
+	)
+
+	Column(
+		modifier = Modifier
+			.fillMaxHeight()
+			.padding(start = 42.dp, top = 30.dp, bottom = 24.dp)
+			.width(420.dp),
+	) {
+		TituloFicha(ficha, 34)
+		Row(
+			modifier = Modifier.padding(top = 10.dp),
+			horizontalArrangement = Arrangement.spacedBy(8.dp),
+			verticalAlignment = Alignment.CenterVertically,
+		) {
+			Text(resumenDatos(ficha), color = TEXTO_CLARO, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+			if (siguiente != null) Calidad(siguiente)
+		}
+
+		val episodio = siguiente?.takeIf { ficha.tipo == TipoTitulo.SERIE && (it.avance() != null || (it.indexNumber ?: 1) > 1 || (it.parentIndexNumber ?: 1) > 1) }
+		if (episodio != null) Text(
+			episodio.name.orEmpty(),
+			color = Color.White,
+			fontSize = 16.sp,
+			fontWeight = FontWeight.Bold,
+			maxLines = 1,
+			overflow = TextOverflow.Ellipsis,
+			modifier = Modifier.padding(top = 10.dp),
+		)
+		Text(
+			(episodio?.overview ?: ficha.titulo.resumen).ifBlank { ficha.datos?.texto("overview").orEmpty() },
+			color = TEXTO_CLARO,
+			fontSize = 15.sp,
+			lineHeight = 20.sp,
+			maxLines = 4,
+			overflow = TextOverflow.Ellipsis,
+			modifier = Modifier.padding(top = if (episodio != null) 2.dp else 10.dp),
+		)
+		novedad(ficha)?.let {
+			Text(it, color = if (ficha.item == null) colorEstado(ficha.titulo) else Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 10.dp))
+		}
+
+		if (ficha.item != null) Iconos(ficha, ficha.item, Modifier.padding(top = 12.dp))
+		Spacer(Modifier.height(14.dp))
+		Acciones(ficha, focusRequester, actualizar)
+	}
+}
+
+@Composable
+fun TituloFicha(ficha: Ficha, tamano: Int) {
+	val alto = (tamano * 2.4f).dp
+	val ancho = (tamano * 9f).dp
+	if (ficha.titulo.logo != null) AsyncImage(
+		model = rememberImagen(ficha.titulo.logo, ancho, alto),
+		contentDescription = ficha.titulo.nombre,
+		contentScale = ContentScale.Fit,
+		alignment = Alignment.BottomStart,
+		modifier = Modifier.size(ancho, alto),
+	) else Text(
+		ficha.titulo.nombre,
+		color = Color.White,
+		fontSize = tamano.sp,
+		lineHeight = (tamano * 1.1f).sp,
+		fontWeight = FontWeight.Bold,
+		maxLines = 2,
+		overflow = TextOverflow.Ellipsis,
+	)
+}
+
+private fun minutos(total: Int) = if (total >= 60) "${total / 60} h ${total % 60} min" else "$total min"
+
+fun resumenDatos(ficha: Ficha, corto: Boolean = false): String {
+	val datos = ficha.datos
+	val temporadas = ficha.temporadas.filter { it.numero > 0 && it.capitulos > 0 && !it.sinEstrenar }.ifEmpty { ficha.temporadas }
+	val ticks = ficha.item?.runTimeTicks?.takeIf { ficha.tipo == TipoTitulo.PELICULA }
+	val genero = ficha.item?.genres?.firstOrNull() ?: datos?.lista("genres")?.firstOrNull()?.texto("name")
+	return listOfNotNull(
+		(ficha.item?.productionYear ?: (datos?.texto("firstAirDate") ?: datos?.texto("releaseDate"))?.fecha()?.year)?.toString(),
+		genero.takeIf { !corto },
+		when {
+			temporadas.isEmpty() -> null
+			temporadas.size == 1 -> temporadas.first().capitulos.takeIf { it > 0 }?.let { if (it == 1) "1 episodio" else "$it episodios" }
+			else -> "${temporadas.size} temporadas"
+		},
+		ticks?.let { minutos((it / 600_000_000L).toInt()) } ?: datos?.numero("runtime")?.takeIf { it > 0 }?.let(::minutos),
+		ficha.item?.officialRating,
+	).joinToString("  •  ")
+}
+
+private fun novedad(ficha: Ficha): String? {
+	if (ficha.item == null) return ficha.titulo.detalle.takeIf { ficha.titulo.estado != EstadoTitulo.DESCARGABLE }
+	val ultima = ficha.temporadas.filter { it.propios.isNotEmpty() }.maxOfOrNull { it.numero } ?: return null
+	val nueva = ficha.temporadas.firstOrNull { it.numero > ultima } ?: return null
+	return when {
+		nueva.pedida && !nueva.sinEstrenar -> "Temporada ${nueva.numero}: en camino"
+		!nueva.sinEstrenar -> "Temporada ${nueva.numero}: ya se puede descargar"
+		nueva.fecha != null -> "Temporada ${nueva.numero}: llega el ${nueva.fecha.enTexto()}"
+		else -> "Es oficial: llega otra temporada"
+	}
+}
+
+@Composable
+private fun Calidad(item: BaseItemDto) {
+	val streams = item.mediaSources?.firstOrNull()?.mediaStreams ?: item.mediaStreams.orEmpty()
+	val ancho = streams.firstOrNull { it.type == MediaStreamType.VIDEO }?.width ?: 0
+	val canales = streams.filter { it.type == MediaStreamType.AUDIO }.maxOfOrNull { it.channels ?: 0 } ?: 0
+	val etiquetas = listOfNotNull(
+		if (ancho >= ANCHO_4K) "4K" else if (ancho >= ANCHO_HD) "HD" else null,
+		if (canales >= CANALES_7) "7.1" else if (canales >= CANALES_5) "5.1" else null,
+	)
+	for (etiqueta in etiquetas) Text(
+		etiqueta,
+		color = Color.White,
+		fontSize = 11.sp,
+		fontWeight = FontWeight.Bold,
+		modifier = Modifier
+			.border(1.dp, Color.White.copy(alpha = 0.6f), RoundedCornerShape(4.dp))
+			.padding(horizontal = 5.dp, vertical = 1.dp),
+	)
+	if (streams.any { it.type == MediaStreamType.SUBTITLE }) {
+		Icon(painterResource(R.drawable.ic_subtitles), contentDescription = "Tiene subtítulos", tint = Color.White, modifier = Modifier.size(18.dp))
+	}
+}
+
+/**
+ * Small actions, the name is only shown for the focused one.
+ */
+@Composable
+fun Iconos(ficha: Ficha, item: BaseItemDto, modifier: Modifier = Modifier) {
+	val mutation = koinInject<ItemMutationRepository>()
+	val navigation = koinInject<NavigationRepository>()
+	val catalogo = koinInject<Catalogo>()
+	val scope = rememberCoroutineScope()
+	var enLista by remember(item) { mutableStateOf(item.userData?.isFavorite == true) }
+	var visto by remember(item) { mutableStateOf(item.userData?.played == true) }
+	var nombre by remember { mutableStateOf("") }
+
+	Row(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+		val textoLista = if (enLista) "Quitar de Mi lista" else "Agregar a Mi lista"
+		BotonIcono(if (enLista) R.drawable.ic_check else R.drawable.ic_add, textoLista, { nombre = if (it) "lista" else "" }) {
+			scope.launch {
+				intentar { mutation.setFavorite(item.id, !enLista) }.onSuccess {
+					enLista = it.isFavorite
+					catalogo.vencerMiCine()
+				}
+			}
+		}
+		val textoVisto = if (visto) "Marcar como no vista" else "Marcar como vista"
+		if (ficha.tipo == TipoTitulo.PELICULA) BotonIcono(if (visto) R.drawable.ic_unwatch else R.drawable.ic_watch, textoVisto, { nombre = if (it) "visto" else "" }) {
+			scope.launch { intentar { mutation.setPlayed(item.id, !visto) }.onSuccess { visto = it.played } }
+		}
+		BotonIcono(R.drawable.ic_more, "Más opciones", { nombre = if (it) "mas" else "" }) { navigation.navigate(Destinations.itemDetails(item.id)) }
+		Text(
+			when (nombre) {
+				"lista" -> textoLista
+				"visto" -> textoVisto
+				"mas" -> "Más opciones"
+				else -> ""
+			},
+			color = Color.White,
+			fontSize = 13.sp,
+			fontWeight = FontWeight.Bold,
+			maxLines = 1,
+			modifier = Modifier.padding(start = 6.dp),
+		)
+	}
+}
+
+@Composable
+private fun BotonIcono(@DrawableRes icono: Int, texto: String, onFocus: (Boolean) -> Unit, onClick: () -> Unit) {
+	var focused by remember { mutableStateOf(false) }
+	Box(
+		modifier = Modifier
+			.size(36.dp)
+			.background(if (focused) Color.White else Color.Transparent, CircleShape)
+			.onFocusChanged {
+				if (focused != it.isFocused) {
+					focused = it.isFocused
+					onFocus(it.isFocused)
+				}
+			}
+			.clickable(remember { MutableInteractionSource() }, indication = null, onClick = onClick),
+		contentAlignment = Alignment.Center,
+	) {
+		Icon(painterResource(icono), contentDescription = texto, tint = if (focused) CasaColores.fondo else Color.White, modifier = Modifier.size(22.dp))
+	}
+}
+
+@Composable
+private fun Acciones(ficha: Ficha, focusRequester: FocusRequester, actualizar: () -> Unit) {
+	val navigation = koinInject<NavigationRepository>()
+	val catalogo = koinInject<Catalogo>()
+	val fichas = koinInject<Fichas>()
+	val context = LocalContext.current
+	val scope = rememberCoroutineScope()
+	var pidiendo by remember { mutableStateOf(false) }
+
+	fun pedir(temporada: Int?, sinEstrenar: Boolean) {
+		if (pidiendo) return
+		pidiendo = true
+		scope.launch {
+			pedirTemporada(context, catalogo, ficha, temporada, sinEstrenar)
+			actualizar()
+			pidiendo = false
+		}
+	}
+
+	val primero = Modifier.focusRequester(focusRequester)
+	val siguiente = ficha.siguiente
+	val serie = ficha.tipo == TipoTitulo.SERIE
+	val falta = ficha.temporadas.firstOrNull { !it.disponible && !it.pedida }
+
+	when {
+		siguiente != null -> {
+			val progreso = siguiente.avance()
+			val codigo = if (serie) " T${siguiente.parentIndexNumber ?: 1}: E${siguiente.indexNumber ?: 1}" else ""
+			Accion((if (progreso != null) "Reanudar" else "Reproducir") + codigo, R.drawable.ic_play, primero, progreso) { fichas.reproducir(context, siguiente) }
+			if (progreso != null) Accion("Ver desde el inicio", R.drawable.ic_loop) { fichas.reproducirDesdeElInicio(context, siguiente) }
+		}
+
+		ficha.titulo.estado == EstadoTitulo.DESCARGABLE -> Accion(
+			when {
+				pidiendo -> "Pidiendo…"
+				serie && ficha.temporadas.size > 1 && falta != null -> "Descargar temporada ${falta.numero}"
+				else -> "Descargar"
+			},
+			R.drawable.ic_casa_nube,
+			primero,
+		) { pedir(if (serie) falta?.numero ?: 1 else null, false) }
+
+		ficha.titulo.estado == EstadoTitulo.SIN_ESTRENAR -> Accion(if (pidiendo) "Pidiendo…" else "Bajar cuando salga", R.drawable.ic_casa_calendario, primero) {
+			pedir(if (serie) falta?.numero ?: 1 else null, true)
+		}
+
+		else -> Accion("Actualizar", R.drawable.ic_loop, primero, onClick = actualizar)
+	}
+	if (serie && ficha.temporadas.isNotEmpty()) Accion("Episodios y más", R.drawable.ic_tv_guide) {
+		navigation.navigate(Destinations.episodios(ficha.tipo, ficha.tmdb, ficha.item?.id))
+	}
+	ficha.trailers.firstOrNull()?.let { trailer ->
+		Accion("Tráiler", R.drawable.ic_trailer) { navigation.navigate(Destinations.trailer(trailer.clave)) }
+	}
+}
+
+@Composable
+private fun Accion(texto: String, @DrawableRes icono: Int, modifier: Modifier = Modifier, progreso: Float? = null, onClick: () -> Unit) {
+	var focused by remember { mutableStateOf(false) }
+	val color = if (focused) CasaColores.fondo else Color.White
+	Row(
+		modifier = modifier
+			.width(360.dp)
+			.height(38.dp)
+			.background(if (focused) Color.White else Color.Transparent, CircleShape)
+			.onFocusChanged { focused = it.isFocused }
+			.clickable(remember { MutableInteractionSource() }, indication = null, onClick = onClick)
+			.padding(horizontal = 14.dp),
+		verticalAlignment = Alignment.CenterVertically,
+	) {
+		Icon(painterResource(icono), contentDescription = null, tint = color, modifier = Modifier.size(20.dp))
+		Text(texto, color = color, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 12.dp).weight(1f))
+		if (progreso != null) BarraProgreso(progreso, Modifier.width(60.dp), if (focused) Color(0xFFD0CDD8) else Color.White.copy(alpha = 0.35f))
+	}
+}
+
+@Composable
+fun BarraProgreso(progreso: Float, modifier: Modifier = Modifier, pista: Color = Color.White.copy(alpha = 0.35f)) = Box(
+	modifier
+		.height(3.dp)
+		.clip(CircleShape)
+		.background(pista)
+) {
+	Box(
+		Modifier
+			.fillMaxWidth(progreso.coerceIn(0f, 1f))
+			.height(3.dp)
+			.background(CasaColores.violeta)
+	)
 }

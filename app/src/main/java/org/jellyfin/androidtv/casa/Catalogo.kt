@@ -147,6 +147,13 @@ class Catalogo(
 	var ultimoGenero: String? = null
 	var ultimosResultados: List<Titulo> = emptyList()
 
+	/**
+	 * Load the personal rows again the next time they are shown.
+	 */
+	fun vencerMiCine() {
+		cargadas.remove(Seccion.MI_CINE)
+	}
+
 	fun ultimas(seccion: Seccion) = ultimas[seccion].orEmpty()
 
 	suspend fun olvidar() = mutex.withLock {
@@ -327,6 +334,8 @@ class Catalogo(
 			},
 		)
 	}
+
+	fun fondoGrande(item: BaseItemDto) = (item.itemBackdropImages.firstOrNull() ?: item.parentBackdropImages.firstOrNull())?.getUrl(api, maxWidth = 1280)
 
 	private fun BaseItemDto.tmdb() = providerIds?.get("Tmdb")?.toIntOrNull()
 

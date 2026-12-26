@@ -140,7 +140,7 @@ class CineFragment : Fragment() {
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun rememberPosicionFija(posicion: Dp): BringIntoViewSpec {
+fun rememberPosicionFija(posicion: Dp): BringIntoViewSpec {
 	val pixeles = with(LocalDensity.current) { posicion.toPx() }
 	return remember(pixeles) {
 		object : BringIntoViewSpec {
@@ -240,13 +240,8 @@ fun rememberAbrirTitulo(): Pair<(Titulo) -> Unit, (Titulo) -> Unit> {
 		when {
 			item == null -> if (titulo.tipo != null && titulo.tmdb != null) navigation.navigate(Destinations.detalle(titulo.tipo, titulo.tmdb))
 			item.type == BaseItemKind.COLLECTION_FOLDER || item.type == BaseItemKind.USER_VIEW -> navigation.navigate(Destinations.libraryBrowser(item))
-			titulo.progreso != null && item.type.sePuedeReproducir() -> playback.retrieveAndPlay(
-				itemIds = listOf(item.id),
-				shuffle = false,
-				position = item.userData?.playbackPositionTicks,
-				index = 0,
-				context = context,
-			)
+			item.type == BaseItemKind.EPISODE || titulo.progreso != null && item.type.sePuedeReproducir() -> playback.retrieveAndPlay(item.id, false, context)
+			titulo.tipo != null -> navigation.navigate(Destinations.detalle(titulo.tipo, titulo.tmdb, item.id))
 			else -> navigation.navigate(Destinations.itemDetails(item.id))
 		}
 	}
@@ -254,7 +249,8 @@ fun rememberAbrirTitulo(): Pair<(Titulo) -> Unit, (Titulo) -> Unit> {
 		val item = titulo.item
 		when {
 			titulo.estado == EstadoTitulo.DESCARGABLE || titulo.estado == EstadoTitulo.SIN_ESTRENAR -> scope.launch { pedirTitulo(context, catalogo, titulo) }
-			titulo.tipo == TipoTitulo.SERIE && titulo.tmdb != null -> navigation.navigate(Destinations.detalle(titulo.tipo, titulo.tmdb))
+			item?.type == BaseItemKind.EPISODE && item.seriesId != null -> navigation.navigate(Destinations.detalle(TipoTitulo.SERIE, null, item.seriesId))
+			item != null && titulo.tipo != null -> navigation.navigate(Destinations.detalle(titulo.tipo, titulo.tmdb, item.id))
 			item != null && titulo.tipo == null -> navigation.navigate(Destinations.itemDetails(item.id))
 			else -> Unit
 		}

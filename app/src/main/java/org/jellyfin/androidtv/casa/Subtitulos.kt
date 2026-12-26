@@ -1,6 +1,7 @@
 package org.jellyfin.androidtv.casa
 
 import android.content.Context
+import android.util.Base64
 import android.view.Gravity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -29,6 +30,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.jellyfin.androidtv.ui.base.CircularProgressIndicator
@@ -37,19 +39,29 @@ import org.jellyfin.androidtv.ui.playback.PlaybackController
 import org.jellyfin.androidtv.ui.playback.reiniciarConSubtitulo
 import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.extensions.itemRefreshApi
+import org.jellyfin.sdk.api.client.extensions.subtitleApi
+import org.jellyfin.sdk.api.client.extensions.userApi
 import org.jellyfin.sdk.api.client.extensions.userLibraryApi
 import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.MediaStream
 import org.jellyfin.sdk.model.api.MediaStreamType
 import org.jellyfin.sdk.model.api.MetadataRefreshMode
+import org.jellyfin.sdk.model.api.UploadSubtitleDto
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
+import java.net.URL
 
 private const val POLL = 3_000L
 private const val BAZARR_TIMEOUT = 150_000L
 private const val JELLYFIN_TIMEOUT = 100_000L
 private val IDIOMAS = listOf("ea", "es")
+private val IDIOMAS_TRADUCIBLES = mapOf("en" to "inglés", "fr" to "francés", "pt" to "portugués", "it" to "italiano")
+
+/**
+ * There are no subtitles in Spanish, but they could be translated.
+ */
+private class SinSubtitulosException(mensaje: String) : Exception(mensaje)
 
 private data class ArchivoSubtitulo(val idioma: String, val path: String, val peso: Int) {
 	val nombre get() = path.substringAfterLast('/')
@@ -120,16 +132,7 @@ private class BuscadorSubtitulos(
 		var stream = subtitulosJellyfin(item).buscar()
 		if (stream == null) {
 			avisar("Agregándolo a Jellyfin…")
-			// Only allowed for some users, otherwise the server will find the new file by itself
-			intentar {
-				withContext(Dispatchers.IO) {
-					api.itemRefreshApi.refreshItem(
-						itemId = item.id,
-						metadataRefreshMode = MetadataRefreshMode.DEFAULT,
-						imageRefreshMode = MetadataRefreshMode.NONE,
-					)
-				}
-			}
+			actualizarJellyfin(item)
 			val limite = System.currentTimeMillis() + JELLYFIN_TIMEOUT
 			while (stream == null && System.currentTimeMillis() < limite) {
 				delay(POLL)
@@ -152,15 +155,103 @@ private class BuscadorSubtitulos(
 			nuevo = (esperar(video) - antes).firstOrNull()
 			if (nuevo != null) break
 		}
-		if (nuevo == null) throw CasaException(
-			if (antes.isEmpty()) "No hay subtítulos en español para este video"
-			else "No hay uno mejor que el que ya está. Se puede sincronizar"
-		)
+		if (nuevo == null && antes.isEmpty()) throw SinSubtitulosException("No hay subtítulos en español para este video. Se puede traducir uno de otro idioma.")
+		if (nuevo == null) throw CasaException("No hay uno mejor que el que ya está. Se puede sincronizar")
 
 		avisar("Sincronizando con el audio…")
 		val sincronizado = sincronizarArchivo(video, nuevo)
 		usar(item, nuevo, avisar)
 		return if (sincronizado) "Subtítulo agregado y sincronizado" else "Subtítulo agregado"
+	}
+
+	private suspend fun actualizarJellyfin(item: BaseItemDto) = intentar {
+		// Only allowed for some users, otherwise the server will find the new file by itself
+		withContext(Dispatchers.IO) {
+			api.itemRefreshApi.refreshItem(
+				itemId = item.id,
+				metadataRefreshMode = MetadataRefreshMode.DEFAULT,
+				imageRefreshMode = MetadataRefreshMode.NONE,
+			)
+		}
+	}
+
+	private suspend fun subtitulos(item: BaseItemDto): List<MediaStream> = withContext(Dispatchers.IO) {
+		api.userLibraryApi.getItem(itemId = item.id).content
+	}.mediaSources.orEmpty()
+		.firstOrNull { it.id == controller.currentMediaSource?.id }
+		?.mediaStreams.orEmpty()
+		.filter { it.type == MediaStreamType.SUBTITLE }
+
+	// Prefer English, most translations are better when they start from it
+	private suspend fun traducible(item: BaseItemDto) = subtitulos(item)
+		.filter { it.isTextSubtitleStream && !it.isForced && idiomaTraducible(it.language) != null }
+		.minByOrNull { if (idiomaTraducible(it.language) == "en") 0 else 1 }
+
+	/**
+	 * Translates a subtitle in another language, which is downloaded first when the video doesn't have one.
+	 */
+	suspend fun traducir(avisar: (String) -> Unit): String {
+		val item = controller.currentlyPlayingItem ?: throw CasaException("No hay un video en reproducción")
+		val fuente = requireNotNull(controller.currentMediaSource?.id) { "Missing media source" }
+		avisar("Buscando un subtítulo para traducir…")
+
+		val policy = withContext(Dispatchers.IO) { api.userApi.getCurrentUser().content }.policy
+		if (policy != null && !policy.isAdministrator && !policy.enableSubtitleManagement) {
+			throw CasaException("Falta un permiso. En Jellyfin, el usuario de la tele tiene que poder administrar subtítulos")
+		}
+
+		var original = traducible(item)
+		if (original == null) {
+			val video = datosVideo(item)
+			suspend fun descargado() = (llamar(video, "estado")["fuentes"] as? JsonArray).orEmpty().isNotEmpty()
+
+			var hay = descargado()
+			if (!hay) for ((codigo, nombre) in IDIOMAS_TRADUCIBLES) {
+				avisar("Buscando un subtítulo en $nombre…")
+				llamar(video, "buscar", codigo)
+				esperar(video)
+				hay = descargado()
+				if (hay) break
+			}
+			if (!hay) throw CasaException("No hay subtítulos de este video en ningún idioma")
+
+			avisar("Agregándolo a Jellyfin…")
+			actualizarJellyfin(item)
+			val limite = System.currentTimeMillis() + JELLYFIN_TIMEOUT
+			while (original == null && System.currentTimeMillis() < limite) {
+				delay(POLL)
+				original = traducible(item)
+			}
+		}
+		if (original == null) throw CasaException("Jellyfin todavía no ve el subtítulo original. Probá de nuevo en unos minutos")
+
+		val url = api.subtitleApi.getSubtitleUrl(item.id, fuente, original.index, "srt")
+		val texto = withContext(Dispatchers.IO) { URL(url).openStream().use { it.readBytes().decodeToString() } }
+		val traducido = Traductor.traducir(texto, requireNotNull(idiomaTraducible(original.language)), avisar)
+
+		avisar("Agregándolo a Jellyfin…")
+		val antes = subtitulos(item).mapNotNull { it.path }.toSet()
+		withContext(Dispatchers.IO) {
+			api.subtitleApi.uploadSubtitle(
+				itemId = item.id,
+				data = UploadSubtitleDto(
+					language = "spa",
+					format = "srt",
+					isForced = false,
+					isHearingImpaired = false,
+					data = Base64.encodeToString(traducido.encodeToByteArray(), Base64.NO_WRAP),
+				),
+			)
+		}
+		var nuevo: MediaStream? = null
+		val limite = System.currentTimeMillis() + JELLYFIN_TIMEOUT
+		while (nuevo == null && System.currentTimeMillis() < limite) {
+			delay(POLL)
+			nuevo = subtitulos(item).firstOrNull { it.isExternal && it.path != null && it.path !in antes && it.language in listOf("spa", "es") }
+		}
+		if (nuevo == null) throw CasaException("Quedó traducido, pero Jellyfin todavía no lo ve. Va a aparecer en unos minutos")
+		if (controller.currentlyPlayingItem?.id == item.id) controller.reiniciarConSubtitulo(nuevo)
+		return "Subtítulo traducido y agregado"
 	}
 
 	private suspend fun sincronizarArchivo(video: Map<String, JsonPrimitive>, archivo: ArchivoSubtitulo) = intentar {
@@ -196,6 +287,7 @@ private fun SubtitulosContenido(buscador: BuscadorSubtitulos, cerrar: () -> Unit
 	val scope = rememberCoroutineScope()
 	val focusRequester = remember { FocusRequester() }
 	var trabajando by remember { mutableStateOf(false) }
+	var traducible by remember { mutableStateOf(false) }
 	var mensaje by remember { mutableStateOf("El video sigue mientras tanto. Puede tardar un par de minutos.") }
 
 	LaunchedEffect(trabajando) { if (!trabajando) runCatching { focusRequester.requestFocus() } }
@@ -204,7 +296,13 @@ private fun SubtitulosContenido(buscador: BuscadorSubtitulos, cerrar: () -> Unit
 		if (trabajando) return
 		trabajando = true
 		scope.launch {
-			mensaje = intentar { block { mensaje = it } }.fold({ it }, { it.mensajeCasa() })
+			mensaje = intentar { block { mensaje = it } }.fold(
+				{ it },
+				{ error ->
+					traducible = error is SinSubtitulosException
+					if (error is SinSubtitulosException) error.message.orEmpty() else error.mensajeCasa()
+				},
+			)
 			trabajando = false
 		}
 	}
@@ -223,7 +321,8 @@ private fun SubtitulosContenido(buscador: BuscadorSubtitulos, cerrar: () -> Unit
 			Text(mensaje, color = CasaColores.textoSuave, fontSize = 14.sp)
 		}
 		if (!trabajando) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-			CasaBoton("Buscar en español", { trabajo(buscador::buscar) }, Modifier.focusRequester(focusRequester))
+			if (traducible) CasaBoton("Traducir al español", { trabajo(buscador::traducir) }, Modifier.focusRequester(focusRequester))
+			else CasaBoton("Buscar en español", { trabajo(buscador::buscar) }, Modifier.focusRequester(focusRequester))
 			CasaBoton("Sincronizar el actual", { trabajo(buscador::sincronizar) })
 			CasaBoton("Cerrar", cerrar)
 		}
