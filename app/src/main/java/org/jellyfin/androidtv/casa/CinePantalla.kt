@@ -90,6 +90,9 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.fragment.app.Fragment
 import androidx.fragment.compose.content
 import coil3.SingletonImageLoader
@@ -363,8 +366,16 @@ fun CinePantalla(seccion: Seccion) {
 	var enfocado by remember(seccion) { mutableStateOf(false) }
 	var conFoco by remember(seccion) { mutableStateOf(false) }
 
-	// The position to focus, stays the same for the whole lifetime of the screen
-	val focoInicial = remember(seccion) { catalogo.ultimoFoco[seccion] }
+	// The same view can be used again when going back from a video, nobody gives the focus back in that case
+	var vuelta by remember(seccion) { mutableIntStateOf(0) }
+	val lifecycle = LocalLifecycleOwner.current.lifecycle
+	LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+		conFoco = false
+		vuelta++
+	}
+
+	// The position to focus, stays the same while the screen is visible
+	val focoInicial = remember(seccion, vuelta) { catalogo.ultimoFoco[seccion] }
 
 	val version by catalogo.version.collectAsState()
 	val versionInicial = remember(seccion) { version }
@@ -399,7 +410,7 @@ fun CinePantalla(seccion: Seccion) {
 		runCatching { focusRequester.requestFocus(FocusDirection.Enter) }
 	}
 
-	LaunchedEffect(foco) {
+	LaunchedEffect(foco, vuelta) {
 		if (conFoco || foco == null) return@LaunchedEffect
 		listState.scrollToItem(filas.indexOfFirst { it.clave == foco.first }.coerceAtLeast(0))
 		// The window can refuse focus while the app is starting, so keep trying until a card has focus or a button is used
@@ -407,6 +418,7 @@ fun CinePantalla(seccion: Seccion) {
 		var firme = 0
 		while (!conFoco) {
 			withFrameNanos { }
+			if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) break
 			if (!enfocado) {
 				firme = 0
 				runCatching { focusRequester.requestFocus(FocusDirection.Enter) }
