@@ -237,7 +237,8 @@ private fun EpisodiosContenido(ficha: Ficha, actualizar: () -> Unit) {
 	}
 
 	// Start at the episode to continue with, or at the season when there is nothing to play
-	LaunchedEffect(Unit) {
+	LaunchedEffect(listo, ficha.siguiente == null) {
+		if (!listo && ficha.siguiente != null) delay(1_500)
 		repeat(12) {
 			if (conFoco) return@LaunchedEffect
 			delay(50)
