@@ -83,6 +83,10 @@ class CasaApi(context: Context) {
 		get() = ModoLuces.entries.firstOrNull { it.name == preferences.getString("luces", null) } ?: ModoLuces.PREGUNTAR
 		set(value) = preferences.edit { putString("luces", value.name) }
 
+	var modoPrevia: ModoPrevia
+		get() = ModoPrevia.entries.firstOrNull { it.name == preferences.getString("previa", null) } ?: ModoPrevia.CON_SONIDO
+		set(value) = preferences.edit { putString("previa", value.name) }
+
 	var inicioNuevo: Boolean
 		get() = preferences.getBoolean("inicio_nuevo", true)
 		set(value) = preferences.edit { putBoolean("inicio_nuevo", value) }

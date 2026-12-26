@@ -42,7 +42,13 @@ class TrailerFragment : Fragment() {
 
 	@SuppressLint("SetJavaScriptEnabled")
 	override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
-		val layout = FrameLayout(requireContext()).apply {
+		// The web view has no height of its own, so always use the whole screen
+		val layout = object : FrameLayout(requireContext()) {
+			override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) = super.onMeasure(
+				MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.EXACTLY),
+				MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(heightMeasureSpec), MeasureSpec.EXACTLY),
+			)
+		}.apply {
 			setBackgroundColor(android.graphics.Color.BLACK)
 			isFocusable = true
 			isFocusableInTouchMode = true

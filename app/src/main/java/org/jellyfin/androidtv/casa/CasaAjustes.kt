@@ -50,6 +50,7 @@ fun CasaAjustes() {
 	var clave by remember { mutableStateOf("") }
 	var habitacion by remember { mutableStateOf(casa.habitacion) }
 	var modoLuces by remember { mutableStateOf(casa.modoLuces) }
+	var modoPrevia by remember { mutableStateOf(casa.modoPrevia) }
 	var inicioNuevo by remember { mutableStateOf(casa.inicioNuevo) }
 	var estado by remember { mutableStateOf<String?>(null) }
 	var conectando by remember { mutableStateOf(false) }
@@ -129,6 +130,18 @@ fun CasaAjustes() {
 				onClick = {
 					modoLuces = modo
 					casa.modoLuces = modo
+				},
+			)
+		}
+
+		item { ListSection(headingContent = { Text("Adelanto en video al quedarse en una tarjeta") }) }
+		items(ModoPrevia.entries) { modo ->
+			ListButton(
+				headingContent = { Text(modo.texto) },
+				trailingContent = { RadioButton(checked = modoPrevia == modo) },
+				onClick = {
+					modoPrevia = modo
+					casa.modoPrevia = modo
 				},
 			)
 		}
