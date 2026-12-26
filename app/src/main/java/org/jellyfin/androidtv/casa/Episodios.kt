@@ -154,7 +154,9 @@ private fun EpisodiosContenido(ficha: Ficha, actualizar: () -> Unit) {
 	val context = LocalContext.current
 	val scope = rememberCoroutineScope()
 
-	var seleccion by remember { mutableIntStateOf(ficha.siguiente?.parentIndexNumber ?: ficha.temporadas.firstOrNull()?.numero ?: TRAILERS) }
+	var seleccion by remember { mutableIntStateOf(ficha.siguiente?.parentIndexNumber
+		?: ficha.descargas.mapNotNull { it.temporada }.minOrNull()?.takeIf { bajando -> ficha.temporadas.any { it.numero == bajando } }
+		?: ficha.temporadas.firstOrNull()?.numero ?: TRAILERS) }
 	var enfocada by remember { mutableIntStateOf(seleccion) }
 	val capitulos = remember { mutableStateMapOf<Int, List<Capitulo>>() }
 	val temporada = ficha.temporadas.firstOrNull { it.numero == seleccion }
