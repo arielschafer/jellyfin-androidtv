@@ -167,6 +167,7 @@ private fun resumenDescargas(descargas: List<Descarga>): Descarga? {
 	return Descarga(null, null, descargas.map { it.progreso }.average().toFloat(), descargas.mapNotNull { it.faltan }.maxOrNull())
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun FichaContenido(ficha: Ficha, actualizar: () -> Unit) {
 	val focusRequester = remember { FocusRequester() }
@@ -574,7 +575,7 @@ fun BarraProgreso(progreso: Float, modifier: Modifier = Modifier, pista: Color =
 
 private data class Actor(val nombre: String, val personaje: String, val foto: String?)
 
-private fun JsonObject.actor() = Actor(
+private fun JsonObject.actor(): Actor? = Actor(
 	nombre = texto("nombre") ?: return null,
 	personaje = texto("personaje").orEmpty(),
 	foto = texto("foto")?.let { "https://image.tmdb.org/t/p/w185$it" },
