@@ -147,8 +147,11 @@ class CineFragment : Fragment() {
 		val navigation = koinInject<NavigationRepository>()
 		BackHandler { navigation.navigate(Destinations.home, replace = true) }
 		JellyfinTheme {
-			if (seccion == Seccion.BUSCAR) BuscarPantalla()
-			else CinePantalla(seccion)
+			when (seccion) {
+				Seccion.BUSCAR -> BuscarPantalla()
+				Seccion.DESCARGANDO -> DescargandoPantalla()
+				else -> CinePantalla(seccion)
+			}
 		}
 	}
 }
