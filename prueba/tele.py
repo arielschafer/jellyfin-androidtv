@@ -42,7 +42,7 @@ F=lambda:[tuple(map(int,re.search(r'bounds="\[(\d+),(\d+)\]',x).groups())) for x
 L_=lambda t:print('LOG '+t,re.findall(r'(?:TrailerFrag[^:]*: |CONSOLE|START u0).{0,230}',a('logcat','-d').decode(errors='replace'))[-14:],flush=True)
 for i in range(3): k(U,w=.5)
 k(R);k(O);shot('series',9)
-k(O);time.sleep(6);shot('ficha',1);k(D,D,D,D,D);k(U);k(O);shot('episodios',5);k(D);shot('episodios-d',1.5);k(L);k(D);shot('t2',3);k(R);shot('t2-lista',2);k(L);k(D,D,D);shot('trailers',2);k(R);k(O);shot('trailer',9)
+k(O);time.sleep(6);shot('ficha',1);[k(D) for _ in range(2 if 'Reanudar' in dump() else 1)];k(O);shot('episodios',5);k(D);shot('episodios-d',1.5);k(L);k(D);shot('t2',3);k(R);shot('t2-lista',2);k(L);k(D,D,D);shot('trailers',2);k(R);k(O);shot('trailer',9)
 print('LOG',re.findall(r'(?:TRAILERX|CONSOLE).{0,200}',a('logcat','-d').decode(errors='replace'))[-14:],flush=True);shot('trailer2',6)
 sh(f'am force-stop {PK}');sh(f'am start -n {PK}/org.jellyfin.androidtv.ui.startup.StartupActivity');shot('denuevo',14)
 k(D,D);k(*[R]*26,w=.12);shot('vermas',2);k(O);shot('vertodo',8);k(D,D,R);shot('vertodo-d',2);k(D,D,D,D,D);shot('vertodo-m',3);k(B);shot('vuelta-vm',4)
