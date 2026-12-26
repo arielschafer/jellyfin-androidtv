@@ -29,6 +29,8 @@ class TrailerFragment : Fragment() {
 	companion object {
 		const val VIDEO = "video"
 		private const val SEEK_SECONDS = 10
+		private const val SIN_RESPUESTA = -1
+		private const val ESPERA_MS = 12_000
 		private const val ORIGEN = "https://${BuildConfig.APPLICATION_ID}"
 		private const val YOUTUBE_TV = "com.google.android.youtube.tv"
 		private val VIDEO_REGEX = Regex("[A-Za-z0-9_-]{11}")
@@ -47,7 +49,8 @@ class TrailerFragment : Fragment() {
 			setOnKeyListener { _, keyCode, event -> onKey(keyCode, event) }
 		}
 
-		val video = arguments?.getString(VIDEO)?.takeIf { it.matches(VIDEO_REGEX) }
+		val videos = arguments?.getString(VIDEO).orEmpty().split(',').filter { it.matches(VIDEO_REGEX) }
+		val video = videos.firstOrNull()
 		if (video == null) {
 			layout.post { cerrar() }
 			return layout
@@ -64,7 +67,7 @@ class TrailerFragment : Fragment() {
 					// Serve the page as a normal website, YouTube refuses to play videos in pages without a real address
 					override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest) =
 						if (request.url.toString() != "$ORIGEN/trailer") null
-						else WebResourceResponse("text/html", "utf-8", pagina(video).byteInputStream())
+						else WebResourceResponse("text/html", "utf-8", pagina(videos).byteInputStream())
 				}
 				if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true)
 				addJavascriptInterface(Puente(video), "Puente")
@@ -75,7 +78,7 @@ class TrailerFragment : Fragment() {
 		} catch (@Suppress("TooGenericExceptionCaught") err: RuntimeException) {
 			// Thrown when the device has no web view
 			Timber.w(err, "Unable to create web view")
-			layout.post { abrirAfuera(video) }
+			layout.post { abrirAfuera(video, "Esta tele no puede mostrar el reproductor") }
 		}
 		return layout
 	}
@@ -126,8 +129,9 @@ class TrailerFragment : Fragment() {
 		navigationRepository.goBack()
 	}
 
-	private fun abrirAfuera(video: String) {
+	private fun abrirAfuera(video: String, motivo: String) {
 		if (cerrado || !isAdded) return
+		Toast.makeText(requireContext(), "$motivo. Abriendo YouTube…", Toast.LENGTH_LONG).show()
 		val url = "https://www.youtube.com/watch?v=$video".toUri()
 		val abierto = listOf(
 			Intent(Intent.ACTION_VIEW, url).setPackage(YOUTUBE_TV),
@@ -145,28 +149,31 @@ class TrailerFragment : Fragment() {
 		}
 
 		@JavascriptInterface
-		fun aviso(mensaje: String) { android.util.Log.i("TRAILERX", mensaje) }
+		fun aviso(mensaje: String) = Timber.i("YouTube %s", mensaje)
 
 		@JavascriptInterface
 		fun error(codigo: Int) {
-			android.util.Log.w("TRAILERX", "error $codigo"); Timber.w("YouTube error %d", codigo)
-			view?.post { abrirAfuera(video) }
+			Timber.w("YouTube error %d", codigo)
+			view?.post { abrirAfuera(video, if (codigo == SIN_RESPUESTA) "El reproductor no respondió" else "YouTube no lo permite (error $codigo)") }
 		}
 	}
 
-	private fun pagina(video: String) = """
+	// Tries all videos before giving up, some owners don't allow to play them in other apps
+	private fun pagina(videos: List<String>) = """
 		<!doctype html>
 		<html><head><meta name="viewport" content="width=device-width"><meta name="referrer" content="strict-origin-when-cross-origin">
 		<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}#v{width:100%;height:100%;border:0}</style></head>
 		<body><div id="v"></div><script>
-		var p,hosts=['https://www.youtube.com','https://www.youtube-nocookie.com'],n=0;
+		var p,videos='${videos.joinToString(",")}'.split(','),n=0,anda=false,fin=false;
+		function falla(c){if(!fin){fin=true;Puente.error(c)}}
+		setTimeout(function(){if(!anda)falla($SIN_RESPUESTA)},$ESPERA_MS+4000*videos.length);
 		function onYouTubeIframeAPIReady(){
-			p=new YT.Player('v',{host:hosts[n],width:'100%',height:'100%',videoId:'$video',
-				playerVars:{autoplay:1,controls:0,rel:0,playsinline:1,fs:0,disablekb:1,iv_load_policy:3,hl:'es',cc_lang_pref:'es',cc_load_policy:1,origin:location.origin,widget_referrer:location.origin},
+			p=new YT.Player('v',{width:'100%',height:'100%',videoId:videos[n],
+				playerVars:{autoplay:1,controls:0,rel:0,playsinline:1,fs:0,disablekb:1,iv_load_policy:3,hl:'es',cc_lang_pref:'es',cc_load_policy:1,origin:location.origin},
 				events:{onReady:function(e){e.target.playVideo()},
-					onStateChange:function(e){Puente.aviso('state '+e.data+' '+hosts[n]);if(e.data===0)Puente.fin()},
-					onError:function(e){Puente.aviso('error '+e.data+' '+hosts[n]+' '+document.referrer+' '+location.href);if(++n<hosts.length){p.destroy();document.body.insertAdjacentHTML('afterbegin','<div id="v"></div>');onYouTubeIframeAPIReady()}else Puente.error(e.data)}}});
+					onStateChange:function(e){Puente.aviso('state '+e.data);if(e.data===1)anda=true;if(e.data===0&&anda)Puente.fin()},
+					onError:function(e){Puente.aviso('error '+e.data+' '+videos[n]);if(++n<videos.length)p.loadVideoById(videos[n]);else falla(e.data)}}});
 		}
-		</script><script src="https://www.youtube.com/iframe_api" onerror="Puente.error(0)"></script></body></html>
+		</script><script src="https://www.youtube.com/iframe_api" onerror="falla(0)"></script></body></html>
 	""".trimIndent()
 }

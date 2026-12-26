@@ -81,9 +81,23 @@ data class Titulo(
 
 data class Fila(val clave: String, val titulo: String, val titulos: List<Titulo>, val verMas: Boolean = false)
 
-private data class Plataforma(val nombre: String, val id: Int, val red: Int?)
+/**
+ * A streaming platform. Those that don't exist in this country have no [id], only the network that makes their series.
+ */
+private data class Plataforma(val nombre: String, val id: Int?, val red: Int?) {
+	val clave get() = if (id != null) "plataforma-$id" else "red-$red"
+}
+
+private const val NETFLIX = 8
+private val PRIMERAS = listOf(Plataforma("Netflix", NETFLIX, 213))
+private val ULTIMAS = listOf(
+	Plataforma("Crunchyroll", 283, 1112),
+	Plataforma("Hulu", null, 453),
+	Plataforma("AMC", null, 174),
+)
+
 private data class Plataformas(val region: String, val lista: List<Plataforma>, val excluir: List<Int>) {
-	val todas get() = lista.joinToString("%7C") { it.id.toString() }
+	val todas get() = lista.mapNotNull { it.id }.joinToString("%7C")
 }
 
 private data class Genero(val nombre: String, val serie: Int?, val pelicula: Int?, val palabras: List<String>)
@@ -207,8 +221,10 @@ class Catalogo(
 		val datos = casa.script("cine_plataformas")
 		Plataformas(
 			region = datos.texto("region") ?: "AR",
-			lista = datos.lista("plataformas").mapNotNull { Plataforma(it.texto("nombre") ?: return@mapNotNull null, it.numero("id") ?: return@mapNotNull null, it.numero("red")) },
-			excluir = (datos["excluir"] as? kotlinx.serialization.json.JsonArray).orEmpty().mapNotNull { it.toString().toIntOrNull() },
+			lista = datos.lista("plataformas")
+				.mapNotNull { Plataforma(it.texto("nombre") ?: return@mapNotNull null, it.numero("id") ?: return@mapNotNull null, it.numero("red")) }
+				.let { lista -> (PRIMERAS + lista + ULTIMAS).distinctBy { it.clave } },
+			excluir = (datos["excluir"] as? kotlinx.serialization.json.JsonArray).orEmpty().mapNotNull { it.toString().toIntOrNull() } - NETFLIX,
 		).also { plataformas = it }
 	}
 
@@ -521,8 +537,12 @@ class Catalogo(
 					"watchProviders=${plataformas.todas}&$region&${desde(tipo, hoy.minusMonths(6))}"
 				}), verMas = true)
 				for (plataforma in plataformas.lista) {
-					agregar("plataforma-${plataforma.id}", "En ${plataforma.nombre}", mezclar(emptyList(), descubrir(tipos, ocultos) { tipo ->
-						"watchProviders=${plataforma.id}&$region&${desde(tipo, hoy.minusYears(3))}"
+					agregar(plataforma.clave, "En ${plataforma.nombre}", mezclar(emptyList(), descubrir(tipos, ocultos) { tipo ->
+						when {
+							plataforma.id != null -> "watchProviders=${plataforma.id}&$region&${desde(tipo, hoy.minusYears(3))}"
+							tipo == TipoTitulo.SERIE -> "network=${plataforma.red}&sortBy=popularity.desc&${desde(tipo, hoy.minusYears(6))}"
+							else -> null
+						}
 					}), verMas = true)
 				}
 				if (TipoTitulo.SERIE in tipos) {
@@ -591,6 +611,7 @@ class Catalogo(
 				async {
 					val filtro = when {
 						fila == "novedades" -> "watchProviders=${plataformas.todas}&$region&${desde(tipo, LocalDate.now().minusMonths(6))}"
+						fila.startsWith("red-") -> "network=${fila.substringAfter('-')}&sortBy=popularity.desc".takeIf { tipo == TipoTitulo.SERIE }
 						fila.startsWith("plataforma-") -> "watchProviders=${fila.substringAfter('-')}&$region"
 						genero != null -> (if (tipo == TipoTitulo.SERIE) genero.serie else genero.pelicula)
 							?.let { "genre=$it&watchProviders=${plataformas.todas}&$region" }
