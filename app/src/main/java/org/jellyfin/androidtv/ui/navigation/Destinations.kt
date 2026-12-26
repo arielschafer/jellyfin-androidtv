@@ -68,10 +68,11 @@ object Destinations {
 		putString(VerTodoFragment.SECCION, seccion.name)
 	}
 
-	fun vivo(direccion: String, nombre: String, detalle: String) = fragmentDestination<VivoFragment> {
+	fun vivo(direccion: String, nombre: String, detalle: String, origen: String) = fragmentDestination<VivoFragment> {
 		putString(VivoFragment.DIRECCION, direccion)
 		putString(VivoFragment.NOMBRE, nombre)
 		putString(VivoFragment.DETALLE, detalle)
+		putString(VivoFragment.ORIGEN, origen)
 	}
 
 	fun trailer(video: String) = fragmentDestination<TrailerFragment> {

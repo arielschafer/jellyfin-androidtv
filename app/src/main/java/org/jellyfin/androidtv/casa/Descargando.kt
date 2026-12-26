@@ -255,7 +255,7 @@ fun DescargandoPantalla() {
 					detenida = detenida,
 					ocupada = ocupada == bajada.hash,
 					requester = primero.takeIf { bajada.hash == visibles.first().hash },
-					onVer = { bajada.vivo?.let { navigation.navigate(Destinations.vivo(it.url, bajada.nombre, bajada.detalle)) } },
+					onVer = { bajada.vivo?.let { navigation.navigate(Destinations.vivo(it.url, bajada.nombre, bajada.detalle, bajada.origen)) } },
 					onCambiar = { ejecutar(if (detenida) "seguir" else "detener", bajada) },
 					onEliminar = { ejecutar("eliminar", bajada) },
 				)

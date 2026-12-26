@@ -44,6 +44,7 @@ L_=lambda t:print('LOG '+t,re.findall(r'(?:TrailerFrag[^:]*: |CONSOLE|START u0).
 
 
 for i in range(3): k(U,w=.4)
-k(R,R,R,R,w=.5);k(O);shot('desc',9);k(L,w=1);shot('ver',1);k(O);shot('vivo1',3);shot('vivo2',8);k(D);shot('sub',1.5);k(D);shot('sub2',1.5);k(R,R,R,R,R,R,R,w=.4);shot('salto',1.5);k(O);shot('pausa',7);k(O);shot('sigue',8);k(B);shot('vuelta',5)
+k(R,R,R,R,w=.5);k(O);shot('desc',9);k(L,w=1);k(O);shot('trad0',2);shot('trad1',6);shot('trad2',3);shot('trad3',3);shot('subdivx',9);shot('subdivx2',3);k(U);shot('ajuste',1);k(R,R,R,R,w=.3);shot('ajuste2',1);k(O);shot('listo',2)
+k(D);shot('c1',1.2);k(D);shot('c2',2.5);k(D);shot('c3',1.2);k(D);shot('c4',1.2);k(B);shot('vuelta',4)
 print('LOG',re.findall(r'TRADUCTOR.*(?:largo|error).*',a('logcat','-d').decode(errors='replace'))[-40:],flush=True)
 open('salida/log.txt','w').write('\n'.join(l for l in a('logcat','-d').decode(errors='replace').splitlines() if re.search(r'FATAL|AndroidRuntime|jellyfin|TrailerFrag|chromium|TRADUCTOR|Casa|Catalogo| E ',l))[-60000:])
