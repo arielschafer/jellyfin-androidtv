@@ -45,8 +45,18 @@ L_=lambda t:print('LOG '+t,re.findall(r'(?:TrailerFrag[^:]*: |CONSOLE|START u0).
 
 for i in range(3): k(U,w=.4)
 
-k(U,U,U,w=.5);k(D,w=1);shot('inicio',2);k(O);shot('luces',9);k(O);shot('entra',3);shot('siguiente',3);shot('o1',4);shot('o2',2);shot('o3',2);shot('o4',1);k(O);shot('omitido',3)
-k(R,R,R,R,R,R,R,w=.12);shot('creditos',5);shot('creditos2',2);k(B);shot('descartado',3);k(B);shot('salida',5)
-k(D,w=2);k(O);shot('ficha',9);k(B);shot('vuelta',4);k(D,w=2);shot('abajo',1)
+k(U,U,U,w=.5);k(D,w=1);shot('inicio',2);k(D,w=2);shot('traducido',20)
+k(U,U,w=.6);sh('input keyevent '+'DPAD_RIGHT '*8);shot('menu',1);k(D,w=1)
+k(D,D,D,D,w=.8);shot('fila1',1);k(D,w=1);shot('fila2',1);sh('input keyevent --longpress DPAD_UP');shot('subir',3)
+k(D,D,D,w=1);sh('input keyevent --longpress DPAD_CENTER');shot('calidad',2);k(B,w=1)
+for n in range(12):
+    k(D,w=1)
+    if n in (0,1,2,3,5,7,9,11): shot('mas%d'%n,.6)
+sh('input keyevent --longpress DPAD_UP');k(D,D,D,D,D,D,w=1);shot('antesplat',.5);sh('input keyevent '+'DPAD_RIGHT '*26);shot('vermas',2);k(O);shot('plat',9);k(D,D,w=1);shot('plat2',2);sh('input keyevent --longpress DPAD_UP');shot('plat3',2);k(B,w=3)
+sh('input keyevent --longpress DPAD_UP');k(D,w=2);k(O);shot('luces',9);k(O,w=2);k(D,D,w=.7);k(O);shot('subs',2);k(D,w=.6);shot('subs2',.5);k(O);shot('estilo',2);k(D,D,w=.6);k(O);k(R,w=.6);k(D,w=.6);k(O);shot('estilo2',1);k(B,B,w=.8)
+k(D,D,w=.6);sh('input keyevent '+'DPAD_RIGHT '*5);shot('boton',.5);k(O);shot('dormir',2);k(B,B,w=.8)
+sh('input keyevent '+'DPAD_RIGHT '*170);shot('salto',1);shot('final',6);k(B,w=2);k(B,w=1);shot('conservar',4);k(B,w=1);shot('despues',2)
+sh(f'am force-stop {PK}');sh('screenrecord --time-limit 12 /sdcard/i.mp4 > /dev/null 2>&1 &');time.sleep(1);sh(f'am start -a android.intent.action.MAIN -c android.intent.category.LEANBACK_LAUNCHER -n {PK}/org.jellyfin.androidtv.ui.startup.StartupActivity');time.sleep(14)
+a('pull','/sdcard/i.mp4','salida/i.mp4')
 print('LOG',re.findall(r'TRADUCTOR.*(?:largo|error).*',a('logcat','-d').decode(errors='replace'))[-40:],flush=True)
 open('salida/log.txt','w').write('\n'.join(l for l in a('logcat','-d').decode(errors='replace').splitlines() if re.search(r'FATAL|AndroidRuntime|jellyfin|TrailerFrag|chromium|TRADUCTOR|Casa|Catalogo| E ',l))[-60000:])

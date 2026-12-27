@@ -111,8 +111,8 @@ class DetalleFragment : Fragment() {
 	}
 }
 
-suspend fun pedirTemporada(context: Context, catalogo: Catalogo, ficha: Ficha, temporada: Int?, sinEstrenar: Boolean) {
-	val resultado = intentar { catalogo.descargar(ficha.tipo, ficha.tmdb ?: throw CasaException("Este título no está en Seerr"), temporada) }
+suspend fun pedirTemporada(context: Context, catalogo: Catalogo, ficha: Ficha, temporada: Int?, sinEstrenar: Boolean, calidad: Calidad) {
+	val resultado = intentar { catalogo.descargar(ficha.tipo, ficha.tmdb ?: throw CasaException("Este título no está en Seerr"), temporada, calidad) }
 	val mensaje = when {
 		resultado.isFailure -> resultado.exceptionOrNull()?.mensajeCasa()
 		resultado.getOrDefault(false) && sinEstrenar -> "Se va a bajar cuando salga"
@@ -278,7 +278,7 @@ private fun FichaPrincipal(ficha: Ficha, focusRequester: FocusRequester, actuali
 
 		val episodio = siguiente?.takeIf { ficha.tipo == TipoTitulo.SERIE && (it.avance() != null || (it.indexNumber ?: 1) > 1 || (it.parentIndexNumber ?: 1) > 1) }
 		if (episodio != null) Text(
-			episodio.name.orEmpty(),
+			textoEnCastellano(episodio.name.orEmpty(), contexto = episodio.overview.orEmpty()),
 			color = Color.White,
 			fontSize = 16.sp,
 			fontWeight = FontWeight.Bold,
@@ -287,7 +287,7 @@ private fun FichaPrincipal(ficha: Ficha, focusRequester: FocusRequester, actuali
 			modifier = Modifier.padding(top = 10.dp),
 		)
 		Text(
-			(episodio?.overview ?: ficha.titulo.resumen).ifBlank { ficha.datos?.texto("overview").orEmpty() },
+			textoEnCastellano((episodio?.overview ?: ficha.titulo.resumen).ifBlank { ficha.datos?.texto("overview").orEmpty() }),
 			color = TEXTO_CLARO,
 			fontSize = 15.sp,
 			lineHeight = 20.sp,
@@ -362,8 +362,11 @@ private fun novedad(ficha: Ficha): String? {
 	val ultima = ficha.temporadas.filter { it.propios.isNotEmpty() }.maxOfOrNull { it.numero } ?: return null
 	val nueva = ficha.temporadas.firstOrNull { it.numero > ultima } ?: return null
 	return when {
-		nueva.pedida && !nueva.sinEstrenar -> "Temporada ${nueva.numero}: en camino"
+		nueva.pedida && !nueva.sinEstrenar && ficha.descargas.any { it.temporada == nueva.numero } -> "Temporada ${nueva.numero}: descargando"
+		nueva.pedida && !nueva.sinEstrenar -> "Temporada ${nueva.numero}: pedida, todavía no empezó a bajar"
 		!nueva.sinEstrenar -> "Temporada ${nueva.numero}: ya se puede descargar"
+		nueva.pedida && nueva.fecha != null -> "Temporada ${nueva.numero}: se baja sola el ${nueva.fecha.enTexto()}"
+		nueva.pedida -> "Temporada ${nueva.numero}: se baja sola cuando salga"
 		nueva.fecha != null -> "Temporada ${nueva.numero}: llega el ${nueva.fecha.enTexto()}"
 		else -> "Es oficial: llega otra temporada"
 	}
@@ -485,11 +488,13 @@ private fun Acciones(ficha: Ficha, focusRequester: FocusRequester, actualizar: (
 
 	fun pedir(temporada: Int?, sinEstrenar: Boolean) {
 		if (pidiendo) return
-		pidiendo = true
-		scope.launch {
-			pedirTemporada(context, catalogo, ficha, temporada, sinEstrenar)
-			actualizar()
-			pidiendo = false
+		elegirCalidad(context, ficha.titulo.nombre) { calidad ->
+			pidiendo = true
+			scope.launch {
+				pedirTemporada(context, catalogo, ficha, temporada, sinEstrenar, calidad)
+				actualizar()
+				pidiendo = false
+			}
 		}
 	}
 
@@ -501,7 +506,9 @@ private fun Acciones(ficha: Ficha, focusRequester: FocusRequester, actualizar: (
 	val enVivo = rememberEnVivo(ficha, siguiente == null && ficha.enCamino)
 	val paraVer = enVivo.filter { it.lista }.minWithOrNull(compareBy({ it.bajada.temporada }, { it.bajada.episodio }))
 	val espera = enVivo.mapNotNull { it.minutos }.minOrNull()
-	val pedido = siguiente == null && ficha.titulo.estado != EstadoTitulo.DESCARGABLE && ficha.titulo.estado != EstadoTitulo.SIN_ESTRENAR
+	// Another season can be downloaded while the requested one is not released
+	val bajable = ficha.titulo.estado == EstadoTitulo.DESCARGABLE || (ficha.titulo.estado == EstadoTitulo.AGENDADO && falta?.sinEstrenar == false)
+	val pedido = siguiente == null && !bajable && ficha.titulo.estado != EstadoTitulo.SIN_ESTRENAR
 	fun ver(vivo: EnVivo) = vivo.bajada.vivo?.let { navigation.navigate(Destinations.vivo(it.url, ficha.titulo.nombre, vivo.bajada.detalle, vivo.bajada.origen)) }
 	fun codigo(vivo: EnVivo) = if (vivo.bajada.temporada != null) " T${vivo.bajada.temporada}: E${vivo.bajada.episodio}" else ""
 
@@ -514,7 +521,7 @@ private fun Acciones(ficha: Ficha, focusRequester: FocusRequester, actualizar: (
 			if (progreso != null) Accion("Ver desde el inicio", R.drawable.ic_loop) { fichas.reproducirDesdeElInicio(context, siguiente) }
 		}
 
-		ficha.titulo.estado == EstadoTitulo.DESCARGABLE -> Accion(
+		bajable -> Accion(
 			when {
 				pidiendo -> "Pidiendo…"
 				serie && ficha.temporadas.size > 1 && falta != null -> "Descargar temporada ${falta.numero}"

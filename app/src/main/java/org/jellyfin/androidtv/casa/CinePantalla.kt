@@ -40,6 +40,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -187,7 +188,7 @@ fun rememberPosicionFija(posicion: Dp): BringIntoViewSpec {
 private fun BaseItemKind.sePuedeReproducir() = this == BaseItemKind.EPISODE || this == BaseItemKind.MOVIE
 
 @Composable
-fun CineMenu(activa: Seccion, modifier: Modifier = Modifier) {
+fun CineMenu(activa: Seccion, modifier: Modifier = Modifier, focusRequester: FocusRequester = remember { FocusRequester() }) {
 	val navigation = koinInject<NavigationRepository>()
 	val casa = koinInject<CasaApi>()
 	val catalogo = koinInject<Catalogo>()
@@ -196,7 +197,6 @@ fun CineMenu(activa: Seccion, modifier: Modifier = Modifier) {
 	val playback = koinInject<PlaybackHelper>()
 	val scope = rememberCoroutineScope()
 	var eligiendo by remember { mutableStateOf(false) }
-	val focusRequester = remember { FocusRequester() }
 	val colores = ButtonDefaults.colors(
 		containerColor = Color.Transparent,
 		contentColor = Color(0xFFDEDAF0),
@@ -278,6 +278,18 @@ fun CineMenu(activa: Seccion, modifier: Modifier = Modifier) {
 			) {
 				Icon(painterResource(R.drawable.ic_shuffle), contentDescription = "Sorprendeme")
 			}
+			IconButton(
+				onClick = {
+					Toast.makeText(context, "Actualizando el catálogo…", Toast.LENGTH_SHORT).show()
+					scope.launch {
+						catalogo.olvidar()
+						catalogo.recargar(todo = true)
+					}
+				},
+				colors = colores,
+			) {
+				Icon(painterResource(R.drawable.ic_loop), contentDescription = "Actualizar el catálogo")
+			}
 			IconButton(onClick = { ajustes.show() }, colors = colores) {
 				Icon(painterResource(R.drawable.ic_settings), contentDescription = "Ajustes")
 			}
@@ -314,7 +326,7 @@ fun rememberAbrirTitulo(): Pair<(Titulo) -> Unit, (Titulo) -> Unit> {
 	val mantener: (Titulo) -> Unit = { titulo ->
 		val item = titulo.item
 		when {
-			titulo.estado == EstadoTitulo.DESCARGABLE || titulo.estado == EstadoTitulo.SIN_ESTRENAR -> scope.launch { pedirTitulo(context, catalogo, titulo) }
+			titulo.estado == EstadoTitulo.DESCARGABLE || titulo.estado == EstadoTitulo.SIN_ESTRENAR -> elegirCalidad(context, titulo.nombre) { calidad -> scope.launch { pedirTitulo(context, catalogo, titulo, calidad) } }
 			item != null && (item.type == BaseItemKind.EPISODE || titulo.progreso != null) -> mostrarMenuTitulo(context, titulo.nombre, listOf(
 				"Ver la ficha" to {
 					val serie = item.seriesId
@@ -336,10 +348,10 @@ fun rememberAbrirTitulo(): Pair<(Titulo) -> Unit, (Titulo) -> Unit> {
 	return abrir to mantener
 }
 
-suspend fun pedirTitulo(context: Context, catalogo: Catalogo, titulo: Titulo): Boolean {
+suspend fun pedirTitulo(context: Context, catalogo: Catalogo, titulo: Titulo, calidad: Calidad): Boolean {
 	val tipo = titulo.tipo ?: return false
 	val tmdb = titulo.tmdb ?: return false
-	val resultado = intentar { catalogo.descargar(tipo, tmdb, if (tipo == TipoTitulo.SERIE) 1 else null) }
+	val resultado = intentar { catalogo.descargar(tipo, tmdb, if (tipo == TipoTitulo.SERIE) 1 else null, calidad) }
 	val ok = resultado.getOrDefault(false)
 	val mensaje = when {
 		resultado.isFailure -> resultado.exceptionOrNull()?.mensajeCasa()
@@ -351,34 +363,15 @@ suspend fun pedirTitulo(context: Context, catalogo: Catalogo, titulo: Titulo): B
 	return ok
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun CinePantalla(seccion: Seccion) {
 	val catalogo = koinInject<Catalogo>()
 	val userRepository = koinInject<UserRepository>()
-	val listState = rememberLazyListState()
-	val focusRequester = remember { FocusRequester() }
-	val (abrir, mantener) = rememberAbrirTitulo()
-
+	val navigation = koinInject<NavigationRepository>()
+	val version by catalogo.version.collectAsState()
 	var filas by remember(seccion) { mutableStateOf(catalogo.ultimas(seccion)) }
 	var error by remember(seccion) { mutableStateOf<String?>(null) }
-	val navigation = koinInject<NavigationRepository>()
-	var enfocado by remember(seccion) { mutableStateOf(false) }
-	var conFoco by remember(seccion) { mutableStateOf(false) }
 
-	// The same view can be used again when going back from a video, nobody gives the focus back in that case
-	var vuelta by remember(seccion) { mutableIntStateOf(0) }
-	val lifecycle = LocalLifecycleOwner.current.lifecycle
-	LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-		conFoco = false
-		vuelta++
-	}
-
-	// The position to focus, stays the same while the screen is visible
-	val focoInicial = remember(seccion, vuelta) { catalogo.ultimoFoco[seccion] }
-
-	val version by catalogo.version.collectAsState()
-	val versionInicial = remember(seccion) { version }
 	LaunchedEffect(seccion, version) {
 		// The server can only be used after the session is restored
 		userRepository.currentUser.filterNotNull().first()
@@ -399,6 +392,87 @@ fun CinePantalla(seccion: Seccion) {
 			delay(RETRY_DELAY)
 		}
 	}
+
+	val gustos = koinInject<Gustos>()
+	val context = LocalContext.current
+	LaunchedEffect(filas.firstOrNull()) {
+		val nuevos = filas.firstOrNull { it.clave == "seguir" }?.titulos.orEmpty().filter { it.etiqueta != null }.mapNotNull { it.item }
+		for (nuevo in gustos.sinAvisar(nuevos).take(2)) {
+			Toast.makeText(context, "Ya está el nuevo episodio de ${nuevo.seriesName}: T${nuevo.parentIndexNumber}: E${nuevo.indexNumber}", Toast.LENGTH_LONG).show()
+		}
+	}
+
+	PantallaFilas(
+		pantalla = seccion,
+		filas = filas,
+		error = error,
+		version = version,
+		ultimoFoco = { catalogo.ultimoFoco[seccion] },
+		onFoco = { fila, titulo -> catalogo.ultimoFoco[seccion] = fila to titulo },
+		onVerMas = { fila -> navigation.navigate(Destinations.verTodo(fila.clave, fila.titulo, seccion)) },
+	) { requester -> CineMenu(seccion, focusRequester = requester) }
+}
+
+/**
+ * Runs an action when the up key is held, the repeated keys after that are ignored.
+ */
+@Composable
+fun Modifier.mantenerArriba(accion: () -> Unit): Modifier {
+	val actual by rememberUpdatedState(accion)
+	var saltando by remember { mutableStateOf(false) }
+	return onPreviewKeyEvent { event ->
+		when {
+			event.key != Key.DirectionUp -> false
+			event.type != KeyEventType.KeyDown -> saltando.also { saltando = false }
+			event.nativeKeyEvent.repeatCount == 0 -> {
+				saltando = false
+				false
+			}
+			else -> {
+				if (!saltando) {
+					saltando = true
+					actual()
+				}
+				true
+			}
+		}
+	}
+}
+
+/**
+ * Rows of titles below a menu. Takes care of the focus when the screen is opened, loaded again or used again.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun PantallaFilas(
+	pantalla: Any,
+	filas: List<Fila>,
+	error: String?,
+	version: Int,
+	ultimoFoco: () -> Pair<String, String>?,
+	onFoco: (fila: String, titulo: String) -> Unit,
+	onVerMas: (Fila) -> Unit,
+	menu: @Composable (FocusRequester) -> Unit,
+) {
+	val listState = rememberLazyListState()
+	val focusRequester = remember { FocusRequester() }
+	val menuRequester = remember { FocusRequester() }
+	val scope = rememberCoroutineScope()
+	val (abrir, mantener) = rememberAbrirTitulo()
+	var enfocado by remember(pantalla) { mutableStateOf(false) }
+	var conFoco by remember(pantalla) { mutableStateOf(false) }
+
+	// The same view can be used again when going back from a video, nobody gives the focus back in that case
+	var vuelta by remember(pantalla) { mutableIntStateOf(0) }
+	val lifecycle = LocalLifecycleOwner.current.lifecycle
+	LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+		conFoco = false
+		vuelta++
+	}
+
+	// The position to focus, stays the same while the screen is visible
+	val focoInicial = remember(pantalla, vuelta) { ultimoFoco() }
+	val versionInicial = remember(pantalla) { version }
 
 	val foco = focoInicial?.takeIf { (fila, titulo) -> filas.any { it.clave == fila && (titulo == VER_MAS && it.verMas || it.titulos.any { it.clave == titulo }) } }
 		?: filas.firstOrNull()?.let { fila -> fila.titulos.firstOrNull()?.let { fila.clave to it.clave } }
@@ -437,6 +511,10 @@ fun CinePantalla(seccion: Seccion) {
 				if (it.type == KeyEventType.KeyDown) conFoco = true
 				false
 			}
+			.mantenerArriba {
+				runCatching { menuRequester.requestFocus() }
+				scope.launch { listState.scrollToItem(0) }
+			}
 	) {
 		val vertical = rememberPosicionFija(ALTO_ENCABEZADO)
 		val previa = rememberVistaPrevia()
@@ -456,23 +534,21 @@ fun CinePantalla(seccion: Seccion) {
 						fila = fila,
 						inicial = focoInicial?.takeIf { it.first == fila.clave }?.second,
 						requester = { clave -> focusRequester.takeIf { foco?.first == fila.clave && foco.second == clave } },
-						onFocus = { clave ->
-							catalogo.ultimoFoco[seccion] = fila.clave to clave
-						},
+						onFocus = { clave -> onFoco(fila.clave, clave) },
 						onClick = abrir,
 						onLongClick = mantener,
-						onVerMas = { navigation.navigate(Destinations.verTodo(fila.clave, fila.titulo, seccion)) },
+						onVerMas = { onVerMas(fila) },
 					)
 				}
 			}
 		}
 
 		if (filas.isEmpty()) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-			if (error != null) Text(error.orEmpty(), color = CasaColores.textoSuave, fontSize = 16.sp)
+			if (error != null) Text(error, color = CasaColores.textoSuave, fontSize = 16.sp)
 			else CircularProgressIndicator(Modifier.size(36.dp), color = CasaColores.violeta)
 		}
 
-		CineMenu(seccion)
+		menu(menuRequester)
 	}
 }
 
@@ -704,7 +780,7 @@ private fun Descripcion(original: Titulo, modifier: Modifier = Modifier) {
 			)
 		}
 		Text(
-			titulo.resumen,
+			textoEnCastellano(titulo.resumen),
 			color = Color(0xFFDEDAF0),
 			fontSize = 14.sp,
 			lineHeight = 18.sp,

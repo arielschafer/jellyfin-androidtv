@@ -1,5 +1,7 @@
 package org.jellyfin.androidtv.di
 
+import org.jellyfin.androidtv.casa.Terminados
+import org.jellyfin.androidtv.casa.TraductorTextos
 import android.content.Context
 import androidx.lifecycle.ProcessLifecycleOwner
 import coil3.ImageLoader
@@ -150,6 +152,8 @@ val appModule = module {
 	single { Gustos(androidContext()) }
 	single { Catalogo(get(), get(), get()) }
 	single { Castellano(androidContext(), get(), get()) }
+	single { TraductorTextos(androidContext()) }
+	single { Terminados(get(), get(), get(), get()) }
 	single { Origenes(androidContext(), get(), get()) }
 	single { Fichas(get(), get(), get(), get(), get()) }
 	single { PlaybackControllerContainer() }

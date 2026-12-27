@@ -1,5 +1,6 @@
 package org.jellyfin.androidtv.casa
 
+import org.jellyfin.androidtv.preference.UserPreferences
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.LayoutInflater
@@ -57,7 +58,6 @@ import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
-import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
 import androidx.media3.ui.SubtitleView
 import java.net.HttpURLConnection
@@ -112,6 +112,8 @@ class VivoFragment : Fragment() {
 	private val direccion get() = arguments?.getString(DIRECCION).orEmpty()
 	private var player: ExoPlayer? = null
 	private val casa by inject<CasaApi>()
+	private val preferences by inject<UserPreferences>()
+	private var conEstilo = false
 
 	// What is shown: a track of the file, the same track translated, or a file found on the internet
 	private sealed interface Opcion {
@@ -194,17 +196,7 @@ class VivoFragment : Fragment() {
 		}
 	}
 
-	private fun estilo(view: SubtitleView) {
-		view.setApplyEmbeddedStyles(false)
-		view.setStyle(CaptionStyleCompat(
-			android.graphics.Color.WHITE,
-			android.graphics.Color.TRANSPARENT,
-			android.graphics.Color.TRANSPARENT,
-			CaptionStyleCompat.EDGE_TYPE_OUTLINE,
-			android.graphics.Color.BLACK,
-			null,
-		))
-	}
+	private fun estilo(view: SubtitleView) = view.usarEstilo(preferences)
 
 	private fun ubicarSubtitulos() {
 		val altura = if (controles || pausado) SUBTITULOS_ARRIBA else SubtitleView.DEFAULT_BOTTOM_PADDING_FRACTION
@@ -456,11 +448,16 @@ class VivoFragment : Fragment() {
 	}
 
 	private fun abrirMenu() {
+		conEstilo = false
 		menu.abrir(columnas(), COLUMNA_SUBTITULOS)
 		actualizarVolver()
 	}
 
 	private fun columnas(): List<Columna> {
+		if (conEstilo) return columnasEstilo(preferences) {
+			subtitulos?.let(::estilo)
+			propios?.let(::estilo)
+		}
 		val tracks = player?.currentTracks ?: return emptyList()
 		val audios = tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO && it.isTrackSupported(0) }
 		return buildList {
@@ -472,6 +469,9 @@ class VivoFragment : Fragment() {
 					tocado = true
 					usar(cual)
 				}
+			} + Renglon("Tamaño y color…") {
+				conEstilo = true
+				menu.abrir(columnas()) { MuestraSubtitulo(preferences) }
 			}))
 			// Only possible for the file that is shown by the app itself
 			if (opcion == Opcion.Encontrado) add(Columna(

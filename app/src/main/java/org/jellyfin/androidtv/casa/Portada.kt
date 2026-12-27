@@ -2,12 +2,12 @@ package org.jellyfin.androidtv.casa
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -18,93 +18,172 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.random.Random
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.jellyfin.androidtv.ui.base.Text
 import org.koin.compose.koinInject
 
 private val FRENADO = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
-private const val ABRIR = 900
-private const val QUIETA = 650L
-private const val CERRAR = 450
+private val ACELERA = CubicBezierEasing(0.6f, 0f, 0.9f, 0.4f)
+private const val LLEGAR = 1_100
+private const val QUIETA = 450L
+private const val ATRAVESAR = 900
+private const val ESTELAS = 34
+private const val RAYOS = 90
+private const val ACERCAR = 11f
+private val LUCES = listOf(Color(0xFFAA5CC3), Color(0xFF7A6BFF), Color(0xFF00A4DC), Color(0xFF6FE0FF), CasaColores.amarillo)
 
 // Only once each time the app is started
 private var vista = false
 
+private class Estela(val alto: Float, val retraso: Float, val largo: Float, val grosor: Float, val color: Color, val lado: Int)
+private class Rayo(val angulo: Float, val retraso: Float, val largo: Float, val grosor: Float, val color: Color)
+
+private fun tramo(valor: Float, desde: Float, hasta: Float) = ((valor - desde) / (hasta - desde)).coerceIn(0f, 1f)
+
 /**
- * The name of the app opens like a curtain of light while the first rows are loading.
+ * Trails of light come together to write the name, and then the camera goes through it.
  */
 @Composable
 fun Portada() {
 	var visible by remember { mutableStateOf(!vista) }
 	if (!visible) return
 	val casa = koinInject<CasaApi>()
-	val abrir = remember { Animatable(0f) }
-	val brillo = remember { Animatable(0f) }
-	val cerrar = remember { Animatable(0f) }
+	val llegar = remember { Animatable(0f) }
+	val pulso = remember { Animatable(0f) }
+	val atravesar = remember { Animatable(0f) }
+	val estelas = remember {
+		val azar = Random(7)
+		List(ESTELAS) {
+			Estela(azar.nextFloat(), azar.nextFloat() * 0.45f, 0.12f + azar.nextFloat() * 0.3f, 1.5f + azar.nextFloat() * 5f, LUCES[it % LUCES.size], if (it % 2 == 0) -1 else 1)
+		}
+	}
+	val rayos = remember {
+		val azar = Random(11)
+		List(RAYOS) {
+			Rayo((2 * PI * (it + azar.nextFloat()) / RAYOS).toFloat(), azar.nextFloat() * 0.45f, 0.25f + azar.nextFloat() * 0.6f, 2f + azar.nextFloat() * 7f, LUCES[azar.nextInt(LUCES.size)])
+		}
+	}
 
 	LaunchedEffect(Unit) {
 		vista = true
 		delay(120)
-		launch { brillo.animateTo(1f, tween(ABRIR + QUIETA.toInt(), easing = LinearEasing)) }
-		abrir.animateTo(1f, tween(ABRIR, easing = FRENADO))
+		launch {
+			delay(LLEGAR * 3L / 5)
+			pulso.animateTo(1f, tween(LLEGAR / 2 + QUIETA.toInt(), easing = LinearEasing))
+		}
+		llegar.animateTo(1f, tween(LLEGAR, easing = LinearEasing))
 		delay(QUIETA)
-		cerrar.animateTo(1f, tween(CERRAR, easing = FastOutSlowInEasing))
+		atravesar.animateTo(1f, tween(ATRAVESAR, easing = LinearEasing))
 		visible = false
 	}
 
 	Box(
 		modifier = Modifier
 			.fillMaxSize()
-			.graphicsLayer { alpha = 1f - cerrar.value }
+			// The rows are already behind it when the camera gets to the other side
+			.graphicsLayer { alpha = 1f - tramo(atravesar.value, 0.62f, 1f) }
 			.background(CasaColores.fondo),
 		contentAlignment = Alignment.Center,
 	) {
 		Canvas(Modifier.fillMaxSize()) {
-			val ancho = size.width * 0.62f * abrir.value
-			val y = size.height / 2
-			val izquierda = (size.width - ancho) / 2
-			// Soft glow behind the name
-			drawRect(
-				Brush.radialGradient(
-					listOf(CasaColores.violeta.copy(alpha = 0.28f * abrir.value), Color.Transparent),
-					center = Offset(size.width / 2, y),
-					radius = (ancho * 0.6f).coerceAtLeast(1f),
-				)
-			)
-			// The two edges of the curtain
-			for (lado in listOf(-1, 1)) drawRect(
-				Brush.horizontalGradient(
-					listOf(Color.Transparent, CasaColores.violeta, CasaColores.amarillo, CasaColores.violeta, Color.Transparent),
-					startX = izquierda,
-					endX = izquierda + ancho.coerceAtLeast(1f),
-				),
-				topLeft = Offset(izquierda, y + lado * size.height * 0.11f * abrir.value - 2f),
-				size = Size(ancho, 4f),
-				alpha = 1f - cerrar.value,
-			)
+			resplandor(tramo(llegar.value, 0.4f, 1f), atravesar.value)
+			for (estela in estelas) dibujar(estela, llegar.value)
+			if (atravesar.value > 0f) for (rayo in rayos) dibujar(rayo, atravesar.value)
 		}
 		val nombre = remember { casa.nombreApp }
-		Text(
-			nombre,
-			color = Color.White,
-			fontSize = if (nombre.length > 12) 46.sp else 62.sp,
-			fontWeight = FontWeight.Black,
-			letterSpacing = (0.02f + 0.1f * abrir.value).em,
-			maxLines = 1,
-			modifier = Modifier.graphicsLayer {
-				alpha = ((abrir.value - 0.25f) / 0.75f).coerceIn(0f, 1f)
-				val escala = 0.86f + 0.14f * abrir.value + 0.03f * brillo.value + 0.5f * cerrar.value
+		Row(
+			Modifier.graphicsLayer {
+				val avance = ACELERA.transform(atravesar.value)
+				val escala = 1f + 0.04f * pulso.value + ACERCAR * avance
 				scaleX = escala
 				scaleY = escala
-			},
-		)
+				alpha = 1f - tramo(atravesar.value, 0.45f, 0.8f)
+			}
+		) {
+			nombre.forEachIndexed { indice, letra ->
+				// From the center to the sides, where the trails come from
+				val centro = (nombre.length - 1) / 2f
+				val turno = if (centro > 0) kotlin.math.abs(indice - centro) / centro * 0.25f else 0f
+				Text(
+					letra.toString(),
+					color = Color.White,
+					fontSize = if (nombre.length > 12) 48.sp else 68.sp,
+					fontWeight = FontWeight.Black,
+					maxLines = 1,
+					modifier = Modifier.graphicsLayer {
+						val propio = FRENADO.transform(tramo(llegar.value, 0.4f + turno, 0.75f + turno))
+						alpha = propio
+						translationX = (indice - centro) * 26f * (1f - propio) * density
+						val escala = 1.35f - 0.35f * propio
+						scaleX = escala
+						scaleY = escala
+					},
+				)
+			}
+		}
 	}
+}
+
+private fun DrawScope.resplandor(fuerza: Float, salida: Float) {
+	if (fuerza <= 0f) return
+	val radio = size.width * (0.18f + 0.22f * fuerza + 0.5f * salida)
+	drawRect(
+		Brush.radialGradient(
+			listOf(LUCES[1].copy(alpha = 0.34f * fuerza), LUCES[2].copy(alpha = 0.12f * fuerza), Color.Transparent),
+			center = center,
+			radius = radio,
+		)
+	)
+}
+
+private fun DrawScope.dibujar(estela: Estela, avance: Float) {
+	val propio = tramo(avance, estela.retraso, estela.retraso + 0.5f)
+	if (propio <= 0f || propio >= 1f) return
+	val curva = FRENADO.transform(propio)
+	val largo = size.width * estela.largo * (1f - curva * 0.8f)
+	// Starts outside of the screen and ends in the name
+	val punta = center.x + estela.lado * size.width * 0.75f * (1f - curva)
+	val y = center.y + (estela.alto - 0.5f) * size.height * (0.9f - 0.8f * curva)
+	val cola = punta + estela.lado * largo
+	drawLine(
+		Brush.horizontalGradient(
+			if (estela.lado > 0) listOf(estela.color, Color.Transparent) else listOf(Color.Transparent, estela.color),
+			startX = minOf(punta, cola),
+			endX = maxOf(punta, cola),
+		),
+		start = Offset(punta, y),
+		end = Offset(cola, y),
+		strokeWidth = estela.grosor * density,
+		cap = StrokeCap.Round,
+		alpha = 1f - tramo(propio, 0.6f, 1f),
+	)
+}
+
+private fun DrawScope.dibujar(rayo: Rayo, avance: Float) {
+	val propio = tramo(avance, rayo.retraso, rayo.retraso + 0.55f)
+	if (propio <= 0f || propio >= 1f) return
+	val curva = propio * propio
+	val desde = size.width * (0.04f + 0.75f * curva)
+	val hasta = desde + size.width * rayo.largo * (0.1f + 0.9f * curva)
+	val direccion = Offset(cos(rayo.angulo), sin(rayo.angulo))
+	drawLine(
+		rayo.color,
+		start = center + direccion * desde,
+		end = center + direccion * hasta,
+		strokeWidth = rayo.grosor * density * (0.3f + 1.4f * curva),
+		cap = StrokeCap.Round,
+		alpha = 0.9f * tramo(propio, 0f, 0.15f) * (1f - tramo(propio, 0.75f, 1f)),
+	)
 }

@@ -155,10 +155,12 @@ fun DescargandoPantalla() {
 		}
 	}
 
+	val menuRequester = remember { FocusRequester() }
 	Box(
 		Modifier
 			.fillMaxSize()
 			.background(CasaColores.fondo)
+			.mantenerArriba { runCatching { menuRequester.requestFocus() } }
 	) {
 		if (visibles != null && hayLista) LazyColumn(
 			contentPadding = PaddingValues(start = MARGEN, end = MARGEN, top = 8.dp, bottom = 40.dp),
@@ -185,7 +187,7 @@ fun DescargandoPantalla() {
 			else Text(error ?: "No hay nada descargándose", color = CasaColores.textoSuave, fontSize = 17.sp)
 		}
 
-		CineMenu(Seccion.DESCARGANDO)
+		CineMenu(Seccion.DESCARGANDO, focusRequester = menuRequester)
 	}
 }
 

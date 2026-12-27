@@ -1,5 +1,6 @@
 package org.jellyfin.androidtv.casa
 
+import kotlinx.serialization.json.JsonPrimitive
 import java.net.URLEncoder
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -105,19 +106,75 @@ private data class Plataformas(val region: String, val lista: List<Plataforma>, 
 	val todas get() = lista.mapNotNull { it.id }.joinToString("%7C")
 }
 
-private data class Genero(val nombre: String, val serie: Int?, val pelicula: Int?, val palabras: List<String>)
+/**
+ * A row with titles of a kind. An empty genre only uses the filter, without a genre there are no titles of that type.
+ */
+private class Genero(val nombre: String, val serie: String?, val pelicula: String?, val palabras: List<String> = emptyList(), val filtro: String = "") {
+	fun consulta(tipo: TipoTitulo): String? {
+		val id = (if (tipo == TipoTitulo.SERIE) serie else pelicula) ?: return null
+		return listOfNotNull("genre=$id".takeIf { id.isNotEmpty() }, filtro.takeIf { it.isNotEmpty() }).joinToString("&")
+	}
+}
 
 private val GENEROS = listOf(
-	Genero("suspenso", 9648, 53, listOf("suspens", "thriller", "mister", "myster")),
-	Genero("comedia", 35, 35, listOf("comed")),
-	Genero("acción", 10759, 28, listOf("acci", "action")),
-	Genero("ciencia ficción", 10765, 878, listOf("ciencia fic", "science fiction", "sci-fi")),
-	Genero("drama", 18, 18, listOf("drama")),
-	Genero("crimen", 80, 80, listOf("crim")),
-	Genero("terror", null, 27, listOf("terror", "horror")),
-	Genero("animación", 16, 16, listOf("animaci", "animation")),
-	Genero("documentales", 99, 99, listOf("documental", "documentary")),
+	Genero("suspenso", "9648", "53", listOf("suspens", "thriller", "mister", "myster")),
+	Genero("comedia", "35", "35", listOf("comed")),
+	Genero("acción", "10759", "28", listOf("acci", "action")),
+	Genero("ciencia ficción", "10765", "878", listOf("ciencia fic", "science fiction", "sci-fi")),
+	Genero("drama", "18", "18", listOf("drama")),
+	Genero("crimen", "80", "80", listOf("crim")),
+	Genero("terror", null, "27", listOf("terror", "horror")),
+	Genero("animación", "16", "16", listOf("animaci", "animation")),
+	Genero("documentales", "99", "99", listOf("documental", "documentary")),
 )
+
+private const val Y = "%2C"
+
+// More specific than a genre, some of them use the keywords of TMDB
+private val CATEGORIAS = GENEROS + listOf(
+	Genero("policiales con misterio", "80${Y}9648", "80${Y}9648"),
+	Genero("basadas en hechos reales", "", "", filtro = "keywords=9672"),
+	Genero("abogados y tribunales", "", "", filtro = "keywords=10909"),
+	Genero("asesinos seriales", "", "", filtro = "keywords=10714"),
+	Genero("espías", "", "", filtro = "keywords=470"),
+	Genero("superhéroes", "", "", filtro = "keywords=9715"),
+	Genero("viajes en el tiempo", "", "", filtro = "keywords=4379"),
+	Genero("zombis", "", "", filtro = "keywords=12377"),
+	Genero("comedias dramáticas", "35${Y}18", "35${Y}18"),
+	Genero("comedias románticas", null, "35${Y}10749"),
+	Genero("romance", null, "10749", listOf("romanc")),
+	Genero("acción con humor", "10759${Y}35", "28${Y}35"),
+	Genero("aventura", null, "12", listOf("aventur", "adventure")),
+	Genero("fantasía", "10765${Y}10759", "14", listOf("fantas")),
+	Genero("para la familia", "10751", "10751", listOf("famil")),
+	Genero("para los más chicos", "10762", "16${Y}10751", listOf("infantil", "kids")),
+	Genero("terror sobrenatural", null, "27${Y}14"),
+	Genero("thrillers psicológicos", null, "53${Y}9648"),
+	Genero("bélicas", "10768", "10752", listOf("bélic", "war")),
+	Genero("históricas", null, "36", listOf("histor")),
+	Genero("westerns", "37", "37", listOf("western")),
+	Genero("musicales", null, "10402", listOf("músic", "music")),
+	Genero("reality", "10764", null, listOf("reality")),
+	Genero("novelas", "10766", null, listOf("telenovela", "soap")),
+	Genero("coreanas", "", "", filtro = "language=ko"),
+	Genero("animé", "16", "16", filtro = "language=ja"),
+	Genero("europeas: Francia", "", "", filtro = "language=fr"),
+	Genero("europeas: Italia", "", "", filtro = "language=it"),
+)
+private const val MINIMO_CATEGORIA = 4
+private const val ARGENTINAS = "argentinas"
+private const val PAGINAS_ARGENTINAS = 6
+private const val ESTRENO_ARGENTINAS = 2014
+private const val DIAS_CAPITULO_NUEVO = 4L
+
+/**
+ * What to look for when something is downloaded, no matter the language of the audio.
+ */
+enum class Calidad(val texto: String, val codigo: String) {
+	AUTOMATICA("Automática: latino primero", "auto"),
+	CUATRO_K("4K", "4k"),
+	FULL_HD("1080p", "1080"),
+}
 
 // Names for the genre ids of TMDB
 private val NOMBRES_GENEROS = mapOf(
@@ -135,6 +192,8 @@ private const val STATUS_PENDING = 2
 private const val STATUS_PROCESSING = 3
 private const val STATUS_PARTIAL = 4
 private const val STATUS_AVAILABLE = 5
+private const val REQUEST_DECLINED = 3
+private const val MESES_NOVEDADES = 12L
 private const val TICKS_PER_MINUTE = 600_000_000L
 private const val DIAS_NUEVO = 10L
 private const val DIAS_ESTRENO = 21L
@@ -161,6 +220,7 @@ class Catalogo(
 	private val gustos: Gustos,
 ) {
 	companion object {
+		const val SEPARADOR = "~"
 		const val BIBLIOTECA = "biblioteca-"
 		const val TOP = "top"
 		const val MIS_SERIES = "series"
@@ -188,7 +248,11 @@ class Catalogo(
 	val version = _version.asStateFlow()
 
 	fun recargar(todo: Boolean) {
-		if (todo) cargadas.clear()
+		if (todo) {
+			cargadas.clear()
+			esperas.clear()
+			filasPlataformas.clear()
+		}
 		_version.value++
 	}
 
@@ -213,6 +277,8 @@ class Catalogo(
 	fun ultimas(seccion: Seccion) = ultimas[seccion].orEmpty()
 
 	suspend fun olvidar() = mutex.withLock {
+		filasPlataformas.clear()
+		esperas.clear()
 		cache.clear()
 		ultimas.clear()
 		cargadas.clear()
@@ -237,17 +303,20 @@ class Catalogo(
 		return lista
 	}
 
-	suspend fun descargar(tipo: TipoTitulo, tmdb: Int, temporada: Int?): Boolean {
+	suspend fun descargar(tipo: TipoTitulo, tmdb: Int, temporada: Int?, calidad: Calidad): Boolean {
 		val respuesta = casa.script("cine_descargar", buildJsonObject {
 			put("tipo", tipo.ruta)
 			put("tmdb", tmdb)
 			if (temporada != null) put("temporada", temporada)
+			put("calidad", calidad.codigo)
 		})
 		// The state of the title changed, so ask for it again
 		if (respuesta.booleano("ok")) {
 			mutex.withLock { cache.clear() }
 			cargadas.clear()
+			filasPlataformas.clear()
 			casa.pedidos += "${tipo.ruta}:$tmdb"
+			esperas.remove("${tipo.ruta}:$tmdb")
 		}
 		return respuesta.booleano("ok")
 	}
@@ -255,8 +324,8 @@ class Catalogo(
 	/**
 	 * Downloads a single episode, without the rest of the season.
 	 */
-	suspend fun descargarCapitulo(tmdb: Int, temporada: Int, episodio: Int) {
-		val respuesta = casa.script("cine_capitulo", datosCapitulo(tmdb, temporada, episodio, "pedir"), timeout = 120_000)
+	suspend fun descargarCapitulo(tmdb: Int, temporada: Int, episodio: Int, calidad: Calidad) {
+		val respuesta = casa.script("cine_capitulo", JsonObject(datosCapitulo(tmdb, temporada, episodio, "pedir") + ("calidad" to JsonPrimitive(calidad.codigo))), timeout = 120_000)
 		if (!respuesta.booleano("ok")) throw CasaException(respuesta.texto("mensaje") ?: "No se pudo pedir")
 	}
 
@@ -301,6 +370,47 @@ class Catalogo(
 
 	private fun claveSeerr(tipo: TipoTitulo, id: Int?) = id?.let { "${tipo.ruta}:$it" }
 
+	// The season that was requested for a series, only known after its details are loaded
+	private class Espera(val temporada: Int, val fecha: LocalDate?) {
+		val estrenada get() = fecha != null && !fecha.isAfter(LocalDate.now())
+	}
+
+	private val esperas = ConcurrentHashMap<String, Espera>()
+
+	private fun espera(datos: JsonObject): Espera? {
+		val media = datos.objeto("mediaInfo") ?: return null
+		val estados = media.lista("seasons").associate { it.numero("seasonNumber") to (it.numero("status") ?: 0) }
+		val pedidas = media.lista("requests").filter { it.numero("status") != REQUEST_DECLINED }.flatMap { it.lista("seasons") }.mapNotNull { it.numero("seasonNumber") } +
+			estados.filterValues { it == STATUS_PENDING || it == STATUS_PROCESSING }.keys.filterNotNull()
+		val fechas = datos.lista("seasons").associate { it.numero("seasonNumber") to it.texto("airDate")?.fecha() }
+		val faltan = pedidas.distinct().filter { it in fechas && (estados[it] ?: 0) < STATUS_PARTIAL }.sorted().map { Espera(it, fechas[it]) }
+		return faltan.firstOrNull { it.estrenada } ?: faltan.firstOrNull()
+	}
+
+	private fun Titulo.conEspera(espera: Espera?): Titulo {
+		if (estado != EstadoTitulo.PEDIDO || progreso != null || espera == null) return this
+		val nombre = "Temporada ${espera.temporada}"
+		return when {
+			espera.estrenada -> copy(detalle = "$nombre pedida, todavía no empezó a bajar")
+			espera.fecha != null -> copy(detalle = "$nombre: se baja sola el ${espera.fecha.enTexto()}", estado = EstadoTitulo.AGENDADO)
+			else -> copy(detalle = "$nombre: se baja sola cuando salga", estado = EstadoTitulo.AGENDADO)
+		}
+	}
+
+	/**
+	 * Lists don't tell which season was requested, so load it for the few series that need it.
+	 */
+	private suspend fun completar(titulos: List<Titulo>): List<Titulo> = coroutineScope {
+		titulos.map { titulo ->
+			async {
+				val tmdb = titulo.tmdb
+				if (titulo.tipo != TipoTitulo.SERIE || titulo.estado != EstadoTitulo.PEDIDO || titulo.progreso != null || tmdb == null) return@async titulo
+				val conocida = esperas[titulo.clave] ?: intentar { espera(seerr("tv/$tmdb")) }.getOrNull()?.also { esperas[titulo.clave] = it }
+				titulo.conEspera(conocida)
+			}
+		}.awaitAll()
+	}
+
 	fun deSeerr(datos: JsonObject, tipo: TipoTitulo): Titulo? {
 		val id = datos.numero("id") ?: return null
 		val clave = claveSeerr(tipo, id) ?: return null
@@ -328,7 +438,7 @@ class Catalogo(
 				sinEstrenar && fecha == null -> "Sin fecha de estreno"
 				sinEstrenar && pedido -> "Se baja sola el ${fecha?.enTexto()}"
 				sinEstrenar -> "Estrena el ${fecha?.enTexto()}"
-				pedido -> "Pedido, en camino"
+				pedido -> "Pedida, todavía no empezó a bajar"
 				else -> fecha?.year?.toString().orEmpty()
 			},
 			resumen = datos.texto("overview").orEmpty(),
@@ -351,7 +461,7 @@ class Catalogo(
 			progreso = progreso,
 			etiqueta = if (!sinEstrenar && fecha != null && fecha.isAfter(LocalDate.now().minusDays(DIAS_ESTRENO))) "Estreno" else null,
 			sobrelinea = if (tipo == TipoTitulo.SERIE) "Serie" else "Película",
-		)
+		).conEspera(espera(datos)?.also { esperas[clave] = it } ?: esperas[clave])
 	}
 
 	private fun JsonObject.numeroLargo(key: String) = texto(key)?.toDoubleOrNull()?.toLong()
@@ -425,6 +535,7 @@ class Catalogo(
 		ItemFields.OVERVIEW,
 		ItemFields.CHILD_COUNT,
 		ItemFields.DATE_CREATED,
+		ItemFields.PRODUCTION_LOCATIONS,
 		ItemFields.PRIMARY_IMAGE_ASPECT_RATIO,
 	)
 
@@ -482,7 +593,7 @@ class Catalogo(
 	private suspend fun top(tipos: List<TipoTitulo>): List<Titulo> = (1..PAGINAS_TOP)
 		.flatMap { resultados("discover/trending?page=$it") }
 		.mapNotNull { datos -> TipoTitulo.entries.firstOrNull { it.ruta == datos.texto("mediaType") }?.let { deSeerr(datos, it) } }
-		.filter { it.tipo in tipos && it.estado != EstadoTitulo.SIN_ESTRENAR && it.estado != EstadoTitulo.AGENDADO && it.clave !in gustos.rechazados }
+		.filter { it.tipo in tipos && it.estado != EstadoTitulo.SIN_ESTRENAR && (it.estado != EstadoTitulo.AGENDADO || esperas.containsKey(it.clave)) && it.clave !in gustos.rechazados }
 		.distinctBy { it.clave }
 		.take(CANTIDAD_TOP)
 		.mapIndexed { indice, titulo -> titulo.copy(puesto = indice + 1, etiqueta = null) }
@@ -490,6 +601,7 @@ class Catalogo(
 	suspend fun recomendados(tipo: TipoTitulo, tmdb: Int): List<Titulo> = resultados("${tipo.ruta}/$tmdb/recommendations?page=1")
 		.mapNotNull { deSeerr(it, tipo) }
 		.filter { it.clave !in gustos.rechazados }
+		.let { completar(it) }
 
 	private suspend fun ultimosVistos(): List<BaseItemDto> = withContext(Dispatchers.IO) {
 		api.itemsApi.getItems(
@@ -527,6 +639,59 @@ class Catalogo(
 	}
 
 	/**
+	 * It isn't possible to ask for a country, so look for it in the series that are spoken in Spanish.
+	 */
+	private suspend fun argentinas(pagina: Int): List<Titulo>? = coroutineScope {
+		val primera = (pagina - 1) * PAGINAS_ARGENTINAS + 1
+		// Recent series first, otherwise most of them are old soap operas
+		val series = listOf("&firstAirDateGte=$ESTRENO_ARGENTINAS-01-01", "")
+			.flatMap { desde -> (primera until primera + PAGINAS_ARGENTINAS).map { "discover/tv?page=$it&language=es$desde&sortBy=popularity.desc" } }
+			.map { async { resultados(it) } }
+			.awaitAll()
+			.flatten()
+		if (series.isEmpty()) return@coroutineScope null
+		val propias = if (pagina > 1) emptyList() else biblioteca.values
+			.filter { it.type == BaseItemKind.SERIES && it.productionLocations.orEmpty().any { lugar -> "argentin" in lugar.lowercase() } }
+			.map { deJellyfin(it) }
+		val otras = series
+			.filter { serie -> (serie["originCountry"] as? kotlinx.serialization.json.JsonArray).orEmpty().any { "AR" in it.toString() } }
+			.mapNotNull { deSeerr(it, TipoTitulo.SERIE) }
+		completar((propias + otras).distinctBy { it.clave })
+	}
+
+	private class FilasPlataforma(val filas: List<Fila>, val momento: Long = System.currentTimeMillis())
+
+	private val filasPlataformas = ConcurrentHashMap<String, FilasPlataforma>()
+
+	fun ultimasPlataforma(plataforma: String, tipos: List<TipoTitulo>) = filasPlataformas["$plataforma$tipos"]?.filas.orEmpty()
+
+	/**
+	 * Emits the rows for a single platform, one for each genre.
+	 */
+	fun filasPlataforma(plataforma: String, tipos: List<TipoTitulo>): Flow<List<Fila>> = flow {
+		val clave = "$plataforma$tipos"
+		filasPlataformas[clave]?.takeIf { System.currentTimeMillis() - it.momento < VIGENCIA_MS }?.let { return@flow emit(it.filas) }
+
+		val opciones = listOf("todo" to "Lo más popular", "novedades" to "Novedades") +
+			CATEGORIAS.map { "genero-${it.nombre}" to it.nombre.replaceFirstChar { letra -> letra.uppercase() } }
+		coroutineScope {
+			val pedidas = opciones.map { (parte, nombre) ->
+				val fila = plataforma + SEPARADOR + parte
+				async { Fila(fila, nombre, pagina(fila, tipos, 1).orEmpty().distinctBy { it.clave }.take(MAX_FILA), verMas = true) }
+			}
+			val filas = mutableListOf<Fila>()
+			for (pedida in pedidas) {
+				val fila = pedida.await()
+				if (fila.titulos.size < MINIMO_CATEGORIA) continue
+				filas += fila
+				emit(filas.toList())
+			}
+			if (filas.isEmpty()) throw CasaException("No se pudo cargar esta plataforma")
+			filasPlataformas[clave] = FilasPlataforma(filas)
+		}
+	}.flowOn(Dispatchers.Default)
+
+	/**
 	 * Something from the library that was not watched yet, ready to be played.
 	 */
 	suspend fun sorpresa(): Pair<Titulo, BaseItemDto>? {
@@ -551,7 +716,11 @@ class Catalogo(
 		}
 		val primeros = empezados.await()
 		val series = primeros.mapNotNull { it.seriesId }.toSet()
-		(primeros + siguientes.await().filter { it.seriesId !in series }).filterNot(gustos::oculto).map { deJellyfin(it, seguir = true) }
+		(primeros + siguientes.await().filter { it.seriesId !in series }).filterNot(gustos::oculto).map { item ->
+			val nuevo = item.type == BaseItemKind.EPISODE && (item.userData?.playbackPositionTicks ?: 0L) == 0L &&
+				item.dateCreated?.isAfter(LocalDateTime.now().minusDays(DIAS_CAPITULO_NUEVO)) == true
+			deJellyfin(item, seguir = true).copy(etiqueta = if (nuevo) "Nuevo episodio" else null)
+		}
 	}
 
 	private suspend fun miLista(): List<Titulo> = withContext(Dispatchers.IO) {
@@ -648,7 +817,7 @@ class Catalogo(
 		suspend fun agregar(clave: String, titulo: String, titulos: List<Titulo>, verMas: Boolean = false) {
 			if (titulos.isEmpty()) return
 			val visibles = titulos.filter { it.estado == EstadoTitulo.DISPONIBLE || it.clave !in gustos.rechazados }
-			filas += conservar(Fila(clave, titulo, visibles.distinctBy { it.clave }, verMas))
+			filas += conservar(Fila(clave, titulo, completar(visibles.distinctBy { it.clave }), verMas))
 			emit(filas.toList())
 		}
 
@@ -689,7 +858,7 @@ class Catalogo(
 		if (seccion == Seccion.MI_CINE) {
 			if (plataformas != null) {
 				val pedidos = pedidos()
-				agregar("pedidos", "En camino", pedidos)
+				agregar("pedidos", "Pedidos", pedidos)
 			}
 			agregar(MIS_SERIES, "Mis series", propios.filter { it.tipo == TipoTitulo.SERIE }.take(MAX_FILA), verMas = true)
 			agregar(MIS_PELICULAS, "Mis películas", propios.filter { it.tipo == TipoTitulo.PELICULA }.take(MAX_FILA), verMas = true)
@@ -702,6 +871,7 @@ class Catalogo(
 				agregar("novedades", "Novedades", mezclar(emptyList(), descubrir(tipos, ocultos) { tipo ->
 					"watchProviders=${plataformas.todas}&$region&${desde(tipo, hoy.minusMonths(6))}"
 				}), verMas = true)
+				if (TipoTitulo.SERIE in tipos) agregar(ARGENTINAS, "Series argentinas", argentinas(1).orEmpty().take(MAX_FILA), verMas = true)
 				for (fila in porque(tipos)) agregar(fila.clave, fila.titulo, fila.titulos)
 				for (plataforma in plataformas.lista) {
 					agregar(plataforma.clave, "En ${plataforma.nombre}", mezclar(emptyList(), descubrir(tipos, ocultos) { tipo ->
@@ -722,20 +892,21 @@ class Catalogo(
 				}
 			}
 
-			for (genero in GENEROS) {
+			for (genero in CATEGORIAS) {
 				val mios = propios.filter { titulo ->
 					titulo.item?.genres.orEmpty().any { nombre -> genero.palabras.any { nombre.contains(it, ignoreCase = true) } }
 				}
 				val otros = if (plataformas == null) emptyList() else descubrir(tipos, ocultos) { tipo ->
-					val id = if (tipo == TipoTitulo.SERIE) genero.serie else genero.pelicula
-					id?.let { "genre=$it&watchProviders=${plataformas.todas}&watchRegion=${plataformas.region}&sortBy=popularity.desc" }
+					genero.consulta(tipo)?.let { "$it&watchProviders=${plataformas.todas}&watchRegion=${plataformas.region}&sortBy=popularity.desc" }
 				}
 				val prefijo = when (seccion) {
 					Seccion.SERIES -> "Series: "
 					Seccion.PELICULAS -> "Películas: "
 					else -> ""
 				}
-				agregar("genero-${genero.nombre}", (prefijo + genero.nombre).replaceFirstChar { it.uppercase() }, mezclar(mios, otros), verMas = plataformas != null)
+				val titulos = mezclar(mios, otros)
+				if (genero !in GENEROS && titulos.size < MINIMO_CATEGORIA) continue
+				agregar("genero-${genero.nombre}", (prefijo + genero.nombre).replaceFirstChar { it.uppercase() }, titulos, verMas = plataformas != null)
 			}
 		}
 
@@ -772,10 +943,15 @@ class Catalogo(
 			return@withContext cargarBiblioteca().sortedBy { (it.sortName ?: it.name).orEmpty().lowercase() }.map { deJellyfin(it) }.filter { it.tipo == tipo }
 		}
 
+		if (fila == ARGENTINAS) return@withContext if (TipoTitulo.SERIE in tipos) argentinas(pagina) else null
+
 		val plataformas = plataformas()
 		val region = "watchRegion=${plataformas.region}&sortBy=popularity.desc"
-		val genero = GENEROS.firstOrNull { fila == "genero-${it.nombre}" }
-		val propios = if (genero == null || pagina > 1) emptyList() else biblioteca.values.filter { item ->
+		// A platform can be followed by a genre
+		val origen = fila.substringBefore(SEPARADOR)
+		val parte = fila.substringAfter(SEPARADOR, "")
+		val genero = CATEGORIAS.firstOrNull { "genero-${it.nombre}" == parte.ifEmpty { fila } }
+		val propios = if (genero == null || parte.isNotEmpty() || pagina > 1) emptyList() else biblioteca.values.filter { item ->
 			item.genres.orEmpty().any { nombre -> genero.palabras.any { nombre.contains(it, ignoreCase = true) } }
 		}.map { deJellyfin(it) }.filter { it.tipo in tipos }
 
@@ -784,10 +960,18 @@ class Catalogo(
 				async {
 					val filtro = when {
 						fila == "novedades" -> "watchProviders=${plataformas.todas}&$region&${desde(tipo, LocalDate.now().minusMonths(6))}"
-						fila.startsWith("red-") -> "network=${fila.substringAfter('-')}&sortBy=popularity.desc".takeIf { tipo == TipoTitulo.SERIE }
-						fila.startsWith("plataforma-") -> "watchProviders=${fila.substringAfter('-')}&$region"
-						genero != null -> (if (tipo == TipoTitulo.SERIE) genero.serie else genero.pelicula)
-							?.let { "genre=$it&watchProviders=${plataformas.todas}&$region" }
+						origen.startsWith("red-") || origen.startsWith("plataforma-") -> {
+							val base = if (origen.startsWith("plataforma-")) "watchProviders=${origen.substringAfter('-')}&$region"
+							else "network=${origen.substringAfter('-')}&sortBy=popularity.desc".takeIf { tipo == TipoTitulo.SERIE }
+							when {
+								base == null -> null
+								genero != null -> genero.consulta(tipo)?.let { "$it&$base" }
+								parte == "novedades" -> "$base&${desde(tipo, LocalDate.now().minusMonths(MESES_NOVEDADES))}"
+								else -> base
+							}
+						}
+						genero != null -> genero.consulta(tipo)
+							?.let { "$it&watchProviders=${plataformas.todas}&$region" }
 						else -> null
 					} ?: return@async emptyList()
 					resultados("${tipo.descubrir}?page=$pagina&$filtro").mapNotNull { deSeerr(it, tipo) }
@@ -795,7 +979,7 @@ class Catalogo(
 			}.awaitAll()
 		}
 		if (listas.all { it.isEmpty() } && propios.isEmpty()) return@withContext null
-		propios + (0 until listas.maxOf { it.size }).flatMap { index -> listas.mapNotNull { it.getOrNull(index) } }
+		propios + completar((0 until listas.maxOf { it.size }).flatMap { index -> listas.mapNotNull { it.getOrNull(index) } })
 	}
 
 	/**
@@ -841,7 +1025,7 @@ class Catalogo(
 					"movie" -> deSeerr(datos, TipoTitulo.PELICULA)
 					else -> null
 				}
-			}
+			}.let { completar(it) }
 		}
 		(mios.await() + otros.await()).distinctBy { it.clave }
 	}

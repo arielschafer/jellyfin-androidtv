@@ -43,5 +43,15 @@ class Gustos(context: Context) {
 		ocultos = ocultos + marca(item)
 	}
 
+	/**
+	 * Returns the new ones and remembers them, so every episode is only announced once.
+	 */
+	fun sinAvisar(items: List<BaseItemDto>): List<BaseItemDto> {
+		val avisados = preferences.getStringSet("avisados", null).orEmpty().toSet()
+		val nuevos = items.filter { it.id.toString() !in avisados }
+		if (nuevos.isNotEmpty()) preferences.edit { putStringSet("avisados", avisados + nuevos.map { it.id.toString() }) }
+		return nuevos
+	}
+
 	fun oculto(item: BaseItemDto) = marca(item) in ocultos
 }

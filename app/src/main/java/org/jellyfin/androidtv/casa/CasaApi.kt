@@ -88,7 +88,7 @@ class CasaApi(context: Context) {
 		set(value) = preferences.edit { putString("previa", value.name) }
 
 	var nombreApp: String
-		get() = preferences.getString("nombre_app", null)?.takeIf { it.isNotBlank() } ?: "Cine Casa"
+		get() = preferences.getString("nombre_app", null)?.takeIf { it.isNotBlank() } ?: "Jellyfin"
 		set(value) = preferences.edit { putString("nombre_app", value.trim()) }
 
 	var inicioNuevo: Boolean
@@ -270,6 +270,11 @@ class CasaApi(context: Context) {
 		put("habitacion", habitacion)
 		put("accion", id)
 	})
+
+	/**
+	 * Turns off the tv and the lights of the room.
+	 */
+	suspend fun dormir() = ejecutar("cine_dormir", buildJsonObject { put("habitacion", habitacion) })
 
 	suspend fun camara(entidad: String): Bitmap? {
 		val response = autorizado("/api/camera_proxy/$entidad")

@@ -48,4 +48,19 @@ fun mostrarMenuTitulo(context: Context, nombre: String, opciones: List<Pair<Stri
 			)
 		}
 	}
-}.show()
+}.apply { show() }
+
+private var ultimaCalidad: Calidad? = null
+
+/**
+ * Asks for the quality before something is downloaded, the last choice is the first option.
+ */
+fun elegirCalidad(context: Context, nombre: String, onElegida: (Calidad) -> Unit) {
+	val opciones = listOf(Calidad.CUATRO_K, Calidad.FULL_HD, Calidad.AUTOMATICA).sortedByDescending { it == ultimaCalidad }
+	mostrarMenuTitulo(context, "¿En qué calidad bajo $nombre?", opciones.map { calidad ->
+		calidad.texto to {
+			ultimaCalidad = calidad
+			onElegida(calidad)
+		}
+	})
+}

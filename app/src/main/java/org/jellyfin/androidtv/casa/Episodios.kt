@@ -184,12 +184,14 @@ private fun EpisodiosContenido(ficha: Ficha, actualizar: () -> Unit) {
 
 	fun pedir(temporada: Temporada) {
 		if (temporada.pedida) {
-			Toast.makeText(context, if (temporada.sinEstrenar) "Se baja sola cuando salga" else "Ya está en camino", Toast.LENGTH_SHORT).show()
+			Toast.makeText(context, if (temporada.sinEstrenar) "Se baja sola cuando salga" else "Ya está pedida, falta que empiece a bajar", Toast.LENGTH_SHORT).show()
 			return
 		}
-		scope.launch {
-			pedirTemporada(context, catalogo, ficha, temporada.numero, temporada.sinEstrenar)
-			actualizar()
+		elegirCalidad(context, "la ${temporada.nombre.lowercase()}") { calidad ->
+			scope.launch {
+				pedirTemporada(context, catalogo, ficha, temporada.numero, temporada.sinEstrenar, calidad)
+				actualizar()
+			}
 		}
 	}
 
@@ -197,15 +199,17 @@ private fun EpisodiosContenido(ficha: Ficha, actualizar: () -> Unit) {
 		val tmdb = ficha.tmdb ?: return
 		val clave = temporada.numero to capitulo.numero
 		if (clave in pedidos) return
-		pedidos += clave
-		Toast.makeText(context, "Buscando T${temporada.numero}: E${capitulo.numero}…", Toast.LENGTH_SHORT).show()
-		scope.launch {
-			intentar { catalogo.descargarCapitulo(tmdb, temporada.numero, capitulo.numero) }.onFailure {
-				pedidos -= clave
-				Toast.makeText(context, it.mensajeCasa(), Toast.LENGTH_LONG).show()
+		elegirCalidad(context, "el capítulo ${capitulo.numero}") { calidad ->
+			pedidos += clave
+			Toast.makeText(context, "Buscando T${temporada.numero}: E${capitulo.numero}…", Toast.LENGTH_SHORT).show()
+			scope.launch {
+				intentar { catalogo.descargarCapitulo(tmdb, temporada.numero, capitulo.numero, calidad) }.onFailure {
+					pedidos -= clave
+					Toast.makeText(context, it.mensajeCasa(), Toast.LENGTH_LONG).show()
+				}
+				delay(ESPERA_BUSQUEDA)
+				actualizar()
 			}
-			delay(ESPERA_BUSQUEDA)
-			actualizar()
 		}
 	}
 
@@ -228,7 +232,7 @@ private fun EpisodiosContenido(ficha: Ficha, actualizar: () -> Unit) {
 				vivo != null -> "Descargando, ${((progreso ?: 0f) * 100).toInt()}%"
 				capitulo.sinEstrenar -> capitulo.fecha?.let { "Estrena el ${it.enTexto()}" } ?: "Sin fecha de estreno"
 				buscando -> "Buscando para descargar"
-				temporada.pedida -> "En camino"
+				temporada.pedida -> "Pedido, todavía no empezó a bajar"
 				else -> "Descargar"
 			},
 			etiqueta = "T${temporada.numero}: E${capitulo.numero}",
@@ -494,9 +498,9 @@ private fun EntradaFila(entrada: Entrada, onFocus: () -> Unit, modifier: Modifie
 			}
 		}
 		Column(Modifier.weight(1f)) {
-			Text(entrada.nombre, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+			Text(textoEnCastellano(entrada.nombre, contexto = entrada.resumen), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
 			if (entrada.resumen.isNotBlank()) Text(
-				entrada.resumen,
+				textoEnCastellano(entrada.resumen),
 				color = TEXTO_CLARO,
 				fontSize = 13.sp,
 				lineHeight = 17.sp,

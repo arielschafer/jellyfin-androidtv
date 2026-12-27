@@ -89,8 +89,12 @@ class MenuReproductor {
 
 	val abierto get() = columnas != null
 
-	fun abrir(nuevas: List<Columna>, inicial: String? = null) {
+	// Shown below the columns
+	private var pie by mutableStateOf<(@Composable () -> Unit)?>(null)
+
+	fun abrir(nuevas: List<Columna>, inicial: String? = null, pie: (@Composable () -> Unit)? = null) {
 		if (nuevas.isEmpty()) return
+		this.pie = pie
 		filas = nuevas.map { columna -> columna.renglones.indexOfFirst { it.marcado }.coerceAtLeast(0) }
 		columna = nuevas.indexOfFirst { it.titulo == inicial }.coerceAtLeast(0)
 		columnas = nuevas
@@ -130,6 +134,7 @@ class MenuReproductor {
 		// Keep the last content while it disappears
 		var visible by remember { mutableStateOf(columnas.orEmpty()) }
 		columnas?.let { visible = it }
+		Box(Modifier.fillMaxSize()) {
 		Row(
 			modifier = Modifier
 				.fillMaxSize()
@@ -150,6 +155,9 @@ class MenuReproductor {
 					Renglones(actual.renglones, filas.getOrElse(indice) { 0 }, indice == columna)
 				}
 			}
+		}
+		// The columns change after a choice, so the content is drawn again too
+		pie?.let { contenido -> androidx.compose.runtime.key(columnas) { Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 48.dp)) { contenido() } } }
 		}
 	}
 

@@ -9,7 +9,7 @@ PED=set();GONE=set()
 _d=lambda h,e,n,t,ep,c,tot,f,ti,st:dict(id=ep,hash=h,total=tot,falta=f,tiempo=ti,estado=st,paso='downloading',aviso='',origen='serie',nombre=n,tmdb=1,temporada=t,episodio=ep,capitulo=c,afiche='https://image.tmdb.org/t/p/w342'+P[e],fondo='')
 DL=[_d('AAAAAAAA1','1434','9-1-1: Nashville',2,6,'Tears of the Nile',1679391332,1377401444,'03:38:09','downloading'),_d('AAAAAAAA2','456','Los Simpson',36,4,'Un capítulo',900000000,300000000,'00:07:10','paused')]+[_d('AAAAAAAA3','1399','Game of Thrones',3,i,'Cap',2e9,1.2e9,'1.02:00:00','downloading') for i in range(1,11)]+[dict(id=99,hash='AAAAAAAA4',total=4e9,falta=0,tiempo='',estado='completed',paso='importPending',aviso='',origen='pelicula',nombre='Dune',tmdb=2,afiche='https://image.tmdb.org/t/p/w342'+P['438631'],fondo='')]
 def it(x,tv):
-    d={'id':int(x[0]),'mediaType':'tv' if tv else 'movie','backdropPath':'/'+x[2]+'.jpg','posterPath':P.get(x[0]),'genreIds':[18],'overview':'Texto de prueba para ver cómo queda el resumen en la pantalla de la tele, con dos o tres renglones de largo como los reales.','name' if tv else 'title':x[1],'firstAirDate' if tv else 'releaseDate':x[3]+'-02-10'}
+    d={'originCountry':['AR'] if int(x[0])%2 else ['US'],'id':int(x[0]),'mediaType':'tv' if tv else 'movie','backdropPath':'/'+x[2]+'.jpg','posterPath':P.get(x[0]),'genreIds':[18],'overview':'Texto de prueba para ver cómo queda el resumen en la pantalla de la tele, con dos o tres renglones de largo como los reales.','name' if tv else 'title':x[1],'firstAirDate' if tv else 'releaseDate':x[3]+'-02-10'}
     if x[0]=='456': d['mediaInfo']={'status':3,'downloadStatus':[{'size':1000,'sizeLeft':360}]}
     if x[0]=='1416': d['mediaInfo']={'status':3,'downloadStatus':[]}
     return d
@@ -26,6 +26,7 @@ def script(n,b):
         elif a in luces: luces[a]=not luces[a]
         return None
     if n=='cine_plataformas': return dict(region='AR',plataformas=[dict(nombre='Disney+',id=337,red=2739),dict(nombre='HBO Max',id=1899,red=49)],excluir=[8])
+    if n in ('cine_borrar','cine_dormir'): print('PEDIDO',n,b,flush=True); return {'ok':True}
     if n=='cine_descargar': return {'ok':True}
     if n=='cine_subtitulo': return {'ok':False,'mensaje':'No encontré este video en Bazarr'}
     if n=='cine_descargas':
@@ -52,7 +53,7 @@ def script(n,b):
             n=int(m[2]);return {'ok':True,'datos':{'seasonNumber':n,'episodes':[{'episodeNumber':i,'name':f'Capítulo de prueba {i}','overview':'Resumen del capítulo, con un par de renglones para ver cómo entra el texto al lado de la foto y si se corta bien.','stillPath':'https://image.tmdb.org/t/p/original//'+T[(n+i)%9][2]+'.jpg','airDate':'2027-02-0%d'%i if n==4 or (n==3 and i>6) else f'{2020+n}-01-0{i}'} for i in range(1,9)]}}
         m=re.match(r'(tv|movie)/(\d+)$',r)
         if m:
-            x=([y for y in T+M if y[0]==m[2]] or [[m[2],'Título']+T[0][2:]])[0];d=it(x,m[1]=='tv');d['origen']=[{'nombre':'HBO','logo':'/tuomPhY2UtuPTqqFnKMVHvSb724.png'},{'nombre':'Netflix','logo':'/wwemzKWzjKYJFfCeiB57q3r4Bcm.png'},{'nombre':'Canal sin logo','logo':''}][int(m[2])%3];d['elenco']=[{'nombre':'Persona %d'%i,'personaje':'Personaje %d'%i,'foto':''} for i in range(1,12)];d['genres']=[{'name':'Drama'},{'name':'Suspenso'}];d['runtime']=128;d['videos']=[{'clave':'M7lc1UVf-VE','nombre':'Tráiler oficial','tipo':'Trailer'},{'clave':'U2Qp5pL3ovA','nombre':'Tráiler 2','tipo':'Trailer'}]
+            x=([y for y in T+M if y[0]==m[2]] or [[m[2],'Título']+T[0][2:]])[0];d=it(x,m[1]=='tv');d['origen']=[{'nombre':'HBO','logo':'/tuomPhY2UtuPTqqFnKMVHvSb724.png'},{'nombre':'Netflix','logo':'/wwemzKWzjKYJFfCeiB57q3r4Bcm.png'},{'nombre':'Canal sin logo','logo':''}][int(m[2])%3];d['elenco']=[{'nombre':'Persona %d'%i,'personaje':'Personaje %d'%i,'foto':''} for i in range(1,12)];d['genres']=[{'name':'Drama'},{'name':'Suspenso'}];d['runtime']=128;d.update({'overview':''} if m[2]=='138' else {});d['videos']=[{'clave':'M7lc1UVf-VE','nombre':'Tráiler oficial','tipo':'Trailer'},{'clave':'U2Qp5pL3ovA','nombre':'Tráiler 2','tipo':'Trailer'}]
             d['seasons']=[{'seasonNumber':i,'episodeCount':8,'airDate':f'{2020+i}-01-10' if i<4 else '2027-03-10'} for i in range(5)]
             
             if m[1]=='tv': d['mediaInfo']={'status':3,'requests':[{'seasons':[{'seasonNumber':2}]}],'downloadStatus':[{'size':1000,'sizeLeft':1000-i*300,'timeLeft':'00:%02d:10'%(30-i*8),'episode':{'seasonNumber':2,'episodeNumber':i}} for i in (1,2,3)]}

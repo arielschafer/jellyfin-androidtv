@@ -28,7 +28,7 @@ enum class StillWatchingBehavior(
 		nameRes = R.string.lbl_still_watching_default,
 		enabled = true,
 		episodeCount = 3,
-		minDuration = 1.5.hours,
+		minDuration = 4.hours,
 	),
 
 	/**

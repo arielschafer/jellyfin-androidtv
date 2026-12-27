@@ -84,7 +84,7 @@ class UserPreferences(context: Context) : SharedPreferenceStore(
 		/**
 		 * Enable still watching
 		 */
-		var stillWatchingBehavior = enumPreference("enable_still_watching", StillWatchingBehavior.DISABLED)
+		var stillWatchingBehavior = enumPreference("enable_still_watching", StillWatchingBehavior.DEFAULT)
 
 		/* Playback - Video */
 		/**
