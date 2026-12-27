@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.view.Gravity
 import android.view.WindowManager
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
@@ -18,6 +19,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -33,6 +36,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -44,17 +48,16 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.jellyfin.androidtv.ui.base.Icon
@@ -65,6 +68,13 @@ private const val ACTION_DELAY = 600L
 private const val CAMERA_REFRESH = 1_000L
 private const val CAMERA_FULL_REFRESH = 250L
 private const val LIGHTS_TIMEOUT = 12_000
+private const val DURACION_TARJETA = 200
+private val ANCHO_PANEL_CASA = 320.dp
+private val ALTO_TARJETA = 56.dp
+private val FORMA_TARJETA = RoundedCornerShape(18.dp)
+private val TARJETA = Color(0xFF23202E)
+private val FECHA_PANEL = DateTimeFormatter.ofPattern("EEE, d MMM", Locale.forLanguageTag("es-AR"))
+private val HORA_CASA = DateTimeFormatter.ofPattern("HH:mm")
 
 fun mostrarPanelCasa(context: Context, casa: CasaApi) = dialogoCasa(
 	context = context,
@@ -116,59 +126,99 @@ private fun PanelCasaContenido(casa: CasaApi) {
 
 	Column(
 		modifier = Modifier
-			.width(270.dp)
+			.padding(18.dp)
+			.width(ANCHO_PANEL_CASA)
 			.fillMaxHeight()
-			.panelCasa(RoundedCornerShape(topStart = 18.dp, bottomStart = 18.dp))
-			.padding(horizontal = 20.dp, vertical = 24.dp),
-		verticalArrangement = Arrangement.spacedBy(10.dp),
+			.panelCasa(RoundedCornerShape(26.dp))
+			.padding(horizontal = 16.dp, vertical = 20.dp),
+		verticalArrangement = Arrangement.spacedBy(8.dp),
 	) {
-		Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-			Text(panel?.nombre ?: "Casa", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold)
-			Text(panel?.temperatura.orEmpty(), color = CasaColores.textoSuave, fontSize = 15.sp)
+		val ahora = LocalDateTime.now()
+		Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, bottom = 8.dp), Arrangement.SpaceBetween, Alignment.Bottom) {
+			Column {
+				Text(ahora.format(FECHA_PANEL).replace(".", ""), color = CasaColores.textoSuave, fontSize = 12.sp)
+				Text(ahora.format(HORA_CASA), color = Color.White, fontSize = 24.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold)
+			}
+			Column(horizontalAlignment = Alignment.End) {
+				Text(panel?.temperatura.orEmpty(), color = CasaColores.textoSuave, fontSize = 12.sp)
+				Text(panel?.nombre ?: "Casa", color = Color.White, fontSize = 16.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+			}
 		}
 
-		if (panel == null) Text(error ?: "Cargando…", color = CasaColores.textoSuave, fontSize = 14.sp)
-		else if (error != null) Text(error.orEmpty(), color = CasaColores.amarillo, fontSize = 13.sp)
+		if (panel == null) Text(error ?: "Cargando…", color = CasaColores.textoSuave, fontSize = 13.sp)
+		else if (error != null) Text(error.orEmpty(), color = CasaColores.amarillo, fontSize = 12.sp)
 
 		// The controls scroll when they don't fit, so the camera is always complete
 		Column(
 			modifier = Modifier
 				.weight(1f, fill = false)
 				.verticalScroll(rememberScrollState()),
-			verticalArrangement = Arrangement.spacedBy(10.dp),
+			verticalArrangement = Arrangement.spacedBy(8.dp),
 		) {
-			panel?.controles?.forEachIndexed { index, control ->
-				ControlFila(
-					control = control,
-					modifier = if (index == 0) Modifier.focusRequester(focusRequester) else Modifier,
-					onClick = { accion(control.id) },
-					onAjuste = { mas -> accion(control.id + if (mas) "_mas" else "_menos") },
-				)
+			val controles = panel?.controles.orEmpty()
+			for (renglon in renglones(controles)) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+				for (control in renglon) key(control.id) {
+					Tarjeta(
+						control = control,
+						modifier = if (control == controles.first()) Modifier.focusRequester(focusRequester) else Modifier,
+						onClick = { accion(control.id) },
+					)
+					if (control.ancho) {
+						BotonAjuste("−") { accion(control.id + "_menos") }
+						BotonAjuste("+") { accion(control.id + "_mas") }
+					}
+				}
+				if (renglon.size == 1 && !renglon.single().ancho) Spacer(Modifier.weight(1f))
 			}
 		}
 
 		imagen?.let { bitmap ->
-			Text(panel?.camaraNombre.orEmpty(), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
 			val interactionSource = remember { MutableInteractionSource() }
 			val focused by interactionSource.collectIsFocusedAsState()
-			Image(
-				bitmap = bitmap.asImageBitmap(),
-				contentDescription = panel?.camaraNombre,
-				contentScale = ContentScale.Fit,
+			Column(
 				modifier = Modifier
-					.align(Alignment.CenterHorizontally)
-					.heightIn(max = 190.dp)
-					.aspectRatio(bitmap.width.toFloat() / bitmap.height)
-					.border(2.dp, if (focused) Color.White else Color.Transparent, RoundedCornerShape(12.dp))
-					.padding(4.dp)
-					.clip(RoundedCornerShape(9.dp))
+					.fillMaxWidth()
+					.background(TARJETA, FORMA_TARJETA)
+					.border(2.dp, if (focused) Color.White else Color.Transparent, FORMA_TARJETA)
 					.clickable(interactionSource, indication = null) {
 						camara?.let { mostrarCamara(context, casa, it, panel?.camaraNombre.orEmpty(), bitmap) }
-					},
-			)
-			Text("OK: ver en pantalla completa", color = if (focused) Color.White else CasaColores.textoSuave, fontSize = 12.sp)
+					}
+					.padding(10.dp),
+				horizontalAlignment = Alignment.CenterHorizontally,
+				verticalArrangement = Arrangement.spacedBy(8.dp),
+			) {
+				Text(panel?.camaraNombre.orEmpty(), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.fillMaxWidth().padding(start = 6.dp))
+				Image(
+					bitmap = bitmap.asImageBitmap(),
+					contentDescription = panel?.camaraNombre,
+					contentScale = ContentScale.Fit,
+					modifier = Modifier
+						.heightIn(max = 170.dp)
+						.aspectRatio(bitmap.width.toFloat() / bitmap.height)
+						.clip(RoundedCornerShape(12.dp)),
+				)
+			}
 		}
 	}
+}
+
+// Turned on controls that can be adjusted need the whole row for their buttons
+private val ControlCasa.ancho get() = ajuste && activo
+
+/**
+ * Two in each row, except for the wide ones.
+ */
+private fun renglones(controles: List<ControlCasa>): List<List<ControlCasa>> = buildList {
+	var espera: ControlCasa? = null
+	for (control in controles) when {
+		control.ancho -> add(listOf(control))
+		espera != null -> {
+			add(listOf(espera, control))
+			espera = null
+		}
+		else -> espera = control
+	}
+	espera?.let { add(listOf(it)) }
 }
 
 /**
@@ -211,37 +261,46 @@ private fun mostrarCamara(context: Context, casa: CasaApi, camara: String, nombr
 }.apply { show() }
 
 @Composable
-private fun ControlFila(control: ControlCasa, onClick: () -> Unit, onAjuste: (mas: Boolean) -> Unit, modifier: Modifier = Modifier) {
+private fun RowScope.Tarjeta(control: ControlCasa, onClick: () -> Unit, modifier: Modifier = Modifier) {
 	val interactionSource = remember { MutableInteractionSource() }
 	val focused by interactionSource.collectIsFocusedAsState()
+	val encendido = if (control.icono == "luz") CasaColores.amarillo else CasaColores.violeta
+	val fondo by animateColorAsState(if (control.activo) encendido else TARJETA, tween(DURACION_TARJETA), label = "Fondo")
 	val color = if (control.activo) CasaColores.fondo else Color.White
 
 	Row(
 		modifier = modifier
-			.fillMaxWidth()
-			.border(2.dp, if (focused) Color.White else Color.Transparent, RoundedCornerShape(16.dp))
-			.padding(4.dp)
-			.height(46.dp)
-			.background(if (control.activo) CasaColores.amarillo else CasaColores.control, RoundedCornerShape(12.dp))
-			.onKeyEvent { event ->
-				if (!control.ajuste || (event.key != Key.DirectionLeft && event.key != Key.DirectionRight)) return@onKeyEvent false
-				if (event.type == KeyEventType.KeyDown) onAjuste(event.key == Key.DirectionRight)
-				true
-			}
+			.weight(1f)
+			.height(ALTO_TARJETA)
+			.background(fondo, FORMA_TARJETA)
+			// The border isn't visible on top of the color of a turned on control
+			.border(4.dp, if (focused && control.activo) CasaColores.panel else Color.Transparent, FORMA_TARJETA)
+			.border(2.dp, if (focused) Color.White else Color.Transparent, FORMA_TARJETA)
 			.clickable(interactionSource, indication = null, onClick = onClick)
-			.padding(horizontal = 12.dp),
+			.padding(horizontal = 14.dp),
 		horizontalArrangement = Arrangement.spacedBy(10.dp),
 		verticalAlignment = Alignment.CenterVertically,
 	) {
 		Icon(painterResource(iconoCasa(control.icono)), contentDescription = null, tint = color, modifier = Modifier.size(20.dp))
-		Text(control.nombre, color = color, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f))
-		Text(
-			text = if (focused && control.ajuste) "‹ ${control.estado} ›" else control.estado,
-			color = color,
-			fontSize = 13.sp,
-			maxLines = 1,
-		)
+		Column(Modifier.weight(1f)) {
+			Text(control.nombre, color = color, fontSize = 12.sp, lineHeight = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+			Text(control.estado, color = if (control.activo) color else CasaColores.textoSuave, fontSize = 11.sp, lineHeight = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+		}
 	}
+}
+
+@Composable
+private fun BotonAjuste(texto: String, onClick: () -> Unit) {
+	val interactionSource = remember { MutableInteractionSource() }
+	val focused by interactionSource.collectIsFocusedAsState()
+	Box(
+		Modifier
+			.width(46.dp)
+			.height(ALTO_TARJETA)
+			.background(if (focused) Color.White else TARJETA, FORMA_TARJETA)
+			.clickable(interactionSource, indication = null, onClick = onClick),
+		contentAlignment = Alignment.Center,
+	) { Text(texto, color = if (focused) CasaColores.fondo else Color.White, fontSize = 20.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold) }
 }
 
 fun mostrarPreguntaLuces(context: Context, luces: String, onRespuesta: (apagar: Boolean, siempre: Boolean) -> Unit) = mostrarPregunta(
