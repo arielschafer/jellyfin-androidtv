@@ -5,6 +5,8 @@ import android.graphics.drawable.ColorDrawable
 import android.view.WindowManager
 import androidx.activity.ComponentDialog
 import androidx.annotation.DrawableRes
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.size
@@ -13,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
@@ -25,15 +28,23 @@ import org.jellyfin.androidtv.ui.base.button.ButtonDefaults
 
 object CasaColores {
 	val fondo = Color(0xFF0F0E13)
-	val panel = Color(0xFF211E30)
-	val boton = Color(0xFF3A3553)
-	val control = Color(0xFF332F48)
+	val panel = Color(0xFF08080A)
+	val borde = Color(0xFF8E5BFF)
+	val boton = Color(0xFF1A1A1E)
+	val control = Color(0xFF17171B)
 	val violeta = Color(0xFFA594FF)
 	val amarillo = Color(0xFFFFCE7A)
 	val texto = Color.White
 	val textoSuave = Color(0xFFCBC5E2)
-	val pista = Color(0xFF5B5675)
+	val pista = Color(0xFF4A4A52)
 }
+
+/**
+ * Black with a purple border, used for all the menus.
+ */
+fun Modifier.panelCasa(forma: Shape = RoundedCornerShape(16.dp)) = this
+	.background(CasaColores.panel, forma)
+	.border(2.dp, CasaColores.borde, forma)
 
 /**
  * Dialog without background or dimming, used to show controls on top of the video.
@@ -64,7 +75,7 @@ fun CasaBoton(
 	content: @Composable RowScope.() -> Unit,
 ) = Button(
 	onClick = onClick,
-	modifier = modifier,
+	modifier = modifier.border(1.dp, CasaColores.borde.copy(alpha = 0.45f), RoundedCornerShape(10.dp)),
 	enabled = enabled,
 	shape = RoundedCornerShape(10.dp),
 	colors = ButtonDefaults.colors(

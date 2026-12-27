@@ -317,7 +317,7 @@ private fun SubtitulosContenido(buscador: BuscadorSubtitulos, cerrar: () -> Unit
 		modifier = Modifier
 			.padding(top = 24.dp)
 			.width(520.dp)
-			.background(CasaColores.panel, RoundedCornerShape(18.dp))
+			.panelCasa(RoundedCornerShape(18.dp))
 			.padding(horizontal = 22.dp, vertical = 18.dp),
 		verticalArrangement = Arrangement.spacedBy(12.dp),
 	) {

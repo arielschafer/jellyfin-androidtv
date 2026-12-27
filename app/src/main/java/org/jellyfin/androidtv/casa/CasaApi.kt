@@ -277,11 +277,11 @@ class CasaApi(context: Context) {
 	 */
 	suspend fun dormir() = ejecutar("cine_dormir", buildJsonObject { put("habitacion", habitacion) })
 
-	suspend fun camara(entidad: String): Bitmap? {
+	suspend fun camara(entidad: String, completa: Boolean = false): Bitmap? {
 		val response = autorizado("/api/camera_proxy/$entidad")
 		if (response.codigo != HttpURLConnection.HTTP_OK) return null
 		return withContext(Dispatchers.Default) {
-			BitmapFactory.decodeByteArray(response.datos, 0, response.datos.size, BitmapFactory.Options().apply { inSampleSize = 2 })
+			BitmapFactory.decodeByteArray(response.datos, 0, response.datos.size, BitmapFactory.Options().apply { inSampleSize = if (completa) 1 else 2 })
 		}
 	}
 }

@@ -17,13 +17,18 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -44,6 +49,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -56,6 +62,7 @@ import org.jellyfin.androidtv.ui.base.Text
 private const val PANEL_REFRESH = 3_000L
 private const val ACTION_DELAY = 600L
 private const val CAMERA_REFRESH = 1_000L
+private const val CAMERA_FULL_REFRESH = 250L
 private const val LIGHTS_TIMEOUT = 12_000
 
 fun mostrarPanelCasa(context: Context, casa: CasaApi) = dialogoCasa(
@@ -66,6 +73,7 @@ fun mostrarPanelCasa(context: Context, casa: CasaApi) = dialogoCasa(
 
 @Composable
 private fun PanelCasaContenido(casa: CasaApi) {
+	val context = LocalContext.current
 	val scope = rememberCoroutineScope()
 	val focusRequester = remember { FocusRequester() }
 	var panel by remember { mutableStateOf<PanelCasa?>(null) }
@@ -109,8 +117,8 @@ private fun PanelCasaContenido(casa: CasaApi) {
 		modifier = Modifier
 			.width(270.dp)
 			.fillMaxHeight()
-			.background(CasaColores.panel)
-			.padding(horizontal = 20.dp, vertical = 28.dp),
+			.panelCasa(RoundedCornerShape(topStart = 18.dp, bottomStart = 18.dp))
+			.padding(horizontal = 20.dp, vertical = 24.dp),
 		verticalArrangement = Arrangement.spacedBy(10.dp),
 	) {
 		Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
@@ -121,29 +129,85 @@ private fun PanelCasaContenido(casa: CasaApi) {
 		if (panel == null) Text(error ?: "Cargando…", color = CasaColores.textoSuave, fontSize = 14.sp)
 		else if (error != null) Text(error.orEmpty(), color = CasaColores.amarillo, fontSize = 13.sp)
 
-		panel?.controles?.forEachIndexed { index, control ->
-			ControlFila(
-				control = control,
-				modifier = if (index == 0) Modifier.focusRequester(focusRequester) else Modifier,
-				onClick = { accion(control.id) },
-				onAjuste = { mas -> accion(control.id + if (mas) "_mas" else "_menos") },
-			)
+		// The controls scroll when they don't fit, so the camera is always complete
+		Column(
+			modifier = Modifier
+				.weight(1f, fill = false)
+				.verticalScroll(rememberScrollState()),
+			verticalArrangement = Arrangement.spacedBy(10.dp),
+		) {
+			panel?.controles?.forEachIndexed { index, control ->
+				ControlFila(
+					control = control,
+					modifier = if (index == 0) Modifier.focusRequester(focusRequester) else Modifier,
+					onClick = { accion(control.id) },
+					onAjuste = { mas -> accion(control.id + if (mas) "_mas" else "_menos") },
+				)
+			}
 		}
 
 		imagen?.let { bitmap ->
 			Text(panel?.camaraNombre.orEmpty(), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+			val interactionSource = remember { MutableInteractionSource() }
+			val focused by interactionSource.collectIsFocusedAsState()
 			Image(
 				bitmap = bitmap.asImageBitmap(),
 				contentDescription = panel?.camaraNombre,
-				contentScale = ContentScale.Crop,
+				contentScale = ContentScale.Fit,
 				modifier = Modifier
-					.fillMaxWidth()
-					.height(130.dp)
-					.clip(RoundedCornerShape(14.dp)),
+					.align(Alignment.CenterHorizontally)
+					.heightIn(max = 190.dp)
+					.aspectRatio(bitmap.width.toFloat() / bitmap.height)
+					.border(2.dp, if (focused) Color.White else Color.Transparent, RoundedCornerShape(12.dp))
+					.padding(4.dp)
+					.clip(RoundedCornerShape(9.dp))
+					.clickable(interactionSource, indication = null) {
+						camara?.let { mostrarCamara(context, casa, it, panel?.camaraNombre.orEmpty(), bitmap) }
+					},
 			)
+			Text("OK: pantalla completa", color = if (focused) Color.White else CasaColores.textoSuave, fontSize = 12.sp)
 		}
 	}
 }
+
+/**
+ * The camera in the whole screen, closes with OK or back.
+ */
+private fun mostrarCamara(context: Context, casa: CasaApi, camara: String, nombre: String, primera: Bitmap) = dialogoCasa(
+	context = context,
+	gravity = Gravity.CENTER,
+	width = WindowManager.LayoutParams.MATCH_PARENT,
+	height = WindowManager.LayoutParams.MATCH_PARENT,
+) { cerrar ->
+	var imagen by remember { mutableStateOf(primera) }
+	val focusRequester = remember { FocusRequester() }
+	LaunchedEffect(Unit) {
+		runCatching { focusRequester.requestFocus() }
+		while (true) {
+			intentar { casa.camara(camara, completa = true) }.onSuccess { if (it != null) imagen = it }
+			delay(CAMERA_FULL_REFRESH)
+		}
+	}
+	Box(
+		Modifier
+			.fillMaxSize()
+			.background(Color.Black)
+			.focusRequester(focusRequester)
+			.clickable(remember { MutableInteractionSource() }, indication = null, onClick = cerrar)
+	) {
+		Image(imagen.asImageBitmap(), contentDescription = nombre, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+		Text(
+			nombre,
+			color = Color.White,
+			fontSize = 16.sp,
+			fontWeight = FontWeight.Bold,
+			modifier = Modifier
+				.padding(28.dp)
+				.background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+				.padding(horizontal = 12.dp, vertical = 6.dp),
+		)
+	}
+}.apply { show() }
 
 @Composable
 private fun ControlFila(control: ControlCasa, onClick: () -> Unit, onAjuste: (mas: Boolean) -> Unit, modifier: Modifier = Modifier) {
@@ -204,7 +268,7 @@ private fun PreguntaLuces(luces: String, onRespuesta: (apagar: Boolean, siempre:
 		modifier = Modifier
 			.padding(start = 40.dp, bottom = 36.dp)
 			.width(400.dp)
-			.background(CasaColores.panel, RoundedCornerShape(18.dp))
+			.panelCasa(RoundedCornerShape(18.dp))
 			.padding(20.dp),
 		verticalArrangement = Arrangement.spacedBy(14.dp),
 	) {

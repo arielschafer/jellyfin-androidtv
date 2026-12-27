@@ -162,16 +162,27 @@ private val CATEGORIAS = GENEROS + listOf(
 	Genero("europeas: Italia", "", "", filtro = "language=it"),
 )
 private const val MINIMO_CATEGORIA = 4
-private const val ARGENTINAS = "argentinas"
-private const val PAGINAS_ARGENTINAS = 6
-private const val ESTRENO_ARGENTINAS = 2014
+
+/**
+ * Series of a country that are spoken in Spanish, [lugares] are the names used in the library.
+ */
+private enum class Pais(val clave: String, val titulo: String, val codigo: String, val lugares: List<String>) {
+	ARGENTINA("argentinas", "Series argentinas", "AR", listOf("argentin")),
+	ESPANIA("espanolas", "Series españolas", "ES", listOf("spain", "españa")),
+}
+
+private const val PAGINAS_PAIS = 6
+private const val ESTRENO_PAIS = 2014
+private const val PAGINAS_BUSQUEDA = 3
+private const val PAGINAS_BUSQUEDA_SOLA = 6
+private const val MAX_CONSULTAS = 14
 private const val DIAS_CAPITULO_NUEVO = 4L
 
 /**
  * What to look for when something is downloaded, no matter the language of the audio.
  */
 enum class Calidad(val texto: String, val codigo: String) {
-	AUTOMATICA("Automática: latino primero", "auto"),
+	AUTOMATICA("Automática: la mejor que haya", "auto"),
 	CUATRO_K("4K", "4k"),
 	FULL_HD("1080p", "1080"),
 }
@@ -261,9 +272,19 @@ class Catalogo(
 	private val cargadas = ConcurrentHashMap<Seccion, Long>()
 	val ultimoFoco = mutableMapOf<Seccion, Pair<String, String>>()
 
-	var ultimaBusqueda = ""
-	var ultimoGenero: String? = null
-	var ultimosResultados: List<Titulo> = emptyList()
+	/**
+	 * What was searched last, the search in a row has its own state.
+	 */
+	class Busqueda {
+		var texto = ""
+		var genero: String? = null
+		var resultados: List<Titulo> = emptyList()
+		var foco: String? = null
+	}
+
+	private val busquedas = ConcurrentHashMap<String, Busqueda>()
+
+	fun busqueda(fila: String?) = busquedas.getOrPut(fila.orEmpty()) { Busqueda() }
 
 	/**
 	 * Load the personal rows again the next time they are shown.
@@ -641,20 +662,21 @@ class Catalogo(
 	/**
 	 * It isn't possible to ask for a country, so look for it in the series that are spoken in Spanish.
 	 */
-	private suspend fun argentinas(pagina: Int): List<Titulo>? = coroutineScope {
-		val primera = (pagina - 1) * PAGINAS_ARGENTINAS + 1
+	private suspend fun porPais(pais: Pais, pagina: Int, filtro: String? = null): List<Titulo>? = coroutineScope {
+		val primera = (pagina - 1) * PAGINAS_PAIS + 1
+		val base = "language=es" + filtro?.let { "&$it" }.orEmpty()
 		// Recent series first, otherwise most of them are old soap operas
-		val series = listOf("&firstAirDateGte=$ESTRENO_ARGENTINAS-01-01", "")
-			.flatMap { desde -> (primera until primera + PAGINAS_ARGENTINAS).map { "discover/tv?page=$it&language=es$desde&sortBy=popularity.desc" } }
+		val series = listOf("&firstAirDateGte=$ESTRENO_PAIS-01-01", "")
+			.flatMap { desde -> (primera until primera + PAGINAS_PAIS).map { "discover/tv?page=$it&$base$desde" + if ("sortBy" in base) "" else "&sortBy=popularity.desc" } }
 			.map { async { resultados(it) } }
 			.awaitAll()
 			.flatten()
 		if (series.isEmpty()) return@coroutineScope null
-		val propias = if (pagina > 1) emptyList() else biblioteca.values
-			.filter { it.type == BaseItemKind.SERIES && it.productionLocations.orEmpty().any { lugar -> "argentin" in lugar.lowercase() } }
+		val propias = if (pagina > 1 || filtro != null) emptyList() else biblioteca.values
+			.filter { it.type == BaseItemKind.SERIES && it.productionLocations.orEmpty().any { lugar -> pais.lugares.any { it in lugar.lowercase() } } }
 			.map { deJellyfin(it) }
 		val otras = series
-			.filter { serie -> (serie["originCountry"] as? kotlinx.serialization.json.JsonArray).orEmpty().any { "AR" in it.toString() } }
+			.filter { serie -> (serie["originCountry"] as? kotlinx.serialization.json.JsonArray).orEmpty().any { pais.codigo in it.toString() } }
 			.mapNotNull { deSeerr(it, TipoTitulo.SERIE) }
 		completar((propias + otras).distinctBy { it.clave })
 	}
@@ -673,6 +695,7 @@ class Catalogo(
 		filasPlataformas[clave]?.takeIf { System.currentTimeMillis() - it.momento < VIGENCIA_MS }?.let { return@flow emit(it.filas) }
 
 		val opciones = listOf("todo" to "Lo más popular", "novedades" to "Novedades") +
+			(if (TipoTitulo.SERIE in tipos) Pais.entries.map { it.clave to it.titulo } else emptyList()) +
 			CATEGORIAS.map { "genero-${it.nombre}" to it.nombre.replaceFirstChar { letra -> letra.uppercase() } }
 		coroutineScope {
 			val pedidas = opciones.map { (parte, nombre) ->
@@ -759,9 +782,11 @@ class Catalogo(
 			}
 		}.awaitAll().filterNotNull()
 	}.let { lista ->
-		val listos = lista.filter { (_, titulo) -> titulo?.estado == EstadoTitulo.DISPONIBLE }.map { it.first }
+		// Without a request in Seerr it was cancelled
+		val terminados = setOf(EstadoTitulo.DISPONIBLE, EstadoTitulo.DESCARGABLE)
+		val listos = lista.filter { (_, titulo) -> titulo?.estado in terminados }.map { it.first }
 		if (listos.isNotEmpty()) casa.pedidos -= listos.toSet()
-		lista.mapNotNull { it.second }.filter { it.estado != EstadoTitulo.DISPONIBLE }
+		lista.mapNotNull { it.second }.filter { it.estado !in terminados }
 	}
 
 	// Rows
@@ -871,7 +896,7 @@ class Catalogo(
 				agregar("novedades", "Novedades", mezclar(emptyList(), descubrir(tipos, ocultos) { tipo ->
 					"watchProviders=${plataformas.todas}&$region&${desde(tipo, hoy.minusMonths(6))}"
 				}), verMas = true)
-				if (TipoTitulo.SERIE in tipos) agregar(ARGENTINAS, "Series argentinas", argentinas(1).orEmpty().take(MAX_FILA), verMas = true)
+				if (TipoTitulo.SERIE in tipos) for (pais in Pais.entries) agregar(pais.clave, pais.titulo, porPais(pais, 1).orEmpty().take(MAX_FILA), verMas = true)
 				for (fila in porque(tipos)) agregar(fila.clave, fila.titulo, fila.titulos)
 				for (plataforma in plataformas.lista) {
 					agregar(plataforma.clave, "En ${plataforma.nombre}", mezclar(emptyList(), descubrir(tipos, ocultos) { tipo ->
@@ -943,13 +968,17 @@ class Catalogo(
 			return@withContext cargarBiblioteca().sortedBy { (it.sortName ?: it.name).orEmpty().lowercase() }.map { deJellyfin(it) }.filter { it.tipo == tipo }
 		}
 
-		if (fila == ARGENTINAS) return@withContext if (TipoTitulo.SERIE in tipos) argentinas(pagina) else null
+		Pais.entries.firstOrNull { it.clave == fila }?.let { return@withContext if (TipoTitulo.SERIE in tipos) porPais(it, pagina) else null }
 
 		val plataformas = plataformas()
 		val region = "watchRegion=${plataformas.region}&sortBy=popularity.desc"
 		// A platform can be followed by a genre
 		val origen = fila.substringBefore(SEPARADOR)
 		val parte = fila.substringAfter(SEPARADOR, "")
+		Pais.entries.firstOrNull { it.clave == parte }?.let { pais ->
+			val filtro = if (origen.startsWith("plataforma-")) "watchProviders=${origen.substringAfter('-')}&$region" else "network=${origen.substringAfter('-')}"
+			return@withContext if (TipoTitulo.SERIE in tipos) porPais(pais, pagina, filtro) else null
+		}
 		val genero = CATEGORIAS.firstOrNull { "genero-${it.nombre}" == parte.ifEmpty { fila } }
 		val propios = if (genero == null || parte.isNotEmpty() || pagina > 1) emptyList() else biblioteca.values.filter { item ->
 			item.genres.orEmpty().any { nombre -> genero.palabras.any { nombre.contains(it, ignoreCase = true) } }
@@ -1000,6 +1029,61 @@ class Catalogo(
 				enableTotalRecordCount = false,
 			).content.items.map { deJellyfin(it) }
 		}
+	}
+
+	// The platforms (watch providers and networks) of a title
+	private val lugares = ConcurrentHashMap<String, Set<String>>()
+
+	private suspend fun lugares(tipo: TipoTitulo, tmdb: Int): Set<String> = lugares["${tipo.ruta}:$tmdb"] ?: intentar {
+		val datos = seerr("${tipo.ruta}/$tmdb")
+		fun ids(clave: String, prefijo: String) = (datos[clave] as? kotlinx.serialization.json.JsonArray).orEmpty().map { "$prefijo-$it" }
+		(ids("plataformas", "plataforma") + ids("redes", "red")).toSet()
+	}.getOrNull()?.also { lugares["${tipo.ruta}:$tmdb"] = it }.orEmpty()
+
+	private fun String.simple() = java.text.Normalizer.normalize(lowercase(), java.text.Normalizer.Form.NFD).filter { it.isLetterOrDigit() }
+
+	/**
+	 * Search only the titles that belong to a row: a platform, a genre, a country or a library.
+	 */
+	suspend fun buscarEn(fila: String, texto: String): List<Titulo> = withContext(Dispatchers.Default) {
+		if (biblioteca.isEmpty()) intentar { cargarBiblioteca() }
+		val buscado = texto.simple()
+		val origen = fila.substringBefore(SEPARADOR)
+		val parte = fila.substringAfter(SEPARADOR, "").ifEmpty { fila }
+		val plataforma = origen.takeIf { it.startsWith("plataforma-") || it.startsWith("red-") }
+		val genero = CATEGORIAS.firstOrNull { "genero-${it.nombre}" == parte }
+		val pais = Pais.entries.firstOrNull { it.clave == parte }
+		// Keywords are not part of the results, those rows can only be searched by going through their pages
+		val conBuscador = plataforma != null && parte.let { it == fila || it == "todo" } || pais != null || genero != null && genero.filtro.isEmpty()
+
+		val encontrados = async {
+			if (!conBuscador || !casa.conectada.value) return@async emptyList()
+			val consulta = URLEncoder.encode(texto, "UTF-8").replace("+", "%20")
+			(1..2).map { pagina -> async { resultados("search?page=$pagina&query=$consulta") } }.awaitAll().flatten().mapNotNull { datos ->
+				val tipo = TipoTitulo.entries.firstOrNull { it.ruta == datos.texto("mediaType") } ?: return@mapNotNull null
+				if (pais != null && (datos["originCountry"] as? kotlinx.serialization.json.JsonArray).orEmpty().none { pais.codigo in it.toString() }) return@mapNotNull null
+				if (genero != null) {
+					val pedidos = (if (tipo == TipoTitulo.SERIE) genero.serie else genero.pelicula)?.split(Y) ?: return@mapNotNull null
+					val propios = (datos["genreIds"] as? kotlinx.serialization.json.JsonArray).orEmpty().map { it.toString() }
+					if (!propios.containsAll(pedidos)) return@mapNotNull null
+				}
+				deSeerr(datos, tipo)?.let { Triple(it, tipo, datos.numero("id") ?: return@mapNotNull null) }
+			}.let { lista ->
+				if (plataforma == null) lista.map { it.first }
+				else lista.take(MAX_CONSULTAS).map { (titulo, tipo, id) -> async { titulo.takeIf { plataforma in lugares(tipo, id) } } }.awaitAll().filterNotNull()
+			}.let { completar(it) }
+		}
+		val recorridos = async {
+			(1..if (conBuscador) PAGINAS_BUSQUEDA else PAGINAS_BUSQUEDA_SOLA).map { pagina ->
+				async {
+					intentar {
+						if (fila.startsWith(BIBLIOTECA)) biblioteca(fila.removePrefix(BIBLIOTECA), recientes = false, sinVer = false, pagina = pagina)
+						else pagina(fila, TipoTitulo.entries, pagina)
+					}.getOrNull().orEmpty()
+				}
+			}.awaitAll().flatten().filter { buscado in it.nombre.simple() }
+		}
+		(recorridos.await() + encontrados.await()).distinctBy { it.clave }
 	}
 
 	suspend fun buscar(texto: String): List<Titulo> = withContext(Dispatchers.Default) {

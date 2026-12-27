@@ -31,6 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -39,7 +40,9 @@ import androidx.fragment.app.Fragment
 import androidx.fragment.compose.content
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import org.jellyfin.androidtv.R
 import org.jellyfin.androidtv.ui.base.CircularProgressIndicator
+import org.jellyfin.androidtv.ui.base.Icon
 import org.jellyfin.androidtv.ui.base.JellyfinTheme
 import org.jellyfin.androidtv.ui.base.Text
 import org.jellyfin.androidtv.ui.base.button.Button
@@ -73,6 +76,7 @@ class VerTodoFragment : Fragment() {
 		const val FILA = "fila"
 		const val TITULO = "titulo"
 		const val SECCION = "seccion"
+		const val BUSCAR = "buscar"
 	}
 
 	override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?) = content {
@@ -80,7 +84,8 @@ class VerTodoFragment : Fragment() {
 		JellyfinTheme {
 			val fila = arguments?.getString(FILA).orEmpty()
 			val titulo = arguments?.getString(TITULO).orEmpty()
-			if (fila.esPlataforma()) PlataformaPantalla(fila, titulo.removePrefix("En "), seccion) else VerTodoPantalla(fila, titulo, seccion)
+			if (arguments?.getBoolean(BUSCAR) == true) BuscarPantalla(fila, titulo.removePrefix("En "))
+			else if (fila.esPlataforma()) PlataformaPantalla(fila, titulo.removePrefix("En "), seccion) else VerTodoPantalla(fila, titulo, seccion)
 		}
 	}
 }
@@ -101,7 +106,7 @@ private val FILTROS_BIBLIOTECA = listOf(Filtro.NOMBRE, Filtro.RECIENTES, Filtro.
 
 private var ultimoFiltro: Pair<String, Filtro>? = null
 
-private fun String.esPlataforma() = (startsWith("plataforma-") || startsWith("red-")) && Catalogo.SEPARADOR !in this
+internal fun String.esPlataforma() = (startsWith("plataforma-") || startsWith("red-")) && Catalogo.SEPARADOR !in this
 
 private val focosPlataforma = mutableMapOf<String, Pair<String, String>>()
 
@@ -166,7 +171,22 @@ private fun Encabezado(fila: String, nombre: String, filtros: List<Filtro>, filt
 	Logo(logoFila(fila), nombre, 28.dp) {
 		Text(nombre, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
 	}
-	Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+	Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+		val navigation = koinInject<NavigationRepository>()
+		Button(
+			onClick = { navigation.navigate(Destinations.buscarEn(fila, nombre)) },
+			shape = CircleShape,
+			colors = ButtonDefaults.colors(
+				containerColor = Color.Transparent,
+				contentColor = Color.White,
+				focusedContainerColor = Color.White,
+				focusedContentColor = CasaColores.fondo,
+			),
+			modifier = if (filtros.isEmpty()) Modifier.focusRequester(focusRequester) else Modifier,
+		) {
+			Icon(painterResource(R.drawable.ic_search), contentDescription = null, modifier = Modifier.size(18.dp))
+			Text(" Buscar", fontWeight = FontWeight.Bold, maxLines = 1)
+		}
 		for (opcion in filtros) Button(
 			onClick = { onFiltro(opcion) },
 			shape = CircleShape,

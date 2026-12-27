@@ -45,15 +45,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.delay
 import org.jellyfin.androidtv.R
+import org.jellyfin.androidtv.casa.CasaColores
 import org.jellyfin.androidtv.ui.base.JellyfinTheme
 import org.jellyfin.androidtv.ui.base.Text
 import org.jellyfin.androidtv.ui.base.button.Button
 import org.jellyfin.androidtv.ui.base.button.ButtonDefaults
-import kotlin.time.Duration.Companion.seconds
 
-private val PanelColor = Color(0xF2211E30)
+private val PanelColor = Color(0xF208080A)
 private val ButtonColor = Color(0xFF3A3553)
 private val TrackColor = Color(0xFF5B5675)
 private val AccentColor = Color(0xFFA594FF)
@@ -138,6 +139,7 @@ private fun SubtitleDelayPanel(
 			.padding(top = 24.dp)
 			.width(560.dp)
 			.background(PanelColor, RoundedCornerShape(18.dp))
+			.border(2.dp, CasaColores.borde, RoundedCornerShape(18.dp))
 			.padding(horizontal = 22.dp, vertical = 18.dp),
 		verticalArrangement = Arrangement.spacedBy(12.dp),
 	) {
