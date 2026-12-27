@@ -45,12 +45,6 @@ L_=lambda t:print('LOG '+t,re.findall(r'(?:TrailerFrag[^:]*: |CONSOLE|START u0).
 
 for i in range(3): k(U,w=.4)
 
-k(U,U,U,w=.5);k(D,w=1);shot('inicio',2);k(*[D]*3,w=1.5);shot('temporadas',3);k(R,R,R,w=1);shot('temporadas2',3)
-k(*[D]*6,w=1.5);k(*[R]*26,w=.35);shot('vermas',1);k(O);shot('plat',14);k(U,U,w=1);shot('arriba',1);k(*[L]*5,w=.5);shot('botonbuscar',1);k(O);shot('buscar',9)
-sh('input text the');shot('buscado',12);k(*[D]*7,w=.4);shot('historial',1);k(B,w=3);shot('platvuelta',3);k(B,w=3)
-sh('input keyevent --longpress DPAD_UP');time.sleep(2);k(*[L]*2,w=.7);k(O);shot('buscar2',5);k(*[D]*7,w=.4);shot('buscar2h',1);k(O);shot('buscar2r',6)
-sh(f'am force-stop {PK}');sh(f'am start -a android.intent.action.MAIN -c android.intent.category.LEANBACK_LAUNCHER -n {PK}/org.jellyfin.androidtv.ui.startup.StartupActivity');time.sleep(24)
-k(U,w=2);k(*[R]*6,w=1);shot('dado',1);k(R,w=1);k(O);shot('refrescado',14);k(D,w=1);k(*[D]*4,w=1.2);shot('refrescado2',3)
-k(*[U]*7,w=.8);k(*[R]*4,w=1);shot('m',1);k(O);shot('descargando',9);k(*[D]*8,w=.7);shot('recientes',2)
+k(U,U,U,w=.5);k(D,w=1);shot('inicio',2);k(U,w=1);k(*[R]*4,w=1);k(O);shot('descargando',9);k(L,w=1);shot('ver',1);k(*[D]*9,w=.7);shot('recientes',2);k(*[U]*9,w=.7);k(L,L,w=.6);k(O);shot('vivo',14);k(D,w=.5);shot('vivo2',.5);sh('input keyevent CAPTIONS');shot('vivopanel',2);k(B,w=1);k(B,B,w=2);shot('vuelta',5)
 print('LOG',re.findall(r'TRADUCTOR.*(?:largo|error).*',a('logcat','-d').decode(errors='replace'))[-40:],flush=True)
 open('salida/log.txt','w').write('\n'.join(l for l in a('logcat','-d').decode(errors='replace').splitlines() if re.search(r'FATAL|AndroidRuntime|jellyfin|TrailerFrag|chromium|TRADUCTOR|Casa|Catalogo| E ',l))[-60000:])
