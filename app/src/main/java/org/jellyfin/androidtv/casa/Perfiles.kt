@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.last
@@ -74,6 +75,7 @@ import org.koin.compose.koinInject
 import java.util.UUID
 
 private const val AUSENCIA_MS = 4 * 60 * 60_000L
+private const val ESPERA_FOCO = 150L
 private val ANCHO_PERFIL = 116.dp
 private val COLORES_PERFIL = listOf(Color(0xFF8E5BFF), Color(0xFF00A4DC), Color(0xFFE0567A), Color(0xFF2FA36B), Color(0xFFD98A2B), Color(0xFF5566E0))
 
@@ -184,8 +186,20 @@ class Perfiles(
 fun AvatarPerfil(nombre: String, imagen: String?, tamano: Dp, forma: Dp, modifier: Modifier = Modifier) {
 	val color = COLORES_PERFIL[Math.floorMod(nombre.hashCode(), COLORES_PERFIL.size)]
 	Box(modifier.size(tamano).clip(RoundedCornerShape(forma)).background(color), contentAlignment = Alignment.Center) {
-		Text(nombre.take(1).uppercase(), color = Color.White, fontSize = (tamano.value * 0.45f).sp, fontWeight = FontWeight.Bold)
-		if (imagen != null) AsyncImage(model = imagen, contentDescription = nombre, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+		var sinImagen by remember(imagen) { mutableStateOf(imagen == null) }
+		if (sinImagen) Text(
+			nombre.take(1).uppercase(),
+			color = Color.White,
+			fontSize = (tamano.value * 0.5f).sp,
+			lineHeight = (tamano.value * 0.6f).sp,
+			fontWeight = FontWeight.Bold,
+		) else AsyncImage(
+			model = imagen,
+			contentDescription = nombre,
+			contentScale = ContentScale.Crop,
+			onError = { sinImagen = true },
+			modifier = Modifier.fillMaxSize(),
+		)
 	}
 }
 
@@ -212,12 +226,16 @@ fun PreguntaPerfil(lista: Boolean) {
 		LaunchedEffect(Unit) { opciones = perfiles.lista() }
 		val visibles = opciones ?: return@DialogBase
 		val inicial = visibles.firstOrNull { it.usuario.id == usuario?.id } ?: visibles.firstOrNull()
-		LaunchedEffect(Unit) { runCatching { foco.requestFocus() } }
 
 		Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(34.dp)) {
 			Text("¿Quién está mirando?", color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.Bold)
 			LazyRow(horizontalArrangement = Arrangement.spacedBy(18.dp), contentPadding = PaddingValues(horizontal = 48.dp, vertical = 12.dp)) {
 				items(visibles, key = { it.usuario.id }) { perfil ->
+					// The dialog takes the focus when it opens, so wait for it
+					if (perfil == inicial) LaunchedEffect(Unit) {
+						delay(ESPERA_FOCO)
+						runCatching { foco.requestFocus() }
+					}
 					Opcion(
 						nombre = perfil.usuario.name,
 						modifier = if (perfil == inicial) Modifier.focusRequester(foco) else Modifier,
