@@ -109,6 +109,7 @@ private const val FINAL_SIN_DATOS = 25_000L
 private const val FINAL_MARGEN = 5_000L
 private const val DURACION_MINIMA = 300_000L
 private const val AJUSTE = 500L
+private const val ESPERA_NOCHE = 15_000L
 private const val PARTE_VISTA = 0.92f
 private const val SUBIR_SUBTITULOS = 0.24f
 private val HORA_TERMINA = DateTimeFormatter.ofPattern("HH:mm")
@@ -175,6 +176,10 @@ class ControlesCine(private val fragment: CustomPlaybackOverlayFragment, contene
 
 	// The next video was requested, but it is not loaded yet
 	private var cambiando = false
+
+	// To ask at night if the tv has to be turned off
+	private var reproducido = 0L
+	private var preguntado: UUID? = null
 	private val terminados = mutableListOf<BaseItemDto>()
 	private val alTerminar by inject<Terminados>()
 
@@ -240,6 +245,29 @@ class ControlesCine(private val fragment: CustomPlaybackOverlayFragment, contene
 		actual.endPlayback(true)
 	}
 
+	// Wait a bit because the lights can be asked first
+	private fun revisarNoche() {
+		val actual = item ?: return
+		val listo = actual.type == BaseItemKind.EPISODE && casa.conectada.value && duracion > DURACION_MINIMA && !pausado && buscando == null && !menu.abierto
+		if (!listo || preguntado == actual.id || !fragment.isResumed || fragment.view?.hasWindowFocus() != true) return
+		reproducido += REFRESCO_CONTROLES
+		if (reproducido < ESPERA_NOCHE) return
+		preguntado = actual.id
+		if (!Dormir.convienePreguntar) return
+		val context = fragment.context ?: return
+		dialogo?.dismiss()
+		dialogo = mostrarPregunta(
+			context = context,
+			icono = R.drawable.ic_time,
+			titulo = "¿Apagar el televisor al finalizar?",
+			detalle = "Se apagará con las luces cuando termine este episodio",
+			opciones = listOf(
+				"Sí, apagar" to { Dormir.elegir(Dormir.Modo.AL_TERMINAR) },
+				"No por esta noche" to { Dormir.rechazar() },
+			),
+		)
+	}
+
 	// The end is not always reached, so the credits are enough
 	private fun revisarTerminado() {
 		val visto = item ?: return
@@ -259,6 +287,7 @@ class ControlesCine(private val fragment: CustomPlaybackOverlayFragment, contene
 			cuenta = 0L
 			buscando = null
 			subtituloRapido = null
+			reproducido = 0L
 			omitible = null
 			menu.cerrar()
 			boton = null
@@ -288,6 +317,7 @@ class ControlesCine(private val fragment: CustomPlaybackOverlayFragment, contene
 		actualizarSegmento()
 		actualizarSiguiente(actual)
 		revisarTerminado()
+		revisarNoche()
 		revisarDormir(actual)
 		if (boton != null && boton !in botones()) boton = null
 

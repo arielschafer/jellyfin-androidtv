@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.view.Gravity
 import android.view.WindowManager
+import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
@@ -243,31 +244,43 @@ private fun ControlFila(control: ControlCasa, onClick: () -> Unit, onAjuste: (ma
 	}
 }
 
-fun mostrarPreguntaLuces(context: Context, luces: String, onRespuesta: (apagar: Boolean, siempre: Boolean) -> Unit) = dialogoCasa(
+fun mostrarPreguntaLuces(context: Context, luces: String, onRespuesta: (apagar: Boolean, siempre: Boolean) -> Unit) = mostrarPregunta(
+	context = context,
+	icono = iconoCasa("luz"),
+	titulo = "¿Apagar las luces?",
+	detalle = if (luces.isBlank()) "" else "Encendidas: $luces",
+	opciones = listOf("Apagar" to { onRespuesta(true, false) }, "Ahora no" to { onRespuesta(false, false) }, "Siempre" to { onRespuesta(true, true) }),
+	sinRespuesta = { onRespuesta(false, false) },
+)
+
+/**
+ * Asks something on top of the video, closes by itself without an answer.
+ */
+fun mostrarPregunta(
+	context: Context,
+	@DrawableRes icono: Int,
+	titulo: String,
+	detalle: String,
+	opciones: List<Pair<String, () -> Unit>>,
+	sinRespuesta: () -> Unit = {},
+) = dialogoCasa(
 	context = context,
 	gravity = Gravity.BOTTOM or Gravity.START,
 ) { cerrar ->
-	PreguntaLuces(luces) { apagar, siempre ->
-		cerrar()
-		onRespuesta(apagar, siempre)
-	}
-}.apply { show() }
-
-@Composable
-private fun PreguntaLuces(luces: String, onRespuesta: (apagar: Boolean, siempre: Boolean) -> Unit) {
 	val focusRequester = remember { FocusRequester() }
 	val progreso = remember { Animatable(1f) }
 
 	LaunchedEffect(Unit) {
 		runCatching { focusRequester.requestFocus() }
 		progreso.animateTo(0f, tween(LIGHTS_TIMEOUT, easing = LinearEasing))
-		onRespuesta(false, false)
+		cerrar()
+		sinRespuesta()
 	}
 
 	Column(
 		modifier = Modifier
 			.padding(start = 40.dp, bottom = 36.dp)
-			.width(400.dp)
+			.width(430.dp)
 			.panelCasa(RoundedCornerShape(18.dp))
 			.padding(20.dp),
 		verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -279,17 +292,20 @@ private fun PreguntaLuces(luces: String, onRespuesta: (apagar: Boolean, siempre:
 					.size(42.dp)
 					.background(CasaColores.amarillo, RoundedCornerShape(12.dp)),
 			) {
-				Icon(painterResource(iconoCasa("luz")), contentDescription = null, tint = CasaColores.fondo, modifier = Modifier.size(22.dp))
+				Icon(painterResource(icono), contentDescription = null, tint = CasaColores.fondo, modifier = Modifier.size(22.dp))
 			}
 			Column {
-				Text("¿Apagar las luces?", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
-				if (luces.isNotBlank()) Text("Encendidas: $luces", color = CasaColores.textoSuave, fontSize = 13.sp)
+				Text(titulo, color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+				if (detalle.isNotBlank()) Text(detalle, color = CasaColores.textoSuave, fontSize = 13.sp)
 			}
 		}
 		Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-			CasaBoton("Apagar", { onRespuesta(true, false) }, Modifier.focusRequester(focusRequester))
-			CasaBoton("Ahora no", { onRespuesta(false, false) })
-			CasaBoton("Siempre", { onRespuesta(true, true) })
+			opciones.forEachIndexed { indice, (texto, accion) ->
+				CasaBoton(texto, {
+					cerrar()
+					accion()
+				}, if (indice == 0) Modifier.focusRequester(focusRequester) else Modifier)
+			}
 		}
 		Box(
 			Modifier
@@ -305,4 +321,4 @@ private fun PreguntaLuces(luces: String, onRespuesta: (apagar: Boolean, siempre:
 			)
 		}
 	}
-}
+}.apply { show() }
