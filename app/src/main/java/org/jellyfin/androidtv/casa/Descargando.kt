@@ -171,7 +171,8 @@ fun DescargandoPantalla() {
 	}
 
 	val visibles = lista?.filter { it.hash !in eliminadas }
-	val hayLista = !visibles.isNullOrEmpty() || recientes.isNotEmpty()
+	// Wait for the downloads, otherwise they are added above of what is visible
+	val hayLista = !visibles.isNullOrEmpty() || recientes.isNotEmpty() && (visibles != null || error != null)
 	LaunchedEffect(hayLista, eliminadas) {
 		if (hayLista) repeat(5) {
 			delay(60)
