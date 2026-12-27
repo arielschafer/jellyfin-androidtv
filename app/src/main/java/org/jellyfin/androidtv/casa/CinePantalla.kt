@@ -332,7 +332,11 @@ fun CineMenu(activa: Seccion, modifier: Modifier = Modifier, focusRequester: Foc
 				val perfiles = koinInject<Perfiles>()
 				val api = koinInject<ApiClient>()
 				IconoMenu(onClick = perfiles::elegir) {
-					AvatarPerfil(actual.name.orEmpty(), actual.primaryImage?.getUrl(api), 20.dp, 5.dp)
+					val acompanantes by perfiles.compania.actuales.collectAsState()
+					Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+						AvatarPerfil(actual.name.orEmpty(), actual.primaryImage?.getUrl(api), 20.dp, 5.dp)
+						for (otro in acompanantes) AvatarPerfil(otro.nombre, otro.imagen, 20.dp, 5.dp)
+					}
 				}
 			}
 			IconoMenu(onClick = { ajustes.show() }) {

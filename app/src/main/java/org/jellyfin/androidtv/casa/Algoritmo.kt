@@ -40,7 +40,7 @@ private const val PARTE_VISTA = 60.0
  * Learns what each profile likes. It is stored by Jellyfin for every user, so it is the same in all televisions and stays
  * when the videos are deleted.
  */
-class Algoritmo(private val api: ApiClient, private val gustos: Gustos) {
+class Algoritmo(private val api: ApiClient, private val gustos: Gustos, private val compania: Compania) {
 	private val json = Json { ignoreUnknownKeys = true }
 	private val mutex = Mutex()
 	private var huellas: Map<String, Huella> = emptyMap()
@@ -51,6 +51,10 @@ class Algoritmo(private val api: ApiClient, private val gustos: Gustos) {
 	@Volatile
 	var afinidad: Afinidad? = null
 		private set
+
+	// The taste of the people that are watching together
+	@Volatile
+	private var otros: List<Pair<Afinidad, Set<String>>> = emptyList()
 
 	/**
 	 * Titles that are similar to a liked one according to TMDB, with the name of that one.
@@ -65,6 +69,7 @@ class Algoritmo(private val api: ApiClient, private val gustos: Gustos) {
 	suspend fun usarPerfil() = mutex.withLock {
 		huellas = emptyMap()
 		recomendadoPor.clear()
+		otros = emptyList()
 		afinidad = null
 		leido = false
 		preguntado = true
@@ -93,6 +98,10 @@ class Algoritmo(private val api: ApiClient, private val gustos: Gustos) {
 		}
 		if (huellas != antes) intentar { guardar() }
 		calcular()
+		otros = compania.actuales.value.mapNotNull { acompanante ->
+			val suyas = intentar { interpretar(pedir(acompanante.api).customPrefs[CAMPO_HUELLAS]) }.getOrNull() ?: return@mapNotNull null
+			Afinidad(suyas, LocalDate.now().toEpochDay()) to suyas.filter { it.visto != 0f || it.elegido || it.gusto < 0 }.map { it.clave }.toSet()
+		}
 		momento = System.currentTimeMillis()
 	}
 
@@ -174,8 +183,8 @@ class Algoritmo(private val api: ApiClient, private val gustos: Gustos) {
 
 	// Server
 
-	private suspend fun pedir() = withContext(Dispatchers.IO) {
-		api.displayPreferencesApi.getDisplayPreferences(displayPreferencesId = ID_SERVIDOR, client = CLIENTE).content
+	private suspend fun pedir(cliente: ApiClient = api) = withContext(Dispatchers.IO) {
+		cliente.displayPreferencesApi.getDisplayPreferences(displayPreferencesId = ID_SERVIDOR, client = CLIENTE).content
 	}
 
 	private fun interpretar(texto: String?) = runCatching { json.decodeFromString<List<Huella>>(texto ?: "[]") }.getOrDefault(emptyList())
@@ -210,29 +219,53 @@ class Algoritmo(private val api: ApiClient, private val gustos: Gustos) {
 
 	// Results
 
-	private fun util() = afinidad?.takeIf { it.suficiente }
+	private fun utiles() = (listOf(afinidad) + otros.map { it.first }).filterNotNull().filter { it.suficiente }
+
+	/**
+	 * Load everything again the next time, somebody else is watching.
+	 */
+	suspend fun vencer() = mutex.withLock {
+		momento = 0L
+		otros = emptyList()
+		recomendadoPor.clear()
+	}
+
+	val suficiente get() = utiles().isNotEmpty()
+
+	/**
+	 * What everyone liked, one of each.
+	 */
+	fun preferidos(): List<Huella> {
+		val listas = utiles().map { it.preferidos }
+		return (0 until (listas.maxOfOrNull { it.size } ?: 0)).flatMap { indice -> listas.mapNotNull { it.getOrNull(indice) } }.distinctBy { it.clave }
+	}
+
+	fun mejores(clase: Char, cantidad: Int) = utiles().flatMap { it.mejores(clase, cantidad) }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.take(cantidad).map { it.key }
+
+	// When someone doesn't like it, it isn't a good choice for all
+	private fun entreTodos(puntajes: List<Int>) = if (puntajes.isEmpty()) null else (puntajes.average() * 2 + puntajes.min()).toInt() / 3
 
 	fun puntaje(titulo: Titulo): Int? {
 		if (titulo.rasgos.isEmpty()) return null
-		return util()?.puntaje(titulo.rasgos, titulo.voto, titulo.clave in recomendadoPor)
+		return entreTodos(utiles().map { it.puntaje(titulo.rasgos, titulo.voto, titulo.clave in recomendadoPor) })
 	}
 
 	/**
 	 * Already seen, or chosen as a known title the first time.
 	 */
-	fun visto(clave: String) = huellas[clave]?.let { it.visto != 0f || it.elegido } == true
+	fun visto(clave: String) = huellas[clave]?.let { it.visto != 0f || it.elegido } == true || otros.any { clave in it.second }
 
 	/**
 	 * A percentage and the reason, only for titles that match.
 	 */
 	fun coincidencia(ficha: Ficha): String? {
 		val datos = ficha.datos ?: return null
-		val calculo = util() ?: return null
+		val calculos = utiles().ifEmpty { return null }
 		val clave = ficha.titulo.clave
 		val rasgos = rasgos(datos, ficha.tipo)
-		val puntaje = calculo.puntaje(rasgos, datos.texto("voteAverage")?.toFloatOrNull(), clave in recomendadoPor)
+		val puntaje = entreTodos(calculos.map { it.puntaje(rasgos, datos.texto("voteAverage")?.toFloatOrNull(), clave in recomendadoPor) }) ?: return null
 		if (puntaje < MINIMO_VISIBLE) return null
-		val parecido = recomendadoPor[clave] ?: calculo.parecido(clave, rasgos)?.nombre
+		val parecido = recomendadoPor[clave] ?: calculos.firstNotNullOfOrNull { it.parecido(clave, rasgos) }?.nombre
 		return "$puntaje% de coincidencia" + parecido?.takeIf { it.isNotBlank() }?.let { "  •  Similar a $it" }.orEmpty()
 	}
 

@@ -21,6 +21,7 @@ import org.jellyfin.androidtv.casa.Algoritmo
 import org.jellyfin.androidtv.casa.CasaApi
 import org.jellyfin.androidtv.casa.Castellano
 import org.jellyfin.androidtv.casa.Catalogo
+import org.jellyfin.androidtv.casa.Compania
 import org.jellyfin.androidtv.casa.Fichas
 import org.jellyfin.androidtv.casa.Gustos
 import org.jellyfin.androidtv.casa.Origenes
@@ -152,14 +153,15 @@ val appModule = module {
 	single { DataRefreshService() }
 	single { CasaApi(androidContext()) }
 	single { Gustos(androidContext()) }
-	single { Algoritmo(get(), get()) }
-	single { Catalogo(get(), get(), get(), get()) }
+	single { Compania(get(), get(defaultDeviceInfo), get(), get()) }
+	single { Algoritmo(get(), get(), get()) }
+	single { Catalogo(get(), get(), get(), get(), get()) }
 	single { Castellano(androidContext(), get(), get()) }
 	single { TraductorTextos(androidContext()) }
 	single { Terminados(get(), get(), get(), get()) }
 	single { Origenes(androidContext(), get(), get()) }
 	single { Fichas(get(), get(), get(), get(), get()) }
-	single { Perfiles(get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
+	single { Perfiles(get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
 	single { PlaybackControllerContainer() }
 	single { InteractionTrackerViewModel(get(), get()) }
 
@@ -196,7 +198,7 @@ val appModule = module {
 	single { MarkdownRenderer(get()) }
 	single { ItemLauncher() }
 	single { KeyProcessor() }
-	single { ReportingHelper(get(), get()) }
+	single { ReportingHelper(get(), get(), get()) }
 	single<PlaybackHelper> { SdkPlaybackHelper(get(), get(), get(), get()) }
 
 	factory { (context: Context) -> SearchFragmentDelegate(context, get(), get()) }
