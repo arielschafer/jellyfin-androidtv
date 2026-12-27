@@ -88,7 +88,7 @@ class CasaApi(context: Context) {
 		set(value) = preferences.edit { putString("previa", value.name) }
 
 	var nombreApp: String
-		get() = preferences.getString("nombre_app", null)?.takeIf { it.isNotBlank() } ?: "Cine Casa"
+		get() = preferences.getString("nombre_app", null)?.takeIf { it.isNotBlank() } ?: "Jellyfin"
 		set(value) = preferences.edit { putString("nombre_app", value.trim()) }
 
 	var inicioNuevo: Boolean
