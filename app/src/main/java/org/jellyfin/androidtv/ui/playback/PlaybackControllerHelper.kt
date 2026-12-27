@@ -1,11 +1,13 @@
 package org.jellyfin.androidtv.ui.playback
 
+import android.widget.Toast
 import androidx.annotation.OptIn
 import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.C
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.util.UnstableApi
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -24,6 +26,8 @@ import org.jellyfin.sdk.model.api.MediaStreamType
 import org.jellyfin.sdk.model.api.SubtitleDeliveryMethod
 import org.koin.android.ext.android.inject
 import timber.log.Timber
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.UUID
 
 fun PlaybackController.getLiveTvChannel(
@@ -67,9 +71,48 @@ fun PlaybackController.disableDefaultSubtitles() {
 	}
 }
 
+private fun PlaybackController.enableSubtitleWhenExtracted(index: Int, mediaSourceId: String?, deliveryUrl: String) {
+	val api by fragment.inject<ApiClient>()
+	val context = fragment.context?.applicationContext ?: return
+	val url = api.createUrl(deliveryUrl, emptyMap(), emptyMap(), true)
+
+	fun wanted() = mVideoManager?.isInitialized == true &&
+		!burningSubs &&
+		mCurrentOptions?.subtitleStreamIndex == index &&
+		currentMediaSource?.id == mediaSourceId
+
+	fragment.lifecycleScope.launch {
+		val notice = launch {
+			delay(4_000)
+			if (wanted()) Toast.makeText(context, "Preparando los subtítulos: aparecen solos en un ratito", Toast.LENGTH_LONG).show()
+		}
+
+		val ready = withContext(Dispatchers.IO) {
+			runCatching {
+				val connection = URL(url).openConnection() as HttpURLConnection
+				try {
+					connection.connectTimeout = 15_000
+					connection.readTimeout = 20 * 60_000
+					connection.inputStream.use { input ->
+						val buffer = ByteArray(16_384)
+						while (input.read(buffer) != -1) ensureActive()
+					}
+				} finally {
+					connection.disconnect()
+				}
+			}.onFailure { Timber.w("Unable to extract subtitle $index: ${it.javaClass.simpleName}") }.isSuccess
+		}
+		notice.cancel()
+
+		if (!wanted()) return@launch
+		if (ready) setSubtitleIndex(index, force = true, extracted = true)
+		else Toast.makeText(context, "No pude preparar los subtítulos", Toast.LENGTH_LONG).show()
+	}
+}
+
 @OptIn(UnstableApi::class)
 @JvmOverloads
-fun PlaybackController.setSubtitleIndex(index: Int, force: Boolean = false) {
+fun PlaybackController.setSubtitleIndex(index: Int, force: Boolean = false, extracted: Boolean = false) {
 	Timber.i("Switching subtitles from index ${mCurrentOptions.subtitleStreamIndex} to $index")
 
 	// Already using this subtitle index
@@ -168,6 +211,16 @@ fun PlaybackController.setSubtitleIndex(index: Int, force: Boolean = false) {
 				if (group == null) {
 					Timber.w("Failed to find correct subtitle group for method ${stream.deliveryMethod}")
 					return setSubtitleIndex(-1)
+				}
+
+				// The server has to read the whole file to extract a subtitle that is inside of it. The player does not load more video
+				// while it waits for a subtitle, so wait for the extraction before enabling the track
+				val deliveryUrl = stream.deliveryUrl
+				if (!extracted && stream.deliveryMethod == SubtitleDeliveryMethod.EXTERNAL && !stream.isExternal && deliveryUrl != null) {
+					mCurrentOptions.subtitleStreamIndex = index
+					disableDefaultSubtitles()
+					enableSubtitleWhenExtracted(index, mediaSource.id, deliveryUrl)
+					return
 				}
 
 				Timber.i("Enabling subtitle group $index via method ${stream.deliveryMethod}")
