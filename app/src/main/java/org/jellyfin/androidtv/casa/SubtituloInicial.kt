@@ -9,6 +9,22 @@ private val ESPANA = listOf("spain", "españa", "castil", "castellano de", "euro
 
 internal fun String?.esEspanol() = this != null && (this in listOf("spa", "es", "ea") || lowercase().startsWith("es-"))
 
+private val CODIGO_ARCHIVO = Regex("""\.(es|ea|spa|es-[a-z0-9]{2,3})(\.(hi|sdh|cc|default))*\.(srt|ass|ssa|vtt)$""", RegexOption.IGNORE_CASE)
+private val CODIGO_TITULO = Regex("""(es|ea|spa|es-[a-z0-9]{2,3})""", RegexOption.IGNORE_CASE)
+private const val ARCHIVO_GRANDE = 8_000_000_000L
+
+/**
+ * The files of Bazarr are called "es-MX", which Jellyfin shows as a title without a language.
+ */
+fun MediaStream.conIdioma(): MediaStream {
+	if (type != MediaStreamType.SUBTITLE || !language.isNullOrBlank() && language != "und") return this
+	val codigo = title?.takeIf { CODIGO_TITULO.matches(it) } ?: path?.let { CODIGO_ARCHIVO.find(it)?.groupValues?.get(1) } ?: return this
+	val region = codigo.lowercase()
+	return copy(language = "spa", title = if (region == "es-es") "España" else if (region == "es" || region == "spa") null else "Latinoamérica")
+}
+
+fun MediaSourceInfo.conIdiomas() = copy(mediaStreams = mediaStreams?.map { it.conIdioma() })
+
 /**
  * Chooses the subtitle to start with.
  */
@@ -35,8 +51,25 @@ object SubtituloInicial {
 	 */
 	fun mejor(source: MediaSourceInfo): Int? = source.mediaStreams.orEmpty()
 		.filter { it.type == MediaStreamType.SUBTITLE && it.language.esEspanol() && !it.esForzado() }
-		.maxByOrNull(::puntaje)
+		// The server reads the whole video to extract the ones that are part of it, the files are ready
+		.maxByOrNull { puntaje(it) + if (it.isExternal && source.esGrande()) 60 else 0 }
 		?.index
+
+	private fun MediaSourceInfo.esGrande() = (size ?: 0L) > ARCHIVO_GRANDE
+
+	/**
+	 * The file to use instead of a subtitle that has to be extracted from a big video, or null when there is none.
+	 */
+	@JvmStatic
+	fun masRapido(source: MediaSourceInfo, index: Int?): Int? {
+		if (!source.esGrande()) return null
+		val actual = source.mediaStreams.orEmpty().firstOrNull { it.type == MediaStreamType.SUBTITLE && it.index == index } ?: return null
+		if (actual.isExternal || actual.esForzado() || !actual.language.esEspanol()) return null
+		return source.mediaStreams.orEmpty()
+			.filter { it.type == MediaStreamType.SUBTITLE && it.isExternal && it.language.esEspanol() && !it.esForzado() }
+			.maxByOrNull(::puntaje)
+			?.index
+	}
 
 	/**
 	 * Returns the audio in Latin American Spanish, or the one in English when there is none. The Spanish of Spain is only
