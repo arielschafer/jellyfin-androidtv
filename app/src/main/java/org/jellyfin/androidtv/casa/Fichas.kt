@@ -140,6 +140,10 @@ class Fichas(
 	@Volatile
 	private var estadoSonarr: Pair<String, JsonObject>? = null
 
+	fun olvidar() {
+		ultima = null
+	}
+
 	private fun clave(tipo: TipoTitulo, tmdb: Int?, item: UUID?) = "$tipo/${item ?: tmdb}"
 
 	fun ultima(tipo: TipoTitulo, tmdb: Int?, item: UUID?) = ultima?.takeIf { it.first == clave(tipo, tmdb, item) }?.second

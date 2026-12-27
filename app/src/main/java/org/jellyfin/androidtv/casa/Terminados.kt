@@ -59,7 +59,7 @@ class Terminados(private val api: ApiClient, private val mutation: ItemMutationR
 		}
 		preguntar(context, pregunta, listOf(
 			"Sí, conservar" to { conservar(context.applicationContext, borrables) },
-			"No, eliminar ahora" to { borrar(context.applicationContext, borrables) },
+			(if (casa.hayPerfiles) "No, eliminar para todos" else "No, eliminar ahora") to { borrar(context.applicationContext, borrables) },
 		))
 	}
 

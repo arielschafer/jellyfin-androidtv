@@ -60,9 +60,12 @@ private fun tramo(valor: Float, desde: Float, hasta: Float) = ((valor - desde) /
  * Trails of light come together to write the name, and then the camera goes through it.
  */
 @Composable
-fun Portada() {
+fun Portada(alTerminar: () -> Unit) {
 	var visible by remember { mutableStateOf(!vista) }
-	if (!visible) return
+	if (!visible) {
+		LaunchedEffect(Unit) { alTerminar() }
+		return
+	}
 	val casa = koinInject<CasaApi>()
 	val llegar = remember { Animatable(0f) }
 	val pulso = remember { Animatable(0f) }

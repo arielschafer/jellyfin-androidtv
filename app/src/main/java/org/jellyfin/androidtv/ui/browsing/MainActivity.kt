@@ -6,6 +6,10 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
 import androidx.activity.compose.setContent
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
@@ -19,7 +23,9 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import org.jellyfin.androidtv.auth.repository.SessionRepository
 import org.jellyfin.androidtv.auth.repository.UserRepository
+import org.jellyfin.androidtv.casa.Perfiles
 import org.jellyfin.androidtv.casa.Portada
+import org.jellyfin.androidtv.casa.PreguntaPerfil
 import org.jellyfin.androidtv.integration.LeanbackChannelWorker
 import org.jellyfin.androidtv.ui.InteractionTrackerViewModel
 import org.jellyfin.androidtv.ui.background.AppBackground
@@ -41,6 +47,7 @@ class MainActivity : FragmentActivity() {
 	private val userRepository by inject<UserRepository>()
 	private val interactionTrackerViewModel by viewModel<InteractionTrackerViewModel>()
 	private val workManager by inject<WorkManager>()
+	private val perfiles by inject<Perfiles>()
 
 	override fun onCreate(savedInstanceState: Bundle?) {
 		applyTheme()
@@ -74,7 +81,9 @@ class MainActivity : FragmentActivity() {
 					)
 					InAppScreensaver()
 					MainActivitySettings()
-					Portada()
+					var iniciada by remember { mutableStateOf(false) }
+					Portada { iniciada = true }
+					PreguntaPerfil(iniciada)
 				}
 			}
 		}
@@ -88,6 +97,7 @@ class MainActivity : FragmentActivity() {
 		applyTheme()
 
 		interactionTrackerViewModel.activityPaused = false
+		perfiles.alVolver()
 	}
 
 	private fun validateAuthentication(): Boolean {
@@ -105,6 +115,7 @@ class MainActivity : FragmentActivity() {
 		super.onPause()
 
 		interactionTrackerViewModel.activityPaused = true
+		perfiles.alSalir()
 	}
 
 	override fun onStop() {

@@ -107,11 +107,36 @@ class CasaApi(context: Context) {
 		set(value) = preferences.edit { putBoolean("inicio_nuevo", value) }
 
 	/**
+	 * Ask who is watching when the app is opened.
+	 */
+	var preguntarPerfil: Boolean
+		get() = preferences.getBoolean("preguntar_perfil", true)
+		set(value) = preferences.edit { putBoolean("preguntar_perfil", value) }
+
+	/**
+	 * There was more than one profile the last time, to know if there is something to ask before loading them.
+	 */
+	var hayPerfiles: Boolean
+		get() = preferences.getBoolean("hay_perfiles", true)
+		set(value) = preferences.edit { putBoolean("hay_perfiles", value) }
+
+	/**
+	 * Added to the names of what is stored for each profile. What was stored before belongs to the first one.
+	 */
+	var sufijoPerfil = ""
+		private set
+
+	fun usarPerfil(usuario: String) {
+		val primero = preferences.getString("primer_perfil", null) ?: usuario.also { preferences.edit { putString("primer_perfil", it) } }
+		sufijoPerfil = if (usuario == primero) "" else "_$usuario"
+	}
+
+	/**
 	 * What was searched, the last one first.
 	 */
 	var busquedas: List<String>
-		get() = preferences.getString("busquedas", null)?.split('\n')?.filter { it.isNotBlank() }.orEmpty()
-		private set(value) = preferences.edit { putString("busquedas", value.joinToString("\n")) }
+		get() = preferences.getString("busquedas$sufijoPerfil", null)?.split('\n')?.filter { it.isNotBlank() }.orEmpty()
+		private set(value) = preferences.edit { putString("busquedas$sufijoPerfil", value.joinToString("\n")) }
 
 	fun recordarBusqueda(texto: String) {
 		val nueva = texto.trim().replace('\n', ' ')

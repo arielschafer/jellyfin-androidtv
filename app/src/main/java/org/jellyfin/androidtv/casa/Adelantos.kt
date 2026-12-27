@@ -56,6 +56,9 @@ private const val DURACION_VIDEO = 180_000L
 private const val ESPERA_COMIENZO = 15_000L
 private const val ESPERA_ERROR = 5_000L
 private const val MAX_VIDEOS = 3
+
+// Not zero, a view that is never drawn could stop playing
+private const val ALFA_OCULTO = 0.01f
 private val VIDEO_REGEX = Regex("[A-Za-z0-9_-]{11}")
 
 private enum class Aviso { COMIENZO, FIN }
@@ -139,7 +142,7 @@ fun Adelantos(onCambio: (Titulo?) -> Unit, respaldo: @Composable () -> Unit) {
 			}
 		}
 
-		val alfa by animateFloatAsState(if (video) 1f else 0f, tween(800), label = "Video")
+		val alfa by animateFloatAsState(if (video) 1f else ALFA_OCULTO, tween(800), label = "Video")
 		if (adelanto.videos.isNotEmpty()) key(adelanto.titulo.clave) {
 			AndroidView(
 				factory = { context -> VideoAdelanto(context, adelanto.videos) { avisos.trySend(it) } },

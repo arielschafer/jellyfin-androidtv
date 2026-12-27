@@ -18,9 +18,16 @@ data class Gusto(val clave: String, val nombre: String, val gusta: Boolean)
 class Gustos(context: Context) {
 	private val preferences = context.getSharedPreferences("gustos", Context.MODE_PRIVATE)
 
-	private var lista by mutableStateOf(
-		runCatching { Json.decodeFromString<List<Gusto>>(preferences.getString("lista", null) ?: "[]") }.getOrDefault(emptyList())
-	)
+	// Added to the names of what is stored, empty for the first profile
+	private var sufijo = ""
+	private var lista by mutableStateOf(leer())
+
+	private fun leer() = runCatching { Json.decodeFromString<List<Gusto>>(preferences.getString("lista$sufijo", null) ?: "[]") }.getOrDefault(emptyList())
+
+	fun usarPerfil(nuevo: String) {
+		sufijo = nuevo
+		lista = leer()
+	}
 
 	operator fun get(clave: String): Boolean? = lista.firstOrNull { it.clave == clave }?.gusta
 
@@ -29,12 +36,12 @@ class Gustos(context: Context) {
 
 	fun marcar(clave: String, nombre: String, gusta: Boolean?) {
 		lista = listOfNotNull(gusta?.let { Gusto(clave, nombre, it) }) + lista.filter { it.clave != clave }
-		preferences.edit { putString("lista", Json.encodeToString(lista)) }
+		preferences.edit { putString("lista$sufijo", Json.encodeToString(lista)) }
 	}
 
 	private var ocultos: Set<String>
-		get() = preferences.getStringSet("ocultos", null).orEmpty().toSet()
-		set(value) = preferences.edit { putStringSet("ocultos", value) }
+		get() = preferences.getStringSet("ocultos$sufijo", null).orEmpty().toSet()
+		set(value) = preferences.edit { putStringSet("ocultos$sufijo", value) }
 
 	// Includes the last time it was played, so it is shown again when someone continues watching it
 	private fun marca(item: BaseItemDto) = "${item.id}|${item.userData?.lastPlayedDate}"
@@ -47,9 +54,9 @@ class Gustos(context: Context) {
 	 * Returns the new ones and remembers them, so every episode is only announced once.
 	 */
 	fun sinAvisar(items: List<BaseItemDto>): List<BaseItemDto> {
-		val avisados = preferences.getStringSet("avisados", null).orEmpty().toSet()
+		val avisados = preferences.getStringSet("avisados$sufijo", null).orEmpty().toSet()
 		val nuevos = items.filter { it.id.toString() !in avisados }
-		if (nuevos.isNotEmpty()) preferences.edit { putStringSet("avisados", avisados + nuevos.map { it.id.toString() }) }
+		if (nuevos.isNotEmpty()) preferences.edit { putStringSet("avisados$sufijo", avisados + nuevos.map { it.id.toString() }) }
 		return nuevos
 	}
 
