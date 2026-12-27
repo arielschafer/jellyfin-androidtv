@@ -43,11 +43,10 @@ L_=lambda t:print('LOG '+t,re.findall(r'(?:TrailerFrag[^:]*: |CONSOLE|START u0).
 
 
 
-k(B,w=2) if 'mirando' in dump() else None
-shot('primera',3)
-k(U,U,U,w=.5);k(*[R]*8,w=.6);k(L,w=.6);shot('icono',1);k(O,w=2);shot('abierto',3);k(R,w=1);shot('derecha',1);k(O,w=1);shot('cambiando',.2);shot('cambiado',12)
-sh(f'am force-stop {PK}');k('HOME',w=2);sh(f'am start -a android.intent.action.MAIN -c android.intent.category.LEANBACK_LAUNCHER -n {PK}/org.jellyfin.androidtv.ui.startup.StartupActivity');shot('reinicio',16)
-k(L,w=1);shot('otra',1);k(O,w=2);shot('elegida',12)
-k(U,U,U,w=.5);k(*[R]*8,w=.6);k(L,w=.6);k(O,w=3);k(*[R]*5,w=.6);shot('agregar',1);k(O,w=3);shot('login',8)
+k(R,w=1);shot('pregunta',1);k(L,L,w=.6);k(R,w=1);shot('demo',1);k(O,w=.3);shot('cambiando',.1);shot('cambiado',13)
+k(D,O,w=1.5);shot('ficha',5);k(L,U,w=.7);shot('gusta',1);k(O,w=2);shot('gusta2',2);k(B,w=2)
+k(U,U,U,w=.5);k(*[R]*8,w=.6);shot('icono',1);k(O,w=2);shot('abierto',3);k(L,w=1);shot('ana',1);k(O,w=1);shot('cambiado2',13)
+k(D,O,w=1.5);shot('ficha2',5);k(B,w=2)
+k(U,U,U,w=.5);k(*[R]*8,w=.6);k(O,w=3);k(*[R]*5,w=.6);shot('agregar',1);k(O,w=3);shot('login',8)
 print('LOG',re.findall(r'TRADUCTOR.*(?:largo|error).*',a('logcat','-d').decode(errors='replace'))[-40:],flush=True)
 open('salida/log.txt','w').write('\n'.join(l for l in a('logcat','-d').decode(errors='replace').splitlines() if re.search(r'FATAL|AndroidRuntime|jellyfin|TrailerFrag|chromium|TRADUCTOR|Casa|Catalogo| E ',l))[-60000:])
