@@ -261,9 +261,9 @@ private fun RowScope.Tarjeta(control: ControlCasa, onClick: () -> Unit, modifier
 			.weight(1f)
 			.height(ALTO_TARJETA)
 			.background(fondo, FORMA_TARJETA)
-			// The border isn't visible on top of the color of a turned on control
-			.border(4.dp, if (focused && control.activo) CasaColores.panel else Color.Transparent, FORMA_TARJETA)
 			.border(2.dp, if (focused) Color.White else Color.Transparent, FORMA_TARJETA)
+			// The one above isn't visible next to the color of a turned on control, so leave a dark line between both
+			.border(4.dp, if (focused && control.activo) CasaColores.panel else Color.Transparent, FORMA_TARJETA)
 			.clickable(interactionSource, indication = null, onClick = onClick)
 			.padding(horizontal = 14.dp),
 		horizontalArrangement = Arrangement.spacedBy(10.dp),
