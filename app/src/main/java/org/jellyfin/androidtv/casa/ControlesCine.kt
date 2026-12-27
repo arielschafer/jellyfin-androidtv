@@ -182,6 +182,8 @@ class ControlesCine(private val fragment: CustomPlaybackOverlayFragment, contene
 	private val visible get() = controles || pausado || buscando != null
 
 	fun usarSegmentos(nuevos: List<MediaSegmentDto>) {
+		// The previous video could still be the known one
+		controller?.let(::revisarItem)
 		segmentos = nuevos
 	}
 
@@ -195,8 +197,7 @@ class ControlesCine(private val fragment: CustomPlaybackOverlayFragment, contene
 		dialogo = null
 	}
 
-	private fun actualizar() {
-		val actual = controller ?: return
+	private fun revisarItem(actual: PlaybackController) {
 		val nuevo = actual.currentlyPlayingItem
 		if (nuevo?.id != item?.id) {
 			item = nuevo
@@ -211,6 +212,11 @@ class ControlesCine(private val fragment: CustomPlaybackOverlayFragment, contene
 			boton = null
 			controles = false
 		}
+	}
+
+	private fun actualizar() {
+		val actual = controller ?: return
+		revisarItem(actual)
 		ahora = System.currentTimeMillis()
 		haySiguiente = actual.hasNextItem()
 		duracion = actual.duration
@@ -483,7 +489,7 @@ class ControlesCine(private val fragment: CustomPlaybackOverlayFragment, contene
 	}
 
 	private fun nombreAudio(stream: MediaStream): String {
-		val nombre = nombreIdioma(stream.language) ?: stream.title ?: stream.displayTitle ?: "Original"
+		val nombre = nombreIdioma(stream.language) ?: stream.title ?: "Original"
 		val titulo = stream.title?.takeIf { "latin" in it.lowercase() || "comment" in it.lowercase() || "comenta" in it.lowercase() || "descrip" in it.lowercase() }
 		return listOfNotNull(if (titulo != null && titulo != nombre) "$nombre ($titulo)" else nombre, nombreCanales(stream.channels)).joinToString(", ")
 	}

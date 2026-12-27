@@ -45,10 +45,8 @@ L_=lambda t:print('LOG '+t,re.findall(r'(?:TrailerFrag[^:]*: |CONSOLE|START u0).
 
 for i in range(3): k(U,w=.4)
 
-k(U,U,U,w=.5);k(D,w=1);shot('inicio',2);k(O);shot('luces',9);k(O);shot('entra',3);shot('siguiente',3)
-shot('omitir',9);k(O);shot('omitido',3);k(D,D,w=.7);shot('boton',.5);k(O);shot('menu',2);k(L);shot('menuaudio',1);k(B);k(B);shot('cerrado',1)
-k(R,R,R,w=.12);shot('saltando',0);shot('salto',4);k(R,R,R,R,w=.12);shot('saltando2',0);shot('creditos',5);shot('creditos2',2);k(B);shot('descartado',3)
-k(D,D,w=.6);k(R,R,w=.6);shot('reiniciar',.5);k(O);shot('principio',3);k(B);k(B);shot('salida',5);k(R,w=1);shot('derecha',2)
-k(L,w=1);k(D,w=2);k(O);shot('ficha',9);k(B);shot('vuelta',4);k(D,w=2);shot('abajo',1)
+k(U,U,U,w=.5);k(D,w=1);shot('inicio',2);k(O);shot('luces',9);k(O);shot('entra',3);shot('siguiente',3);shot('o1',4);shot('o2',2);shot('o3',2);shot('o4',1);k(O);shot('omitido',3)
+k(R,R,R,R,R,R,R,w=.12);shot('creditos',5);shot('creditos2',2);k(B);shot('descartado',3);k(B);shot('salida',5)
+k(D,w=2);k(O);shot('ficha',9);k(B);shot('vuelta',4);k(D,w=2);shot('abajo',1)
 print('LOG',re.findall(r'TRADUCTOR.*(?:largo|error).*',a('logcat','-d').decode(errors='replace'))[-40:],flush=True)
 open('salida/log.txt','w').write('\n'.join(l for l in a('logcat','-d').decode(errors='replace').splitlines() if re.search(r'FATAL|AndroidRuntime|jellyfin|TrailerFrag|chromium|TRADUCTOR|Casa|Catalogo| E ',l))[-60000:])
