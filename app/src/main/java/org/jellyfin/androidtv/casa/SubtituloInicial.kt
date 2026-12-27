@@ -24,11 +24,16 @@ object SubtituloInicial {
 			?: audios.firstOrNull { it.index == source.defaultAudioStreamIndex }
 			?: audios.firstOrNull()
 		if (audio == null || audio.language.esEspanol()) return null
-		return streams
-			.filter { it.type == MediaStreamType.SUBTITLE && it.language.esEspanol() && !it.esForzado() }
-			.maxByOrNull(::puntaje)
-			?.index
+		return mejor(source)
 	}
+
+	/**
+	 * Returns the best full subtitle in Spanish, no matter the language of the audio.
+	 */
+	fun mejor(source: MediaSourceInfo): Int? = source.mediaStreams.orEmpty()
+		.filter { it.type == MediaStreamType.SUBTITLE && it.language.esEspanol() && !it.esForzado() }
+		.maxByOrNull(::puntaje)
+		?.index
 
 	/**
 	 * Returns the audio in Spanish, Latin American first, or null when there is none.

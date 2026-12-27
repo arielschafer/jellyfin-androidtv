@@ -50,7 +50,7 @@ enum class Seccion(val texto: String) {
 	INICIO("Inicio"),
 	SERIES("Series"),
 	PELICULAS("Películas"),
-	MI_CINE("Mi cine"),
+	MI_CINE("Mi lista"),
 	DESCARGANDO("Descargando"),
 }
 
@@ -291,6 +291,7 @@ class Catalogo(
 	 */
 	fun vencerMiCine() {
 		cargadas.remove(Seccion.MI_CINE)
+		cargadas.remove(Seccion.INICIO)
 	}
 
 	fun serieTmdb(item: UUID?) = if (item == null) null else biblioteca.values.firstOrNull { it.id == item }?.tmdb()
@@ -870,7 +871,7 @@ class Catalogo(
 		if (seccion == Seccion.INICIO || seccion == Seccion.MI_CINE) {
 			agregar("seguir", "Seguir viendo", intentar { seguirViendo() }.getOrDefault(emptyList()))
 		}
-		if (seccion == Seccion.MI_CINE) {
+		if (seccion == Seccion.INICIO || seccion == Seccion.MI_CINE) {
 			agregar("lista", "Mi lista", intentar { miLista() }.getOrDefault(emptyList()))
 		}
 		agregar("recientes", "Agregados recientemente", propios.take(MAX_FILA), verMas = propios.size > MAX_FILA)

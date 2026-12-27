@@ -1,23 +1,29 @@
 package org.jellyfin.androidtv.casa
 
+import android.view.View
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -28,20 +34,30 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import org.jellyfin.androidtv.R
 import org.jellyfin.androidtv.ui.base.Icon
 import org.jellyfin.androidtv.ui.base.Text
-import java.util.Locale
 
 const val COLUMNA_AUDIO = "Audio"
 const val COLUMNA_SUBTITULOS = "Subtítulos"
-private const val RENGLONES_ANTES = 4
+private const val RENGLONES_ANTES = 5
+private const val MAXIMO_RENGLONES = 8
+private const val ANCHO_PANEL = 0.36f
+private const val VIDEO_CHICO = 0.6f
+private const val DURACION_PANEL = 260
+private const val DURACION_BOTON = 180
+private val HORA_PANEL = DateTimeFormatter.ofPattern("HH:mm")
 private const val HORA = 3_600
 private const val MINUTO = 60
 private val CASTELLANO = Locale.forLanguageTag("es-AR")
@@ -80,24 +96,48 @@ class Renglon(val texto: String, val marcado: Boolean = false, val accion: () ->
 class Columna(val titulo: String, val renglones: List<Renglon>)
 
 /**
- * Options in columns on top of the video. It is controlled with the keys that the player receives.
+ * Options at the right of the video, one section below the other. It is controlled with the keys that the player receives.
  */
-class MenuReproductor {
+class MenuReproductor(private val alCambiar: (abierto: Boolean) -> Unit = {}) {
+	private sealed interface Linea {
+		class Titulo(val texto: String) : Linea
+		class Opcion(val columna: Int, val renglon: Renglon) : Linea
+	}
+
 	private var columnas by mutableStateOf<List<Columna>?>(null)
-	private var columna by mutableIntStateOf(0)
-	private var filas by mutableStateOf(emptyList<Int>())
+
+	// Sections where all the options are visible
+	private var expandidas by mutableStateOf(emptySet<Int>())
+	private var elegida by mutableIntStateOf(0)
 
 	val abierto get() = columnas != null
 
-	// Shown below the columns
+	// Shown over the video
 	private var pie by mutableStateOf<(@Composable () -> Unit)?>(null)
+
+	private fun lineas(columnas: List<Columna>): List<Linea> = columnas.flatMapIndexed { indice, columna ->
+		val todas = columna.renglones
+		val visibles = if (indice in expandidas || todas.size <= MAXIMO_RENGLONES + 1) todas
+		else todas.take(MAXIMO_RENGLONES) + Renglon("Mostrar más (${todas.size - MAXIMO_RENGLONES})") { expandidas = expandidas + indice }
+		listOf(Linea.Titulo(columna.titulo)) + visibles.map { Linea.Opcion(indice, it) }
+	}
+
+	private fun opciones() = lineas(columnas.orEmpty()).filterIsInstance<Linea.Opcion>()
+
+	private fun ir(columna: Int) {
+		val todas = opciones()
+		val propias = todas.withIndex().filter { it.value.columna == columna }
+		elegida = (propias.firstOrNull { it.value.renglon.marcado } ?: propias.firstOrNull())?.index ?: 0
+	}
 
 	fun abrir(nuevas: List<Columna>, inicial: String? = null, pie: (@Composable () -> Unit)? = null) {
 		if (nuevas.isEmpty()) return
 		this.pie = pie
-		filas = nuevas.map { columna -> columna.renglones.indexOfFirst { it.marcado }.coerceAtLeast(0) }
-		columna = nuevas.indexOfFirst { it.titulo == inicial }.coerceAtLeast(0)
+		// The current option is always visible
+		expandidas = nuevas.withIndex().filter { (_, columna) -> columna.renglones.indexOfFirst { it.marcado } >= MAXIMO_RENGLONES }.map { it.index }.toSet()
 		columnas = nuevas
+		ir(nuevas.indexOfFirst { it.titulo == inicial }.coerceAtLeast(0))
+		alCambiar(true)
 	}
 
 	/**
@@ -105,116 +145,150 @@ class MenuReproductor {
 	 */
 	fun actualizar(nuevas: List<Columna>) {
 		if (!abierto || nuevas.isEmpty()) return
-		filas = nuevas.mapIndexed { indice, columna -> (filas.getOrNull(indice) ?: 0).coerceIn(0, columna.renglones.lastIndex.coerceAtLeast(0)) }
-		columna = columna.coerceAtMost(nuevas.lastIndex)
 		columnas = nuevas
+		elegida = elegida.coerceIn(0, opciones().lastIndex.coerceAtLeast(0))
 	}
 
 	fun cerrar() {
+		if (!abierto) return
 		columnas = null
+		alCambiar(false)
 	}
 
 	fun aceptar() {
-		columnas?.getOrNull(columna)?.renglones?.getOrNull(filas.getOrElse(columna) { 0 })?.accion?.invoke()
+		opciones().getOrNull(elegida)?.renglon?.accion?.invoke()
 	}
 
+	/**
+	 * Left and right go to the previous or the next section.
+	 */
 	fun costado(paso: Int) {
-		columna = (columna + paso).coerceIn(0, columnas?.lastIndex ?: 0)
+		val actual = opciones().getOrNull(elegida)?.columna ?: return
+		val nueva = (actual + paso).coerceIn(0, columnas?.lastIndex ?: 0)
+		if (nueva != actual) ir(nueva)
 	}
 
 	fun vertical(paso: Int) {
-		val actuales = columnas ?: return
-		filas = filas.mapIndexed { indice, fila ->
-			if (indice == columna) (fila + paso).coerceIn(0, actuales[indice].renglones.lastIndex.coerceAtLeast(0)) else fila
-		}
+		elegida = (elegida + paso).coerceIn(0, opciones().lastIndex.coerceAtLeast(0))
 	}
 
 	@Composable
-	fun Contenido() = AnimatedVisibility(abierto, enter = fadeIn(), exit = fadeOut()) {
+	fun Contenido() = Box(Modifier.fillMaxSize()) {
 		// Keep the last content while it disappears
 		var visible by remember { mutableStateOf(columnas.orEmpty()) }
 		columnas?.let { visible = it }
-		Box(Modifier.fillMaxSize()) {
-		Row(
-			modifier = Modifier
-				.fillMaxSize()
-				.background(Color.Black.copy(alpha = 0.82f))
-				.padding(start = 90.dp, end = 60.dp, top = 56.dp, bottom = 30.dp),
-			horizontalArrangement = Arrangement.spacedBy(36.dp),
-		) {
-			visible.forEachIndexed { indice, actual ->
-				Column(Modifier.weight(if (actual.titulo == COLUMNA_SUBTITULOS) 1.3f else 1f), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-					Text(
-						actual.titulo,
-						color = if (indice == columna) Color.White else CasaColores.textoSuave,
-						fontSize = 22.sp,
-						fontWeight = FontWeight.Bold,
-						maxLines = 1,
-						modifier = Modifier.padding(start = 40.dp),
-					)
-					Renglones(actual.renglones, filas.getOrElse(indice) { 0 }, indice == columna)
-				}
+		AnimatedVisibility(
+			abierto,
+			enter = slideInHorizontally(tween(DURACION_PANEL)) { it } + fadeIn(tween(DURACION_PANEL)),
+			exit = slideOutHorizontally(tween(DURACION_PANEL)) { it } + fadeOut(tween(DURACION_PANEL)),
+			modifier = Modifier.align(Alignment.CenterEnd),
+		) { Panel(lineas(visible)) }
+
+		// The options change after a choice, so the content is drawn again too
+		if (abierto) pie?.let { contenido ->
+			androidx.compose.runtime.key(columnas) {
+				Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(1f - ANCHO_PANEL).padding(bottom = 34.dp), contentAlignment = Alignment.Center) { contenido() }
 			}
-		}
-		// The columns change after a choice, so the content is drawn again too
-		pie?.let { contenido -> androidx.compose.runtime.key(columnas) { Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 48.dp)) { contenido() } } }
 		}
 	}
 
 	@Composable
-	private fun Renglones(renglones: List<Renglon>, fila: Int, activa: Boolean) {
-		val primero = (fila - RENGLONES_ANTES).coerceAtLeast(0)
+	private fun Panel(lineas: List<Linea>) = Box(
+		Modifier
+			.fillMaxHeight()
+			.fillMaxWidth(ANCHO_PANEL)
+			.background(CasaColores.panel)
+			.drawBehind { drawRect(CasaColores.borde, size = Size(2.dp.toPx(), size.height)) }
+	) {
+		val opciones = lineas.filterIsInstance<Linea.Opcion>()
+		val lugar = lineas.indexOf(opciones.getOrNull(elegida)).coerceAtLeast(0)
+		val primero = (lugar - RENGLONES_ANTES).coerceAtLeast(0)
 		val listState = rememberLazyListState(primero)
 		LaunchedEffect(primero) { listState.animateScrollToItem(primero) }
-		LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(4.dp), contentPadding = PaddingValues(bottom = 60.dp)) {
-			itemsIndexed(renglones) { numero, renglon ->
-				val elegido = activa && numero == fila
-				val color = when {
-					elegido -> CasaColores.fondo
-					renglon.marcado -> Color.White
-					else -> CasaColores.textoSuave
-				}
-				Row(
-					modifier = Modifier
-						.fillMaxWidth()
-						.clip(RoundedCornerShape(8.dp))
-						.background(if (elegido) Color.White else Color.Transparent)
-						.padding(horizontal = 12.dp, vertical = 9.dp),
-					horizontalArrangement = Arrangement.spacedBy(10.dp),
-					verticalAlignment = Alignment.CenterVertically,
-				) {
-					Box(Modifier.size(18.dp)) {
-						if (renglon.marcado) Icon(painterResource(R.drawable.ic_check), contentDescription = null, tint = color, modifier = Modifier.size(18.dp))
-					}
-					Text(
-						renglon.texto,
-						color = color,
-						fontSize = 17.sp,
-						fontWeight = if (renglon.marcado) FontWeight.Bold else FontWeight.Normal,
+		LazyColumn(
+			state = listState,
+			contentPadding = PaddingValues(start = 26.dp, end = 26.dp, top = 30.dp, bottom = 60.dp),
+			verticalArrangement = Arrangement.spacedBy(2.dp),
+			userScrollEnabled = false,
+		) {
+			itemsIndexed(lineas) { numero, linea ->
+				when (linea) {
+					is Linea.Titulo -> Text(
+						linea.texto,
+						color = Color.White,
+						fontSize = 19.sp,
+						fontWeight = FontWeight.Bold,
 						maxLines = 1,
 						overflow = TextOverflow.Ellipsis,
+						modifier = Modifier.padding(start = 6.dp, top = if (numero == 0) 0.dp else 22.dp, bottom = 8.dp),
 					)
+					is Linea.Opcion -> Opcion(linea.renglon, numero == lugar)
 				}
 			}
+		}
+		Text(
+			LocalTime.now().format(HORA_PANEL),
+			color = Color.White,
+			fontSize = 14.sp,
+			fontWeight = FontWeight.Bold,
+			modifier = Modifier
+				.align(Alignment.BottomEnd)
+				.padding(end = 26.dp, bottom = 22.dp),
+		)
+	}
+
+	@Composable
+	private fun Opcion(renglon: Renglon, elegido: Boolean) {
+		val color = if (elegido) CasaColores.fondo else Color.White
+		Row(
+			modifier = Modifier
+				.fillMaxWidth()
+				.clip(CircleShape)
+				.background(if (elegido) Color.White else Color.Transparent)
+				.padding(horizontal = 18.dp, vertical = 8.dp),
+			horizontalArrangement = Arrangement.spacedBy(12.dp),
+			verticalAlignment = Alignment.CenterVertically,
+		) {
+			Box(Modifier.size(18.dp)) {
+				if (renglon.marcado) Icon(painterResource(R.drawable.ic_check), contentDescription = null, tint = color, modifier = Modifier.size(18.dp))
+			}
+			Text(renglon.texto, color = color, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
 		}
 	}
 }
 
 /**
- * A button below the progress bar, drawn as focused when it is the selected one.
+ * Makes room for the menu at the right of the video.
+ */
+fun View.dejarLugarMenu(abierto: Boolean) {
+	animate()
+		.scaleX(if (abierto) VIDEO_CHICO else 1f)
+		.scaleY(if (abierto) VIDEO_CHICO else 1f)
+		.translationX(if (abierto) -width * ANCHO_PANEL / 2 else 0f)
+		.setDuration(DURACION_PANEL.toLong())
+		.start()
+}
+
+/**
+ * A round button below the progress bar, drawn as focused when it is the selected one. Without the focus it can be only an icon.
  */
 @Composable
-fun BotonReproductor(texto: String, icono: Int, elegido: Boolean) {
-	val color = if (elegido) CasaColores.fondo else Color.White
+fun BotonReproductor(texto: String, icono: Int?, elegido: Boolean, marcado: Boolean = false, soloIcono: Boolean = false) {
+	val fondo by animateColorAsState(if (elegido) Color.White else Color.White.copy(alpha = 0.26f), tween(DURACION_BOTON))
+	val color by animateColorAsState(if (elegido) CasaColores.fondo else Color.White, tween(DURACION_BOTON))
+	val conTexto = elegido || !soloIcono
 	Row(
 		modifier = Modifier
+			.height(36.dp)
 			.clip(CircleShape)
-			.background(if (elegido) Color.White else Color.Transparent)
-			.padding(horizontal = 14.dp, vertical = 8.dp),
-		horizontalArrangement = Arrangement.spacedBy(8.dp),
+			.background(fondo)
+			.animateContentSize(tween(DURACION_BOTON))
+			.padding(horizontal = if (conTexto) 16.dp else 9.dp),
+		horizontalArrangement = Arrangement.spacedBy(9.dp),
 		verticalAlignment = Alignment.CenterVertically,
 	) {
-		Icon(painterResource(icono), contentDescription = null, tint = color, modifier = Modifier.size(18.dp))
-		Text(texto, color = color, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+		val dibujo = if (marcado) R.drawable.ic_check else icono
+		if (dibujo != null) Icon(painterResource(dibujo), contentDescription = texto, tint = color, modifier = Modifier.size(18.dp))
+		if (conTexto) Text(texto, color = color, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1)
 	}
 }

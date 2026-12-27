@@ -123,8 +123,10 @@ class VivoFragment : Fragment() {
 		data class Traducido(val id: String) : Opcion
 	}
 
-	private enum class Boton(val texto: String, @param:DrawableRes val icono: Int) {
-		SUBTITULOS("Audio y subtítulos", R.drawable.ic_subtitles),
+	private enum class Boton(val texto: String, @param:DrawableRes val icono: Int?) {
+		SIN_SUBTITULOS("Sin subtítulos", null),
+		CON_SUBTITULOS("Con subtítulos", null),
+		SUBTITULOS("Otro…", null),
 		INICIO("Ver desde el inicio", R.drawable.ic_loop),
 		LUCES("Apagar las luces", R.drawable.ic_lightbulb),
 	}
@@ -139,7 +141,16 @@ class VivoFragment : Fragment() {
 	private var traductorListo = false
 	private var traduccion: Job? = null
 	private var desfase by mutableLongStateOf(0L)
-	private val menu = MenuReproductor()
+	private var video: View? = null
+	private val menu = MenuReproductor { abierto ->
+		video?.dejarLugarMenu(abierto)
+		propios?.dejarLugarMenu(abierto)
+	}
+
+	// For the buttons that change the subtitles without opening the menu
+	private var idioma by mutableStateOf("")
+	private var rapida by mutableStateOf<Opcion?>(null)
+	private var conSubtitulos by mutableStateOf(false)
 
 	// The selected button below the progress bar, or none while the bar is used
 	private var boton by mutableStateOf<Boton?>(null)
@@ -182,6 +193,7 @@ class VivoFragment : Fragment() {
 			descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
 			setOnKeyListener { _, keyCode, event -> onKey(keyCode, event) }
 			addView(PlayerView(context).apply {
+				video = this
 				useController = false
 				player = nuevo
 				subtitulos = subtitleView?.also(::estilo)
@@ -222,6 +234,7 @@ class VivoFragment : Fragment() {
 					boton = null
 				}
 				ubicarSubtitulos()
+				if (controles || pausado) actualizarRapidos()
 				delay(1_000)
 			}
 		}
@@ -272,6 +285,7 @@ class VivoFragment : Fragment() {
 		player = null
 		subtitulos = null
 		propios = null
+		video = null
 		traductor?.cerrar()
 		traductor = null
 		super.onDestroyView()
@@ -463,9 +477,6 @@ class VivoFragment : Fragment() {
 		val tracks = player?.currentTracks ?: return emptyList()
 		val audios = tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO && it.isTrackSupported(0) }
 		return buildList {
-			if (audios.isNotEmpty()) add(Columna(COLUMNA_AUDIO, audios.map { grupo ->
-				Renglon(nombreAudio(grupo.formato()), grupo.isSelected) { usarAudio(grupo) }
-			}))
 			add(Columna(COLUMNA_SUBTITULOS, opcionesSubtitulos(tracks).map { (cual, nombre) ->
 				Renglon(nombre, cual == opcion) {
 					tocado = true
@@ -474,6 +485,9 @@ class VivoFragment : Fragment() {
 			} + Renglon("Tamaño y color…") {
 				conEstilo = true
 				menu.abrir(columnas()) { MuestraSubtitulo(preferences) }
+			}))
+			if (audios.isNotEmpty()) add(Columna(COLUMNA_AUDIO, audios.map { grupo ->
+				Renglon(nombreAudio(grupo.formato()), grupo.isSelected) { usarAudio(grupo) }
 			}))
 			// Only possible for the file that is shown by the app itself
 			if (opcion == Opcion.Encontrado) add(Columna(
@@ -487,7 +501,36 @@ class VivoFragment : Fragment() {
 		}
 	}
 
+	private fun actualizarRapidos() {
+		val tracks = player?.currentTracks ?: return
+		idioma = tracks.groups.firstOrNull { it.type == C.TRACK_TYPE_AUDIO && it.isSelected }?.let { nombreIdioma(it.formato().language) } ?: "Original"
+		conSubtitulos = opcion != Opcion.Ninguno
+		val opciones = opcionesSubtitulos(tracks)
+		rapida = when {
+			conSubtitulos -> opcion
+			opciones.any { it.first == rapida } -> rapida
+			else -> opciones.firstOrNull { (cual, nombre) -> cual != Opcion.Ninguno && nombre.startsWith("Español") }?.first
+		}
+	}
+
+	private fun textoBoton(cual: Boton) = when (cual) {
+		Boton.SIN_SUBTITULOS -> idioma
+		Boton.CON_SUBTITULOS -> "$idioma con subtítulos"
+		Boton.SUBTITULOS -> if (rapida == null) "Audio y subtítulos" else cual.texto
+		else -> cual.texto
+	}
+
 	private fun usarBoton(cual: Boton) = when (cual) {
+		Boton.SIN_SUBTITULOS -> {
+			tocado = true
+			usar(Opcion.Ninguno)
+			actualizarRapidos()
+		}
+		Boton.CON_SUBTITULOS -> {
+			tocado = true
+			rapida?.let { if (it != opcion) usar(it) }
+			actualizarRapidos()
+		}
 		Boton.SUBTITULOS -> abrirMenu()
 		Boton.INICIO -> {
 			player?.seekTo(0)
@@ -523,6 +566,7 @@ class VivoFragment : Fragment() {
 
 	private fun mostrarControles() {
 		controles = true
+		actualizarRapidos()
 		ubicarSubtitulos()
 		ocultarEn = System.currentTimeMillis() + OCULTAR
 	}
@@ -541,7 +585,13 @@ class VivoFragment : Fragment() {
 		posicion = actual.currentPosition
 	}
 
-	private val botones get() = Boton.entries.filter { it != Boton.LUCES || casa.conectada.value }
+	private val botones get() = Boton.entries.filter {
+		when (it) {
+			Boton.LUCES -> casa.conectada.value
+			Boton.SIN_SUBTITULOS, Boton.CON_SUBTITULOS -> rapida != null
+			else -> true
+		}
+	}
 
 	private fun onKey(keyCode: Int, event: KeyEvent): Boolean {
 		val accion: () -> Unit = when (keyCode) {
@@ -654,7 +704,13 @@ class VivoFragment : Fragment() {
 					if (disponible < 1f) Text("Descargado ${(disponible * 100).toInt()}%", color = CasaColores.textoSuave, fontSize = 14.sp)
 				}
 				Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-					for (cual in botones) BotonReproductor(cual.texto, cual.icono, cual == boton)
+					for (cual in botones) BotonReproductor(
+						texto = textoBoton(cual),
+						icono = cual.icono,
+						elegido = cual == boton,
+						marcado = cual == Boton.SIN_SUBTITULOS && !conSubtitulos || cual == Boton.CON_SUBTITULOS && conSubtitulos,
+						soloIcono = cual.icono != null,
+					)
 				}
 			}
 		}
