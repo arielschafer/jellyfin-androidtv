@@ -1,5 +1,9 @@
 package org.jellyfin.androidtv.casa
 
+import org.jellyfin.androidtv.R
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.DisposableEffect
+import android.media.MediaPlayer
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
@@ -76,9 +80,18 @@ fun Portada() {
 		}
 	}
 
+	val context = LocalContext.current
+	val sonido = remember { if (casa.sonidoInicio) runCatching { MediaPlayer.create(context, R.raw.inicio_casa) }.getOrNull() else null }
+	DisposableEffect(Unit) {
+		// The sound lasts a bit longer than the animation
+		sonido?.setOnCompletionListener { it.release() }
+		onDispose {}
+	}
+
 	LaunchedEffect(Unit) {
 		vista = true
 		delay(120)
+		runCatching { sonido?.start() }
 		launch {
 			delay(LLEGAR * 3L / 5)
 			pulso.animateTo(1f, tween(LLEGAR / 2 + QUIETA.toInt(), easing = LinearEasing))

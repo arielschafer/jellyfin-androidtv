@@ -91,6 +91,10 @@ class CasaApi(context: Context) {
 		get() = preferences.getString("nombre_app", null)?.takeIf { it.isNotBlank() } ?: "Jellyfin"
 		set(value) = preferences.edit { putString("nombre_app", value.trim()) }
 
+	var sonidoInicio: Boolean
+		get() = preferences.getBoolean("sonido_inicio", true)
+		set(value) = preferences.edit { putBoolean("sonido_inicio", value) }
+
 	var inicioNuevo: Boolean
 		get() = preferences.getBoolean("inicio_nuevo", true)
 		set(value) = preferences.edit { putBoolean("inicio_nuevo", value) }
