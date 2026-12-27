@@ -43,10 +43,12 @@ L_=lambda t:print('LOG '+t,re.findall(r'(?:TrailerFrag[^:]*: |CONSOLE|START u0).
 
 
 
-k(R,w=1);shot('pregunta',1);k(L,L,w=.6);k(R,w=1);shot('demo',1);k(O,w=.3);shot('cambiando',.1);shot('cambiado',13)
-k(D,O,w=1.5);shot('ficha',5);k(L,U,w=.7);shot('gusta',1);k(O,w=2);shot('gusta2',2);k(B,w=2)
-k(U,U,U,w=.5);k(*[R]*8,w=.6);shot('icono',1);k(O,w=2);shot('abierto',3);k(L,w=1);shot('ana',1);k(O,w=1);shot('cambiado2',13)
-k(D,O,w=1.5);shot('ficha2',5);k(B,w=2)
-k(U,U,U,w=.5);k(*[R]*8,w=.6);k(O,w=3);k(*[R]*5,w=.6);shot('agregar',1);k(O,w=3);shot('login',8)
+k(R,w=1);k(L,L,w=.6);k(O,w=2);shot('gustos',10)
+for i in range(3): k(O,w=.8);k(R,w=.6)
+k(D,w=.8)
+for i in range(3): k(O,w=.8);k(L,w=.6)
+shot('elegidos',1);k(U,U,U,w=.8);shot('continuar',1);k(O,w=2);shot('recomendados',16);k(D,w=1);shot('fila',2);k(U,w=1);shot('fila0',2);k(O,w=2);shot('ficha',6);k(B,w=3)
+sh(f'am force-stop {PK}');k('HOME',w=2);sh(f'am start -a android.intent.action.MAIN -c android.intent.category.LEANBACK_LAUNCHER -n {PK}/org.jellyfin.androidtv.ui.startup.StartupActivity');sh('sleep 14');k(O,w=1);shot('reinicio',16)
+k(U,U,U,w=.5);k(*[R]*8,w=.6);k(O,w=3);k(R,w=1);k(O,w=1);shot('otroperfil',16)
 print('LOG',re.findall(r'TRADUCTOR.*(?:largo|error).*',a('logcat','-d').decode(errors='replace'))[-40:],flush=True)
 open('salida/log.txt','w').write('\n'.join(l for l in a('logcat','-d').decode(errors='replace').splitlines() if re.search(r'FATAL|AndroidRuntime|jellyfin|TrailerFrag|chromium|TRADUCTOR|Casa|Catalogo| E ',l))[-60000:])

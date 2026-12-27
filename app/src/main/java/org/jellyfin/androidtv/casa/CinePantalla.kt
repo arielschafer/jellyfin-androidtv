@@ -381,6 +381,10 @@ fun rememberAbrirTitulo(): Pair<(Titulo) -> Unit, (Titulo) -> Unit> {
 				"Ver desde el inicio" to { fichas.reproducirDesdeElInicio(context, item) },
 				"Quitar de Seguir viendo" to {
 					gustos.ocultar(item)
+					if (titulo.tmdb != null || item.seriesId != null) scope.launch {
+						val clave = item.seriesId?.let(catalogo::serieTmdb)?.let { "${TipoTitulo.SERIE.ruta}:$it" } ?: titulo.clave
+						if (':' in clave) catalogo.algoritmo.dejado(clave, titulo.nombre)
+					}
 					catalogo.recargar(todo = false)
 				},
 			))
@@ -437,6 +441,8 @@ fun CinePantalla(seccion: Seccion) {
 			delay(RETRY_DELAY)
 		}
 	}
+
+	if (seccion == Seccion.INICIO) PrimerosGustos(filas.any { it.clave == Catalogo.TOP })
 
 	val gustos = koinInject<Gustos>()
 	val context = LocalContext.current
