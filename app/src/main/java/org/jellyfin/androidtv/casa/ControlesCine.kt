@@ -1,8 +1,8 @@
 package org.jellyfin.androidtv.casa
 
-import androidx.lifecycle.ProcessLifecycleOwner
 import android.content.Context
 import android.view.KeyEvent
+import android.view.View
 import android.view.ViewGroup
 import android.widget.Toast
 import androidx.activity.ComponentDialog
@@ -47,6 +47,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import coil3.ImageLoader
 import coil3.network.NetworkHeaders
@@ -116,15 +117,17 @@ private val HORA_TERMINA = DateTimeFormatter.ofPattern("HH:mm")
  * Controls for videos of the library, with the same look as the ones for a video that is being downloaded.
  */
 class ControlesCine(private val fragment: CustomPlaybackOverlayFragment, contenedor: ViewGroup) : KoinComponent {
-	private enum class Boton(val texto: String, @param:DrawableRes val icono: Int) {
+	private enum class Boton(val texto: String, @param:DrawableRes val icono: Int?, val soloIcono: Boolean = false) {
 		OMITIR("Omitir intro", R.drawable.ic_next),
-		SUBTITULOS("Audio y subtítulos", R.drawable.ic_subtitles),
+		SIN_SUBTITULOS("Sin subtítulos", null),
+		CON_SUBTITULOS("Con subtítulos", null),
+		SUBTITULOS("Otro…", null),
 		SIGUIENTE("Próximo episodio", R.drawable.ic_next),
-		INICIO("Reiniciar", R.drawable.ic_loop),
-		LUCES("Luces", R.drawable.ic_lightbulb),
-		CASA("Casa", R.drawable.ic_house),
-		DORMIR("Dormir", R.drawable.ic_time),
-		MAS("Más", R.drawable.ic_settings),
+		INICIO("Reiniciar", R.drawable.ic_loop, true),
+		LUCES("Luces", R.drawable.ic_lightbulb, true),
+		CASA("Casa", R.drawable.ic_house, true),
+		DORMIR("Dormir", R.drawable.ic_time, true),
+		MAS("Más", R.drawable.ic_settings, true),
 	}
 
 	private val controllers by inject<PlaybackControllerContainer>()
@@ -134,7 +137,12 @@ class ControlesCine(private val fragment: CustomPlaybackOverlayFragment, contene
 	private val userPreferences by inject<UserPreferences>()
 
 	private val controller: PlaybackController? get() = controllers.playbackController?.takeIf { it.hasFragment() }
-	private val menu = MenuReproductor()
+	private val menu = MenuReproductor { abierto -> fragment.view?.findViewById<View>(R.id.exoPlayerView)?.dejarLugarMenu(abierto) }
+
+	// For the buttons that change the subtitles without opening the menu
+	private var idioma by mutableStateOf("")
+	private var subtituloRapido by mutableStateOf<Int?>(null)
+	private var conSubtitulos by mutableStateOf(false)
 	private var columnas: () -> List<Columna> = { emptyList() }
 	private var dialogo: ComponentDialog? = null
 
@@ -250,6 +258,7 @@ class ControlesCine(private val fragment: CustomPlaybackOverlayFragment, contene
 			siguiente = null
 			cuenta = 0L
 			buscando = null
+			subtituloRapido = null
 			omitible = null
 			menu.cerrar()
 			boton = null
@@ -275,6 +284,7 @@ class ControlesCine(private val fragment: CustomPlaybackOverlayFragment, contene
 			boton = null
 		}
 		if (menu.abierto) menu.actualizar(columnas())
+		if (visible) actualizarRapidos(actual)
 		actualizarSegmento()
 		actualizarSiguiente(actual)
 		revisarTerminado()
@@ -283,6 +293,29 @@ class ControlesCine(private val fragment: CustomPlaybackOverlayFragment, contene
 
 		val subtitulos = fragment.vistaSubtitulos
 		subtitulos?.translationY = if (visible) -subtitulos.height * SUBIR_SUBTITULOS else 0f
+	}
+
+	private fun actualizarRapidos(actual: PlaybackController) {
+		val source = actual.currentMediaSource ?: return
+		val audios = source.mediaStreams.orEmpty().filter { it.type == MediaStreamType.AUDIO }
+		val audio = audios.firstOrNull { it.index == actual.audioStreamIndex } ?: audios.firstOrNull()
+		idioma = audio?.let { nombreIdioma(it.language) } ?: "Original"
+		val elegido = actual.subtitleStreamIndex
+		conSubtitulos = elegido != -1
+		subtituloRapido = when {
+			elegido != -1 -> elegido
+			// Keep the one that was used before turning them off
+			subtituloRapido != null && source.mediaStreams.orEmpty().any { it.type == MediaStreamType.SUBTITLE && it.index == subtituloRapido } -> subtituloRapido
+			else -> SubtituloInicial.mejor(source)
+		}
+	}
+
+	private fun textoBoton(cual: Boton) = when (cual) {
+		Boton.OMITIR -> textoOmitir(omitible?.type)
+		Boton.SIN_SUBTITULOS -> idioma
+		Boton.CON_SUBTITULOS -> "$idioma con subtítulos"
+		Boton.SUBTITULOS -> if (subtituloRapido == null) "Audio y subtítulos" else cual.texto
+		else -> cual.texto
 	}
 
 	private fun MediaSegmentDto.contiene(ms: Long) = ms >= start.inWholeMilliseconds && ms < end.inWholeMilliseconds - SALTO / 10
@@ -352,6 +385,7 @@ class ControlesCine(private val fragment: CustomPlaybackOverlayFragment, contene
 	private fun botones() = Boton.entries.filter {
 		when (it) {
 			Boton.OMITIR -> omitible != null
+			Boton.SIN_SUBTITULOS, Boton.CON_SUBTITULOS -> subtituloRapido != null
 			Boton.SIGUIENTE -> haySiguiente
 			Boton.LUCES, Boton.CASA, Boton.DORMIR -> casa.conectada.value
 			else -> true
@@ -499,6 +533,8 @@ class ControlesCine(private val fragment: CustomPlaybackOverlayFragment, contene
 		val context = fragment.context ?: return
 		when (cual) {
 			Boton.OMITIR -> omitible?.let(::omitir)
+			Boton.SIN_SUBTITULOS -> actual.setSubtitleIndex(-1)
+			Boton.CON_SUBTITULOS -> subtituloRapido?.let { if (actual.subtitleStreamIndex != it) actual.setSubtitleIndex(it) }
 			Boton.SUBTITULOS -> abrirSubtitulos()
 			Boton.SIGUIENTE -> pasarAlSiguiente(actual)
 			Boton.INICIO -> {
@@ -565,16 +601,16 @@ class ControlesCine(private val fragment: CustomPlaybackOverlayFragment, contene
 		val (castellano, otros) = streams.filter { it.type == MediaStreamType.SUBTITLE }.partition { it.language.esEspanol() }
 		val elegido = actual.subtitleStreamIndex
 		return buildList {
-			if (audios.isNotEmpty()) add(Columna(COLUMNA_AUDIO, audios.map { audio ->
-				Renglon(nombreAudio(audio), audio.index == actual.audioStreamIndex || audios.size == 1) {
-					if (audio.index != actual.audioStreamIndex) actual.switchAudioStream(audio.index)
-				}
-			}))
 			add(Columna(COLUMNA_SUBTITULOS, buildList {
 				add(Renglon("Desactivados", elegido == -1) { actual.setSubtitleIndex(-1) })
 				for (stream in castellano + otros) add(Renglon(nombreSubtitulo(stream), stream.index == elegido) { actual.setSubtitleIndex(stream.index) })
 				add(Renglon("Tamaño y color…") { abrirEstilo() })
 				if (casa.conectada.value) add(Renglon("Buscar otro en español…") { abrirDialogo { mostrarSubtitulos(context, casa, actual) } })
+			}))
+			if (audios.isNotEmpty()) add(Columna(COLUMNA_AUDIO, audios.map { audio ->
+				Renglon(nombreAudio(audio), audio.index == actual.audioStreamIndex || audios.size == 1) {
+					if (audio.index != actual.audioStreamIndex) actual.switchAudioStream(audio.index)
+				}
 			}))
 			if (elegido != -1 && !actual.isBurningSubtitles) {
 				fun ajustar(nuevo: Long) {
@@ -751,8 +787,14 @@ class ControlesCine(private val fragment: CustomPlaybackOverlayFragment, contene
 				Text("Termina a las ${LocalTime.now().plus(falta, ChronoUnit.MILLIS).format(HORA_TERMINA)}", color = CasaColores.textoSuave, fontSize = 14.sp)
 			}
 		}
-		Row(Modifier.padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-			for (cual in botones()) BotonReproductor(if (cual == Boton.OMITIR) textoOmitir(omitible?.type) else cual.texto, cual.icono, cual == boton)
+		Row(Modifier.padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+			for (cual in botones()) BotonReproductor(
+				texto = textoBoton(cual),
+				icono = cual.icono,
+				elegido = cual == boton,
+				marcado = cual == Boton.SIN_SUBTITULOS && !conSubtitulos || cual == Boton.CON_SUBTITULOS && conSubtitulos,
+				soloIcono = cual.soloIcono,
+			)
 		}
 	}
 
