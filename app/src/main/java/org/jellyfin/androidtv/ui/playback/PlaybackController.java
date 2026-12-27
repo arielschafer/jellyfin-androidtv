@@ -804,7 +804,8 @@ public class PlaybackController implements PlaybackControllerNotifiable {
         Integer remoteDefault = info.getMediaSource().getDefaultAudioStreamIndex();
         Integer bestGuess = bestGuessAudioTrack(info.getMediaSource());
 
-        if (lastChosenLanguage != null)
+        // The first track in Spanish could be the one of Spain
+        if (lastChosenLanguage != null && !SubtituloInicial.esIdiomaEspanol(videoQueueManager.getValue().getLastPlayedAudioLanguageIsoCode()))
             mDefaultAudioIndex = lastChosenLanguage;
         else if (SubtituloInicial.elegirAudio(info.getMediaSource()) != null)
             mDefaultAudioIndex = SubtituloInicial.elegirAudio(info.getMediaSource());
