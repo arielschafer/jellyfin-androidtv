@@ -69,7 +69,7 @@ private fun Bajada.texto(detenida: Boolean): String {
 	val tiempo = minutos?.let {
 		when {
 			it >= 60 * 24 -> "más de ${it / (60 * 24)} días restantes".replace("1 días", "1 día")
-			it >= 60 -> "faltan ${it / 60} h ${it % 60} min"
+			it >= 60 -> "${it / 60} h ${it % 60} min restantes"
 			it > 1 -> "$it min restantes"
 			else -> "falta 1 min"
 		}
