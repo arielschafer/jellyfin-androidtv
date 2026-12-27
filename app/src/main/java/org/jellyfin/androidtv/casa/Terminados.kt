@@ -4,10 +4,14 @@ import android.content.Context
 import android.widget.Toast
 import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.lifecycle.lifecycleScope
+import java.time.LocalDate
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.jellyfin.androidtv.data.repository.ItemMutationRepository
@@ -19,6 +23,10 @@ import org.jellyfin.sdk.model.api.BaseItemKind
 private const val ESPERA_CIERRE = 1_500L
 private const val ESPERA_RESPUESTA = 25_000L
 private const val ESPERA_BORRADO = 60_000
+private const val PEDIDO_ACTIVO = 2
+
+// Pending, processing, partially available and available
+private val ESTADOS_PEDIDA = 2..5
 
 /**
  * What was watched is deleted by the server after a few days, except for favorites. Asks what to keep, without an
@@ -34,21 +42,81 @@ class Terminados(private val api: ApiClient, private val mutation: ItemMutationR
 		if (vistos.isEmpty()) return
 		ProcessLifecycleOwner.get().lifecycleScope.launch {
 			delay(ESPERA_CIERRE)
-			val borrables = vistos.filter { visto -> !intentar { esFavorito(visto) }.getOrDefault(true) }
-			if (borrables.isEmpty()) return@launch
-			val pregunta = when {
-				borrables.size > 1 -> "¿Quieres conservar estos ${borrables.size} episodios?"
-				borrables.single().type == BaseItemKind.EPISODE -> "¿Quieres conservar este episodio?"
-				else -> "¿Quieres conservar esta película?"
+			// Look for it now, the episode could be deleted after the first question
+			val proxima = vistos.lastOrNull { it.type == BaseItemKind.EPISODE }?.let { ultimo -> async { intentar { proximaTemporada(ultimo) }.getOrNull() } }
+			preguntarConservar(context, vistos)
+			proxima?.await()?.let { preguntarTemporada(context, it) }
+		}
+	}
+
+	private suspend fun preguntarConservar(context: Context, vistos: List<BaseItemDto>) {
+		val borrables = vistos.filter { visto -> !intentar { esFavorito(visto) }.getOrDefault(true) }
+		if (borrables.isEmpty()) return
+		val pregunta = when {
+			borrables.size > 1 -> "¿Quieres conservar estos ${borrables.size} episodios?"
+			borrables.single().type == BaseItemKind.EPISODE -> "¿Quieres conservar este episodio?"
+			else -> "¿Quieres conservar esta película?"
+		}
+		preguntar(context, pregunta, listOf(
+			"Sí, conservar" to { conservar(context.applicationContext, borrables) },
+			"No, eliminar ahora" to { borrar(context.applicationContext, borrables) },
+		))
+	}
+
+	/**
+	 * Shows a question and waits until it is closed, by itself when there is no answer.
+	 */
+	private suspend fun preguntar(context: Context, pregunta: String, opciones: List<Pair<String, () -> Unit>>) {
+		val cerrado = CompletableDeferred<Unit>()
+		val dialogo = runCatching { mostrarMenuTitulo(context, pregunta, opciones) }.getOrNull() ?: return
+		dialogo.setOnDismissListener { cerrado.complete(Unit) }
+		withTimeoutOrNull(ESPERA_RESPUESTA) { cerrado.await() }
+		runCatching { dialogo.dismiss() }
+	}
+
+	private class Proxima(val nombre: String, val tmdb: Int, val numero: Int, val estrenada: Boolean)
+
+	/**
+	 * The next season when the last or the second to last episode was watched, only if it exists and was not requested yet.
+	 */
+	private suspend fun proximaTemporada(episodio: BaseItemDto): Proxima? {
+		if (!casa.conectada.value) return null
+		val temporada = episodio.parentIndexNumber?.takeIf { it > 0 } ?: return null
+		val numero = episodio.indexNumberEnd ?: episodio.indexNumber ?: return null
+		val serie = withContext(Dispatchers.IO) { api.userLibraryApi.getItem(itemId = episodio.seriesId ?: return@withContext null).content } ?: return null
+		val tmdb = serie.providerIds?.get("Tmdb")?.toIntOrNull() ?: return null
+		val datos = catalogo.seerr("${TipoTitulo.SERIE.ruta}/$tmdb")
+		val temporadas = datos.lista("seasons").associateBy { it.numero("seasonNumber") }
+		val total = temporadas[temporada]?.numero("episodeCount") ?: return null
+		val proxima = temporadas[temporada + 1] ?: return null
+		if (numero < total - 1) return null
+
+		val media = datos.objeto("mediaInfo")
+		val estado = media?.lista("seasons").orEmpty().firstOrNull { it.numero("seasonNumber") == temporada + 1 }?.numero("status") ?: 0
+		val pedida = media?.lista("requests").orEmpty().filter { it.numero("status") == PEDIDO_ACTIVO }
+			.any { pedido -> pedido.lista("seasons").any { it.numero("seasonNumber") == temporada + 1 } }
+		if (estado in ESTADOS_PEDIDA || pedida) return null
+		val fecha = proxima.texto("airDate")?.fecha()
+		return Proxima(serie.name.orEmpty(), tmdb, temporada + 1, fecha != null && !fecha.isAfter(LocalDate.now()))
+	}
+
+	private suspend fun preguntarTemporada(context: Context, proxima: Proxima) {
+		val accion = if (proxima.estrenada) "Descargar" else "Programar descarga al estreno"
+		preguntar(context, "¿Quieres descargar la temporada ${proxima.numero} de ${proxima.nombre}?", listOf(
+			accion to { elegirCalidad(context, "temporada ${proxima.numero}") { calidad -> descargar(context.applicationContext, proxima, calidad) } },
+			"Ahora no" to {},
+		))
+	}
+
+	private fun descargar(context: Context, proxima: Proxima, calidad: Calidad) {
+		ProcessLifecycleOwner.get().lifecycleScope.launch {
+			val resultado = intentar { catalogo.descargar(TipoTitulo.SERIE, proxima.tmdb, proxima.numero, calidad) }
+			val mensaje = when {
+				resultado.isFailure -> resultado.exceptionOrNull()?.mensajeCasa()
+				resultado.getOrDefault(false) -> if (proxima.estrenada) "Temporada ${proxima.numero} solicitada" else "Temporada ${proxima.numero}: descarga programada al estreno"
+				else -> "No se pudo solicitar la temporada ${proxima.numero}"
 			}
-			val dialogo = runCatching {
-				mostrarMenuTitulo(context, pregunta, listOf(
-					"Sí, conservar" to { conservar(context.applicationContext, borrables) },
-					"No, eliminar ahora" to { borrar(context.applicationContext, borrables) },
-				))
-			}.getOrNull() ?: return@launch
-			delay(ESPERA_RESPUESTA)
-			runCatching { dialogo.dismiss() }
+			Toast.makeText(context, mensaje, Toast.LENGTH_LONG).show()
 		}
 	}
 
