@@ -398,7 +398,11 @@ class Catalogo(
 		Plataformas(
 			region = datos.texto("region") ?: "AR",
 			lista = datos.lista("plataformas")
-				.mapNotNull { Plataforma(it.texto("nombre") ?: return@mapNotNull null, it.numero("id") ?: return@mapNotNull null, it.numero("red")) }
+				.mapNotNull { dato ->
+					val nombre = dato.texto("nombre") ?: return@mapNotNull null
+					val plataforma = Plataforma(nombre, dato.numero("id"), dato.numero("red")).takeIf { it.id != null || it.red != null }
+					plataforma?.also { nueva -> dato.texto("logo")?.let { agregarLogo(nueva.clave, it) } }
+				}
 				.let { lista -> (PRIMERAS + lista + ULTIMAS).distinctBy { it.clave } },
 			excluir = (datos["excluir"] as? kotlinx.serialization.json.JsonArray).orEmpty().mapNotNull { it.toString().toIntOrNull() } - NETFLIX,
 		).also { plataformas = it }

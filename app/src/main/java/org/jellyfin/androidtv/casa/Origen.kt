@@ -42,7 +42,7 @@ private val CON_COLOR = setOf(
 )
 
 // The images of TMDB for the rows, the key is the same as the key of the row
-private val LOGOS_FILAS = mapOf(
+private val LOGOS_FILAS = java.util.concurrent.ConcurrentHashMap(mapOf(
 	"plataforma-8" to "/wwemzKWzjKYJFfCeiB57q3r4Bcm.png",
 	"plataforma-337" to "/1edZOYAfoyZyZ3rklNSiUpXX30Q.png",
 	"plataforma-119" to "/w7HfLNm9CWwRmAMU58udl2L7We7.png",
@@ -51,7 +51,14 @@ private val LOGOS_FILAS = mapOf(
 	"plataforma-350" to "/bngHRFi794mnMq34gfVcm9nDxN1.png",
 	"red-453" to "/pqUTCleNUiTLAVlelGxUgWn1ELh.png",
 	"red-174" to "/pmvRmATOCaDykE6JrVoeYxlFHw3.png",
-)
+	"red-6920" to "/tZSV7HC7DVgzXwDSkuu3PkW8C1w.png",
+	"red-4884" to "/wCB57GwDRusE9NcYe6yH0sEiQJW.png",
+))
+
+/**
+ * For the platforms that are added without changing the app.
+ */
+internal fun agregarLogo(clave: String, ruta: String) = LOGOS_FILAS.putIfAbsent(clave, ruta)
 
 private fun urlLogo(ruta: String): String {
 	val filtro = if (ruta in CON_COLOR) "" else "_filter(duotone,ffffff,bababa)"
