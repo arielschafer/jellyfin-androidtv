@@ -55,6 +55,23 @@ object SubtituloInicial {
 	fun esForzado(source: MediaSourceInfo, index: Int?) =
 		source.mediaStreams.orEmpty().any { it.type == MediaStreamType.SUBTITLE && it.index == index && it.esForzado() }
 
+	/**
+	 * Subtitles made of images have to be drawn on the video by the server, which is too slow for 4K. Returns the
+	 * text subtitle to use instead, -1 to play without subtitles, or null when the subtitle at [index] is fine.
+	 */
+	@JvmStatic
+	fun reemplazoDeImagen(source: MediaSourceInfo, index: Int?): Int? {
+		val streams = source.mediaStreams.orEmpty()
+		if (streams.none { it.type == MediaStreamType.VIDEO && (it.width ?: 0) > 1920 }) return null
+		val actual = streams.firstOrNull { it.type == MediaStreamType.SUBTITLE && it.index == index } ?: return null
+		if (actual.isTextSubtitleStream) return null
+		return streams
+			.filter { it.type == MediaStreamType.SUBTITLE && it.isTextSubtitleStream && it.esForzado() == actual.esForzado() }
+			.filter { it.language == actual.language || (it.language.esEspanol() && actual.language.esEspanol()) }
+			.maxByOrNull(::puntaje)
+			?.index ?: -1
+	}
+
 	private fun MediaStream.nombre() = title.orEmpty().lowercase()
 
 	private fun MediaStream.esForzado() = isForced || "forced" in nombre() || "forzad" in nombre()

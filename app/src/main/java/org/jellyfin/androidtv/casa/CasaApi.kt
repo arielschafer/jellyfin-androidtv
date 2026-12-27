@@ -95,6 +95,13 @@ class CasaApi(context: Context) {
 		get() = preferences.getBoolean("sonido_inicio", true)
 		set(value) = preferences.edit { putBoolean("sonido_inicio", value) }
 
+	/**
+	 * Trailers of series when the app isn't used for a while.
+	 */
+	var adelantos: Boolean
+		get() = preferences.getBoolean("adelantos", true)
+		set(value) = preferences.edit { putBoolean("adelantos", value) }
+
 	var inicioNuevo: Boolean
 		get() = preferences.getBoolean("inicio_nuevo", true)
 		set(value) = preferences.edit { putBoolean("inicio_nuevo", value) }

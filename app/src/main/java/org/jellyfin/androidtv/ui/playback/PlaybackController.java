@@ -622,6 +622,16 @@ public class PlaybackController implements PlaybackControllerNotifiable {
     }
 
     private void startItem(BaseItemDto item, long position, StreamInfo response) {
+        if (!isLiveTv && response.getSubtitleDeliveryMethod() == SubtitleDeliveryMethod.ENCODE) {
+            Integer textSubtitleIndex = SubtituloInicial.reemplazoDeImagen(response.getMediaSource(), response.getMediaSource().getDefaultSubtitleStreamIndex());
+            if (textSubtitleIndex != null) {
+                Timber.i("Subtitle needs burning in 4K, using %s instead", textSubtitleIndex);
+                burningSubs = false;
+                playInternal(item, position, buildExoPlayerOptions(textSubtitleIndex, videoQueueManager.getValue().getLastPlayedAudioLanguageIsoCode(), item));
+                return;
+            }
+        }
+
         if (!hasInitializedVideoManager() || !hasFragment()) {
             Timber.w("Error - attempting to play without:%s%s", hasInitializedVideoManager() ? "" : " [videoManager]", hasFragment() ? "" : " [overlay fragment]");
             return;
@@ -679,6 +689,8 @@ public class PlaybackController implements PlaybackControllerNotifiable {
             Integer spanishIndex = SubtituloInicial.elegir(response.getMediaSource(), mDefaultAudioIndex);
             if (spanishIndex != null) mCurrentOptions.setSubtitleStreamIndex(spanishIndex);
         }
+        Integer replacementIndex = SubtituloInicial.reemplazoDeImagen(response.getMediaSource(), mCurrentOptions.getSubtitleStreamIndex());
+        if (replacementIndex != null) mCurrentOptions.setSubtitleStreamIndex(replacementIndex == -1 ? null : replacementIndex);
         Timber.i("default audio index set to %s remote default %s", mDefaultAudioIndex, response.getMediaSource().getDefaultAudioStreamIndex());
         Timber.i("default sub index set to %s remote default %s", mCurrentOptions.getSubtitleStreamIndex(), response.getMediaSource().getDefaultSubtitleStreamIndex());
 
