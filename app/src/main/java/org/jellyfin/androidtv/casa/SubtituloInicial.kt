@@ -13,6 +13,9 @@ internal fun String?.esEspanol() = this != null && (this in listOf("spa", "es", 
  * Chooses the subtitle to start with.
  */
 object SubtituloInicial {
+	@JvmStatic
+	fun esIdiomaEspanol(idioma: String?) = idioma.esEspanol()
+
 	/**
 	 * Returns the best full subtitle in Spanish, or null when the audio is already in Spanish or there is none.
 	 */
@@ -36,17 +39,27 @@ object SubtituloInicial {
 		?.index
 
 	/**
-	 * Returns the audio in Spanish, Latin American first, or null when there is none.
+	 * Returns the audio in Latin American Spanish, or the one in English when there is none. The Spanish of Spain is only
+	 * used when it is the main audio of the video, that is when it was made there, or when there is nothing else.
 	 */
 	@JvmStatic
-	fun elegirAudio(source: MediaSourceInfo): Int? = source.mediaStreams.orEmpty()
-		.filter { it.type == MediaStreamType.AUDIO && it.language.esEspanol() && "comenta" !in it.nombre() && "commentary" !in it.nombre() && "descrip" !in it.nombre() }
-		.maxByOrNull { audio ->
-			val nombre = audio.nombre()
-			val latino = LATINO.any { it in nombre } || audio.language == "es-419" || audio.language == "es-MX"
-			(if (latino) 20 else 0) - (if (ESPANA.any { it in nombre }) 10 else 0) + (audio.channels ?: 0)
+	fun elegirAudio(source: MediaSourceInfo): Int? {
+		val audios = source.mediaStreams.orEmpty().filter { audio ->
+			audio.type == MediaStreamType.AUDIO && "comenta" !in audio.nombre() && "commentary" !in audio.nombre() && "descrip" !in audio.nombre()
 		}
-		?.index
+		fun List<MediaStream>.mejor() = maxByOrNull { it.channels ?: 0 }
+
+		val (deEspana, otros) = audios.filter { it.language.esEspanol() }.partition { it.language == "es-ES" || ESPANA.any { texto -> texto in it.nombre() } }
+		val (latinos, sinDato) = otros.partition { it.language == "es-419" || it.language == "es-MX" || LATINO.any { texto -> texto in it.nombre() } }
+		val ingles = audios.filter { it.language == "eng" || it.language == "en" || it.language?.startsWith("en-") == true }
+		val principal = audios.minByOrNull { it.index }
+		val elegido = latinos.mejor()
+			?: sinDato.mejor()
+			?: deEspana.firstOrNull { it == principal }
+			?: ingles.mejor()
+			?: deEspana.mejor()
+		return elegido?.index
+	}
 
 	/**
 	 * Forced subtitles only translate signs, so they are not useful for someone who doesn't understand the audio.

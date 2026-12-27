@@ -217,7 +217,7 @@ class MenuReproductor(private val alCambiar: (abierto: Boolean) -> Unit = {}) {
 					is Linea.Titulo -> Text(
 						linea.texto,
 						color = Color.White,
-						fontSize = 19.sp,
+						fontSize = 15.sp,
 						fontWeight = FontWeight.Bold,
 						maxLines = 1,
 						overflow = TextOverflow.Ellipsis,
@@ -230,7 +230,7 @@ class MenuReproductor(private val alCambiar: (abierto: Boolean) -> Unit = {}) {
 		Text(
 			LocalTime.now().format(HORA_PANEL),
 			color = Color.White,
-			fontSize = 14.sp,
+			fontSize = 11.sp,
 			fontWeight = FontWeight.Bold,
 			modifier = Modifier
 				.align(Alignment.BottomEnd)
@@ -246,14 +246,14 @@ class MenuReproductor(private val alCambiar: (abierto: Boolean) -> Unit = {}) {
 				.fillMaxWidth()
 				.clip(CircleShape)
 				.background(if (elegido) Color.White else Color.Transparent)
-				.padding(horizontal = 18.dp, vertical = 8.dp),
+				.padding(horizontal = 14.dp, vertical = 6.dp),
 			horizontalArrangement = Arrangement.spacedBy(12.dp),
 			verticalAlignment = Alignment.CenterVertically,
 		) {
-			Box(Modifier.size(18.dp)) {
-				if (renglon.marcado) Icon(painterResource(R.drawable.ic_check), contentDescription = null, tint = color, modifier = Modifier.size(18.dp))
+			Box(Modifier.size(14.dp)) {
+				if (renglon.marcado) Icon(painterResource(R.drawable.ic_check), contentDescription = null, tint = color, modifier = Modifier.size(14.dp))
 			}
-			Text(renglon.texto, color = color, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+			Text(renglon.texto, color = color, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
 		}
 	}
 }
@@ -280,16 +280,16 @@ fun BotonReproductor(texto: String, icono: Int?, elegido: Boolean, marcado: Bool
 	val conTexto = elegido || !soloIcono
 	Row(
 		modifier = Modifier
-			.height(36.dp)
+			.height(28.dp)
 			.clip(CircleShape)
 			.background(fondo)
 			.animateContentSize(tween(DURACION_BOTON))
-			.padding(horizontal = if (conTexto) 16.dp else 9.dp),
-		horizontalArrangement = Arrangement.spacedBy(9.dp),
+			.padding(horizontal = if (conTexto) 13.dp else 7.dp),
+		horizontalArrangement = Arrangement.spacedBy(7.dp),
 		verticalAlignment = Alignment.CenterVertically,
 	) {
 		val dibujo = if (marcado) R.drawable.ic_check else icono
-		if (dibujo != null) Icon(painterResource(dibujo), contentDescription = texto, tint = color, modifier = Modifier.size(18.dp))
-		if (conTexto) Text(texto, color = color, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+		if (dibujo != null) Icon(painterResource(dibujo), contentDescription = texto, tint = color, modifier = Modifier.size(14.dp))
+		if (conTexto) Text(texto, color = color, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
 	}
 }

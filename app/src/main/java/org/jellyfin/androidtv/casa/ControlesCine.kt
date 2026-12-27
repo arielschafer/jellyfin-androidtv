@@ -782,12 +782,12 @@ class ControlesCine(private val fragment: CustomPlaybackOverlayFragment, contene
 			.clip(RoundedCornerShape(8.dp))
 			.background(if (avance == null) Color.White else Color(0xFFB9B5C8))
 			.drawBehind { if (avance != null) drawRect(Color.White, size = Size(size.width * avance, size.height)) }
-			.padding(horizontal = 22.dp, vertical = 12.dp),
+			.padding(horizontal = 16.dp, vertical = 9.dp),
 		horizontalArrangement = Arrangement.spacedBy(10.dp),
 		verticalAlignment = Alignment.CenterVertically,
 	) {
-		Icon(painterResource(R.drawable.ic_next), contentDescription = null, tint = CasaColores.fondo, modifier = Modifier.size(20.dp))
-		Text(texto, color = CasaColores.fondo, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+		Icon(painterResource(R.drawable.ic_next), contentDescription = null, tint = CasaColores.fondo, modifier = Modifier.size(16.dp))
+		Text(texto, color = CasaColores.fondo, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
 	}
 
 	@Composable
@@ -800,12 +800,12 @@ class ControlesCine(private val fragment: CustomPlaybackOverlayFragment, contene
 	) {
 		val actual = item
 		val episodio = actual?.type == BaseItemKind.EPISODE
-		Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-			Text((if (episodio) actual?.seriesName else actual?.name).orEmpty(), color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+		Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+			Text((if (episodio) actual?.seriesName else actual?.name).orEmpty(), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1)
 			val detalle = if (episodio) "T${actual?.parentIndexNumber ?: 0}: E${actual?.indexNumber ?: 0}  ${actual?.name.orEmpty()}" else actual?.productionYear?.toString().orEmpty()
-			Text(detalle, color = CasaColores.textoSuave, fontSize = 16.sp, maxLines = 1)
+			Text(detalle, color = CasaColores.textoSuave, fontSize = 12.sp, maxLines = 1)
 		}
-		Text(LocalTime.now().format(HORA_TERMINA), color = Color.White, fontSize = 18.sp)
+		Text(LocalTime.now().format(HORA_TERMINA), color = Color.White, fontSize = 13.sp)
 	}
 
 	@Composable
@@ -824,12 +824,12 @@ class ControlesCine(private val fragment: CustomPlaybackOverlayFragment, contene
 			verticalArrangement = Arrangement.spacedBy(6.dp),
 		) {
 			Miniatura(lugar)
-			Text(reloj(lugar), color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+			Text(reloj(lugar), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
 		}
 		Box(
 			Modifier
 				.fillMaxWidth()
-				.height(if (boton == null) 8.dp else 5.dp)
+				.height(if (boton == null) 6.dp else 4.dp)
 				.clip(CircleShape)
 				.background(Color.White.copy(alpha = 0.2f))
 		) {
@@ -843,12 +843,12 @@ class ControlesCine(private val fragment: CustomPlaybackOverlayFragment, contene
 				painterResource(if (pausado) R.drawable.ic_play else R.drawable.ic_pause),
 				contentDescription = null,
 				tint = Color.White,
-				modifier = Modifier.size(18.dp),
+				modifier = Modifier.size(14.dp),
 			)
-			Text("${reloj(lugar)} / ${reloj(duracion)}", color = Color.White, fontSize = 14.sp)
+			Text("${reloj(lugar)} / ${reloj(duracion)}", color = Color.White, fontSize = 11.sp)
 			if (duracion > 0) {
 				val falta = ((duracion - lugar) / (controller?.playbackSpeed ?: 1f)).toLong()
-				Text("Finaliza a las ${LocalTime.now().plus(falta, ChronoUnit.MILLIS).format(HORA_TERMINA)}", color = CasaColores.textoSuave, fontSize = 14.sp)
+				Text("Finaliza a las ${LocalTime.now().plus(falta, ChronoUnit.MILLIS).format(HORA_TERMINA)}", color = CasaColores.textoSuave, fontSize = 11.sp)
 			}
 		}
 		Row(Modifier.padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

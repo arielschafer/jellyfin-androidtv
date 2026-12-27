@@ -174,6 +174,9 @@ private enum class Pais(val clave: String, val titulo: String, val codigo: Strin
 }
 
 private const val PAGINAS_PAIS = 6
+private val FILTRO_FECHA = Regex("&(firstAirDateGte|primaryReleaseDateGte)=[^&]*")
+private const val TENDENCIAS = "todo"
+private const val NOVEDADES = "novedades"
 private const val MAX_SEMILLAS = 6
 private const val MAX_GENEROS_TI = 3
 private const val MAX_POR_GENERO = 7
@@ -808,7 +811,8 @@ class Catalogo(
 
 	private suspend fun rotada(fila: String, tipos: List<TipoTitulo>): List<Titulo> {
 		val esPais = Pais.entries.any { fila.endsWith(SEPARADOR + it.clave) }
-		val numero = if (esPais) 1 else 1 + vuelta % PAGINAS_ROTACION
+		val fija = esPais || fila.endsWith(SEPARADOR + TENDENCIAS) || fila.endsWith(SEPARADOR + NOVEDADES)
+		val numero = if (fija) 1 else 1 + vuelta % PAGINAS_ROTACION
 		val titulos = if (numero > 1) pagina(fila, tipos, numero).orEmpty() else emptyList()
 		return if (titulos.size >= MINIMO_CATEGORIA) titulos else pagina(fila, tipos, 1).orEmpty()
 	}
@@ -826,7 +830,7 @@ class Catalogo(
 		val clave = "$plataforma$tipos"
 		filasPlataformas[clave]?.takeIf { System.currentTimeMillis() - it.momento < VIGENCIA_MS }?.let { return@flow emit(it.filas) }
 
-		val opciones = listOf("todo" to "Lo más popular", "novedades" to "Novedades") +
+		val opciones = listOf(TENDENCIAS to "Tendencias", NOVEDADES to "Novedades") +
 			(if (TipoTitulo.SERIE in tipos) Pais.entries.map { it.clave to it.titulo } else emptyList()) +
 			CATEGORIAS.map { "genero-${it.nombre}" to it.nombre.replaceFirstChar { letra -> letra.uppercase() } }
 		coroutineScope {
@@ -956,13 +960,37 @@ class Catalogo(
 		}.take(MAX_FILA)
 	}
 
-	private suspend fun descubrir(tipos: List<TipoTitulo>, excluidos: Set<String>, rotar: Boolean = true, filtro: (TipoTitulo) -> String?): List<Titulo> = coroutineScope {
+	private suspend fun delAnio(tipo: TipoTitulo, filtro: String) =
+		resultados("${tipo.descubrir}?page=1&${filtro.replace(FILTRO_FECHA, "")}&${desde(tipo, LocalDate.now().minusYears(1))}")
+
+	/**
+	 * What is being watched now, the new titles count more than the old ones that everybody knows.
+	 */
+	private suspend fun enTendencia(datos: List<JsonObject>, tipo: TipoTitulo): List<JsonObject> {
+		val semana = (1..PAGINAS_TOP).flatMap { resultados("discover/trending?page=$it") }.filter { it.texto("mediaType") == tipo.ruta }.mapNotNull { it.numero("id") }.toSet()
+		val hoy = LocalDate.now()
+		return datos.distinctBy { it.numero("id") }.sortedByDescending { dato ->
+			val fecha = (dato.texto("firstAirDate") ?: dato.texto("releaseDate"))?.fecha()
+			val novedad = when {
+				fecha == null || fecha.isAfter(hoy) -> 0.1
+				fecha.isAfter(hoy.minusMonths(6)) -> 4.0
+				fecha.isAfter(hoy.minusYears(1)) -> 2.5
+				fecha.isAfter(hoy.minusYears(2)) -> 1.6
+				fecha.isAfter(hoy.minusYears(5)) -> 1.0
+				else -> 0.4
+			}
+			(dato.texto("popularity")?.toDoubleOrNull() ?: 1.0) * novedad * (if (dato.numero("id") in semana) 3.0 else 1.0)
+		}
+	}
+
+	private suspend fun descubrir(tipos: List<TipoTitulo>, excluidos: Set<String>, rotar: Boolean = true, tendencia: Boolean = false, filtro: (TipoTitulo) -> String?): List<Titulo> = coroutineScope {
 		val pagina = if (rotar) 1 + vuelta % PAGINAS_ROTACION else 1
 		val listas = tipos.map { tipo ->
 			async {
 				val ruta = filtro(tipo) ?: return@async emptyList()
 				var datos = resultados("${tipo.descubrir}?page=$pagina&$ruta")
 				if (pagina > 1 && datos.size < MINIMO_CATEGORIA) datos = resultados("${tipo.descubrir}?page=1&$ruta").shuffled()
+				if (tendencia) datos = enTendencia(datos + if (pagina == 1) delAnio(tipo, ruta) else emptyList(), tipo)
 				datos.mapNotNull { deSeerr(it, tipo) }
 			}
 		}.awaitAll()
@@ -1053,7 +1081,7 @@ class Catalogo(
 				if (TipoTitulo.SERIE in tipos) for (pais in Pais.entries) agregar(pais.clave, pais.titulo, porPais(pais, 1).orEmpty().take(MAX_FILA), verMas = true)
 				for (fila in porque(tipos)) agregar(fila.clave, fila.titulo, fila.titulos)
 				for (plataforma in plataformas.lista) {
-					agregar(plataforma.clave, "En ${plataforma.nombre}", mezclar(emptyList(), descubrir(tipos, ocultos) { tipo ->
+					agregar(plataforma.clave, "En ${plataforma.nombre}", mezclar(emptyList(), descubrir(tipos, ocultos, tendencia = true) { tipo ->
 						when {
 							plataforma.id != null -> "watchProviders=${plataforma.id}&$region&${desde(tipo, hoy.minusYears(3))}"
 							tipo == TipoTitulo.SERIE -> "network=${plataforma.red}&sortBy=popularity.desc&${desde(tipo, hoy.minusYears(6))}"
@@ -1162,7 +1190,15 @@ class Catalogo(
 							?.let { "$it&watchProviders=${plataformas.todas}&$region" }
 						else -> null
 					} ?: return@async emptyList()
-					resultados("${tipo.descubrir}?page=$pagina&$filtro").mapNotNull { deSeerr(it, tipo) }
+					val datos = resultados("${tipo.descubrir}?page=$pagina&$filtro")
+					val ordenados = when {
+						pagina > 1 || !(origen.startsWith("red-") || origen.startsWith("plataforma-")) -> datos
+						// The newest first
+						parte == NOVEDADES -> datos.sortedByDescending { it.texto("firstAirDate") ?: it.texto("releaseDate") }
+						// Only the main row asks for more, there are too many genres
+						else -> enTendencia(datos + if (genero == null) delAnio(tipo, filtro) else emptyList(), tipo)
+					}
+					ordenados.mapNotNull { deSeerr(it, tipo) }
 				}
 			}.awaitAll()
 		}
