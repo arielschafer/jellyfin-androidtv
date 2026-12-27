@@ -117,7 +117,7 @@ class CasaApi(context: Context) {
 	 * There was more than one profile the last time, to know if there is something to ask before loading them.
 	 */
 	var hayPerfiles: Boolean
-		get() = preferences.getBoolean("hay_perfiles", true)
+		get() = preferences.getBoolean("hay_perfiles", false)
 		set(value) = preferences.edit { putBoolean("hay_perfiles", value) }
 
 	/**

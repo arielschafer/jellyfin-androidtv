@@ -1,0 +1,18 @@
+import json,time,urllib.request as u,os
+B='http://127.0.0.1:8096';A='MediaBrowser Client="p", Device="p", DeviceId="p", Version="1"'
+def r(m,c,d=None,t=None):
+    q=u.Request(B+c,method=m,data=json.dumps(d).encode() if d is not None else (b'' if m=='POST' else None),headers={'Content-Type':'application/json','Authorization':A+(f', Token="{t}"' if t else '')})
+    x=u.urlopen(q,timeout=30).read();return json.loads(x) if x else None
+for i in range(60):
+    try: r('GET','/System/Info/Public');r('GET','/Startup/User');break
+    except Exception as e: time.sleep(3)
+w='x'+os.urandom(6).hex()
+def p(*a):
+    try: v=r(*a);print('LOG',a[1],'ok');return v
+    except Exception as e: print('LOG',a[1],e)
+p('POST','/Startup/Configuration',{'UICulture':'es','MetadataCountryCode':'MX','PreferredMetadataLanguage':'es'})
+p('POST','/Startup/User',{'Name':'raiz','Password':w});p('POST','/Startup/RemoteAccess',{'EnableRemoteAccess':True,'EnableAutomaticPortMapping':False});p('POST','/Startup/Complete')
+t=p('POST','/Users/AuthenticateByName',{'Username':'raiz','Pw':w})['AccessToken']
+for n in ['demo','ana']:
+    x=p('POST','/Users/New',{'Name':n},t);z=x['Policy'];z['IsHidden']=False;p('POST',f"/Users/{x['Id']}/Policy",z,t)
+print('LOG publicos',[(x['Name'],x.get('HasPassword')) for x in r('GET','/Users/Public')])

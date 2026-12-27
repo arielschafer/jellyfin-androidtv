@@ -26,7 +26,7 @@ sh(f'mkdir -p {D_}/no_backup');open('/tmp/casa.json','w').write('{"url":"http://
 print(sh(f'chown -R $(stat -c %U:%G {D_}) {D_}/no_backup; restorecon -R {D_}; ls -laR {D_}/no_backup; cat {D_}/no_backup/casa.json'))
 sh(f'cmd locale set-app-locales {PK} --locales es-AR')
 sh(f'monkey -p {PK} -c android.intent.category.LEANBACK_LAUNCHER 1');shot('arranque',12)
-k(O);time.sleep(3);sh('input text https://demo.jellyfin.org/stable');time.sleep(1);shot('servidor');k('ENTER');shot('conectando',10)
+k(O);time.sleep(3);sh('input text http://10.0.2.2:8096');time.sleep(1);shot('servidor');k('ENTER');shot('conectando',10)
 print(re.findall(r'(?:text|resource-id)="([^"]+)"',dump())[:40],flush=True)
 if 'id/username' not in dump():
     k(O);shot('usuarios',4)
@@ -43,11 +43,10 @@ L_=lambda t:print('LOG '+t,re.findall(r'(?:TrailerFrag[^:]*: |CONSOLE|START u0).
 
 
 
-shot('pregunta',3);k(R,w=1);shot('pregunta2',1);k(L,L,w=.6);k(O,w=2);shot('elegido',5)
-k(U,U,U,w=.5);k(*[R]*8,w=.6);shot('icono',1)
-for i in range(4):
-    k(R,w=.5)
-k(L,L,w=.6);shot('icono2',1);k(O,w=2);shot('abierto',3);k(B,w=2);shot('cerrado',2)
-k(O,w=2);shot('abierto2',3);k(*[R]*8,w=.5);shot('agregar',1);k(O,w=3);shot('login',8);k(O,w=2);shot('login2',8);shot('vuelta',12)
+shot('primera',3);print('LOG ventana',re.findall(r'text="([^"]+)"',dump())[:20])
+k(U,U,U,w=.5);k(*[R]*8,w=.6);k(L,w=.6);shot('icono',1);k(O,w=2);shot('abierto',3);k(L,w=1);shot('izquierda',1);k(O,w=2);shot('cambiando',1);shot('cambiado',10)
+sh(f'am force-stop {PK}');k('HOME',w=2);sh(f'am start -a android.intent.action.MAIN -c android.intent.category.LEANBACK_LAUNCHER -n {PK}/org.jellyfin.androidtv.ui.startup.StartupActivity');shot('reinicio',16)
+k(R,w=1);shot('otra',1);k(O,w=2);shot('elegida',9)
+k(U,U,U,w=.5);k(*[R]*8,w=.6);k(L,w=.6);k(O,w=3);k(*[R]*5,w=.6);shot('agregar',1);k(O,w=3);shot('login',8)
 print('LOG',re.findall(r'TRADUCTOR.*(?:largo|error).*',a('logcat','-d').decode(errors='replace'))[-40:],flush=True)
 open('salida/log.txt','w').write('\n'.join(l for l in a('logcat','-d').decode(errors='replace').splitlines() if re.search(r'FATAL|AndroidRuntime|jellyfin|TrailerFrag|chromium|TRADUCTOR|Casa|Catalogo| E ',l))[-60000:])
