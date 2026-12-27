@@ -55,7 +55,7 @@ class Algoritmo(private val api: ApiClient, private val gustos: Gustos) {
 	/**
 	 * Titles that are similar to a liked one according to TMDB, with the name of that one.
 	 */
-	val recomendadoPor = java.util.concurrent.ConcurrentHashMap<String, String>()
+	val recomendadoPor: MutableMap<String, String> = java.util.concurrent.ConcurrentHashMap()
 
 	/**
 	 * There is nothing to learn from yet and the first question was not answered.
