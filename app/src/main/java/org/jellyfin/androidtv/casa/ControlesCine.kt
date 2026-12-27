@@ -75,6 +75,7 @@ import org.jellyfin.androidtv.ui.playback.PlaybackController
 import org.jellyfin.androidtv.ui.playback.PlaybackControllerContainer
 import org.jellyfin.androidtv.ui.playback.VideoSpeedController
 import org.jellyfin.androidtv.ui.playback.isBurningSubtitles
+import org.jellyfin.androidtv.ui.playback.isUltraHd
 import org.jellyfin.androidtv.ui.playback.setSubtitleIndex
 import org.jellyfin.androidtv.ui.playback.subtitle.storeSubtitleDelay
 import org.jellyfin.androidtv.ui.playback.subtitleDelayMs
@@ -90,6 +91,7 @@ import org.jellyfin.sdk.model.api.MediaSegmentDto
 import org.jellyfin.sdk.model.api.MediaSegmentType
 import org.jellyfin.sdk.model.api.MediaStream
 import org.jellyfin.sdk.model.api.MediaStreamType
+import org.jellyfin.sdk.model.api.SubtitleDeliveryMethod
 import org.jellyfin.sdk.model.extensions.ticks
 import org.jellyfin.sdk.model.serializer.toUUIDOrNull
 import org.koin.core.component.KoinComponent
@@ -109,6 +111,7 @@ private const val FINAL_SIN_DATOS = 25_000L
 private const val FINAL_MARGEN = 5_000L
 private const val DURACION_MINIMA = 300_000L
 private const val AJUSTE = 500L
+private const val INGLES = "Inglés"
 private const val ESPERA_NOCHE = 15_000L
 private const val PARTE_VISTA = 0.92f
 private const val SUBIR_SUBTITULOS = 0.24f
@@ -336,7 +339,7 @@ class ControlesCine(private val fragment: CustomPlaybackOverlayFragment, contene
 			elegido != -1 -> elegido
 			// Keep the one that was used before turning them off
 			subtituloRapido != null && source.mediaStreams.orEmpty().any { it.type == MediaStreamType.SUBTITLE && it.index == subtituloRapido } -> subtituloRapido
-			else -> SubtituloInicial.mejor(source)
+			else -> SubtituloInicial.mejor(source)?.takeIf { indice -> subtitulos(actual).any { it.first.index == indice } }
 		}
 	}
 
@@ -607,15 +610,47 @@ class ControlesCine(private val fragment: CustomPlaybackOverlayFragment, contene
 
 	private fun nombreAudio(stream: MediaStream): String {
 		val nombre = nombreIdioma(stream.language) ?: stream.title ?: "Original"
+		if ("comment" in stream.title.orEmpty().lowercase()) return "$nombre (comentarios)"
 		val titulo = stream.title?.takeIf { "latin" in it.lowercase() || "comment" in it.lowercase() || "comenta" in it.lowercase() || "descrip" in it.lowercase() }
 		return listOfNotNull(if (titulo != null && titulo != nombre) "$nombre ($titulo)" else nombre, nombreCanales(stream.channels)).joinToString(", ")
 	}
 
-	private fun nombreSubtitulo(stream: MediaStream): String {
+	/**
+	 * The subtitles to choose from. Images are left out when there is a text in the same language or when they can't be shown.
+	 */
+	private fun subtitulos(actual: PlaybackController): List<Pair<MediaStream, String>> {
+		val todos = actual.currentMediaSource?.mediaStreams.orEmpty().filter { it.type == MediaStreamType.SUBTITLE }
+		val conTexto = todos.filter { it.isTextSubtitleStream }.map { nombreIdioma(it.language) }.toSet()
+		val visibles = todos.filter { stream ->
+			val convertir = stream.deliveryMethod == SubtitleDeliveryMethod.ENCODE
+			stream.index == actual.subtitleStreamIndex || stream.isTextSubtitleStream ||
+				nombreIdioma(stream.language) !in conTexto && !(convertir && actual.isUltraHd)
+		}
+		// The same title for different languages is the name of who made the file
+		val repetidos = visibles.groupBy { it.title }.filter { (titulo, lista) -> titulo != null && lista.distinctBy { it.language }.size > 2 }.keys
+		val nombres = visibles.map { it to nombreSubtitulo(it, tituloUtil = it.title !in repetidos) }
+		val cuenta = mutableMapOf<String, Int>()
+		val numerados = nombres.map { (stream, nombre) ->
+			val numero = cuenta.merge(nombre, 1, Int::plus) ?: 1
+			stream to if (numero > 1) "$nombre $numero" else nombre
+		}
+		val orden = java.text.Collator.getInstance(java.util.Locale.forLanguageTag("es-AR"))
+		return numerados.sortedWith(
+			compareBy<Pair<MediaStream, String>> { (stream, _) ->
+				when {
+					stream.language.esEspanol() -> 0
+					nombreIdioma(stream.language) == INGLES -> 1
+					else -> 2
+				}
+			}.thenComparing({ if (it.first.language.esEspanol()) "" else it.second }, orden)
+		)
+	}
+
+	private fun nombreSubtitulo(stream: MediaStream, tituloUtil: Boolean): String {
 		val idioma = nombreIdioma(stream.language)
 		val titulo = when {
 			stream.isForced -> "forzados"
-			!stream.title.isNullOrBlank() && !stream.title.equals(idioma, ignoreCase = true) -> stream.title
+			tituloUtil && !stream.title.isNullOrBlank() && !stream.title.equals(idioma, ignoreCase = true) -> stream.title
 			stream.isHearingImpaired -> "para personas sordas"
 			else -> null
 		}
@@ -628,12 +663,11 @@ class ControlesCine(private val fragment: CustomPlaybackOverlayFragment, contene
 		val context = fragment.context ?: return emptyList()
 		val streams = actual.currentMediaSource?.mediaStreams.orEmpty()
 		val audios = streams.filter { it.type == MediaStreamType.AUDIO }
-		val (castellano, otros) = streams.filter { it.type == MediaStreamType.SUBTITLE }.partition { it.language.esEspanol() }
 		val elegido = actual.subtitleStreamIndex
 		return buildList {
 			add(Columna(COLUMNA_SUBTITULOS, buildList {
 				add(Renglon("Desactivados", elegido == -1) { actual.setSubtitleIndex(-1) })
-				for (stream in castellano + otros) add(Renglon(nombreSubtitulo(stream), stream.index == elegido) { actual.setSubtitleIndex(stream.index) })
+				for ((stream, nombre) in subtitulos(actual)) add(Renglon(nombre, stream.index == elegido) { actual.setSubtitleIndex(stream.index) })
 				add(Renglon("Tamaño y color…") { abrirEstilo() })
 				if (casa.conectada.value) add(Renglon("Buscar subtítulos en español…") { abrirDialogo { mostrarSubtitulos(context, casa, actual) } })
 			}))

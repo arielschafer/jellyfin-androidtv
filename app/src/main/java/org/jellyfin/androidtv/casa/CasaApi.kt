@@ -95,6 +95,13 @@ class CasaApi(context: Context) {
 		get() = preferences.getBoolean("sonido_inicio", true)
 		set(value) = preferences.edit { putBoolean("sonido_inicio", value) }
 
+	/**
+	 * Trailers of series when the app isn't used for a while.
+	 */
+	var adelantos: Boolean
+		get() = preferences.getBoolean("adelantos", true)
+		set(value) = preferences.edit { putBoolean("adelantos", value) }
+
 	var inicioNuevo: Boolean
 		get() = preferences.getBoolean("inicio_nuevo", true)
 		set(value) = preferences.edit { putBoolean("inicio_nuevo", value) }
@@ -129,9 +136,9 @@ class CasaApi(context: Context) {
 				_conectada.value = url != null && refreshToken != null
 			}
 		}.onFailure { Timber.w(it, "Unable to read session") }
-url = "http://10.0.2.2:8123"
-refreshToken = "r"
-_conectada.value = true
+		url = "http://10.0.2.2:8123"
+		refreshToken = "r"
+		_conectada.value = true
 	}
 
 	private suspend fun pedir(

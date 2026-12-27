@@ -254,7 +254,7 @@ class UserPreferences(context: Context) : SharedPreferenceStore(
 		/**
 		 * Timeout before showing the screensaver in app, depends on [screensaverInAppEnabled].
 		 */
-		var screensaverInAppTimeout = longPreference("screensaver_inapp_timeout", 5.minutes.inWholeMilliseconds)
+		var screensaverInAppTimeout = longPreference("screensaver_inapp_timeout", 60_000L)
 
 		/**
 		 * Age rating used to filter items in the screensaver. Use -1 to disable (omits parameter from requests).

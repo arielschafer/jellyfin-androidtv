@@ -172,6 +172,7 @@ private enum class Pais(val clave: String, val titulo: String, val codigo: Strin
 }
 
 private const val PAGINAS_PAIS = 6
+private const val MESES_ADELANTOS = 8L
 private const val PAGINAS_ROTACION = 5
 private const val ESTRENO_PAIS = 2014
 private const val PAGINAS_BUSQUEDA = 3
@@ -179,7 +180,7 @@ private const val PAGINAS_BUSQUEDA_SOLA = 6
 private const val MAX_CONSULTAS = 14
 private const val DIAS_CAPITULO_NUEVO = 4L
 private const val MAX_RECIEN = 15
-private const val DIAS_RECIEN = 9000L
+private const val DIAS_RECIEN = 2L
 
 /**
  * What to look for when something is downloaded, no matter the language of the audio.
@@ -689,6 +690,22 @@ class Catalogo(
 			.mapNotNull { deSeerr(it, TipoTitulo.SERIE) }
 			.let { if (pagina == 1 && vuelta > 0) it.shuffled() else it }
 		completar((propias + otras).distinctBy { it.clave })
+	}
+
+	/**
+	 * Series that are not in the library yet, in a different order each time.
+	 */
+	suspend fun adelantos(): List<Titulo> = coroutineScope {
+		val series = listOf(TipoTitulo.SERIE)
+		listOf(
+			async { intentar { top(series) }.getOrNull().orEmpty() },
+			async { intentar { descubrir(series, emptySet()) { desde(it, LocalDate.now().minusMonths(MESES_ADELANTOS)) } }.getOrNull().orEmpty() },
+			async { intentar { porPais(Pais.ESPANIA, 1) }.getOrNull().orEmpty().take(CANTIDAD_TOP) },
+		).awaitAll()
+			.flatten()
+			.filter { it.tmdb != null && it.item == null && it.resumen.isNotBlank() && it.clave !in gustos.rechazados }
+			.distinctBy { it.clave }
+			.shuffled()
 	}
 
 	private suspend fun rotada(fila: String, tipos: List<TipoTitulo>): List<Titulo> {

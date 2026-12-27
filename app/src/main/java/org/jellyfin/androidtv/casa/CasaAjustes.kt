@@ -150,6 +150,20 @@ fun CasaAjustes() {
 			)
 		}
 
+		item { ListSection(headingContent = { Text("Salvapantallas") }) }
+		item {
+			var adelantos by remember { mutableStateOf(casa.adelantos) }
+			ListButton(
+				headingContent = { Text("Mostrar tráilers de series") },
+				captionContent = { Text("Sin sonido, al estar 5 minutos sin uso") },
+				trailingContent = { Checkbox(checked = adelantos) },
+				onClick = {
+					adelantos = !adelantos
+					casa.adelantos = adelantos
+				},
+			)
+		}
+
 		item { ListSection(headingContent = { Text("Pantalla de inicio") }) }
 		item { Campo("Nombre de la aplicación", nombreApp, { nombreApp = it.take(LARGO_NOMBRE); casa.nombreApp = nombreApp }, KeyboardType.Text) }
 		item {
