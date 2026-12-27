@@ -1197,7 +1197,20 @@ public class PlaybackController implements PlaybackControllerNotifiable {
         });
     }
 
+    /**
+     * Continue with the next item without an action of the user.
+     */
+    public void nextAuto() {
+        itemComplete();
+    }
+
     private void itemComplete() {
+        if (mFragment != null && mFragment.getControles() != null && mFragment.getControles().dormirAlTerminar()) {
+            stop();
+            endPlayback(true);
+            return;
+        }
+
         // The next episode was already announced by the controls
         boolean sigueSolo = mFragment != null && mFragment.getControles() != null && mFragment.getControles().getSigueSolo();
         interactionTracker.onEpisodeWatched();

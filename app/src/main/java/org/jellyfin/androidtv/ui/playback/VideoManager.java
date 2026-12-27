@@ -121,19 +121,7 @@ public class VideoManager {
 
         mExoPlayerView = view.findViewById(R.id.exoPlayerView);
         mExoPlayerView.setPlayer(mExoPlayer);
-        int strokeColor = userPreferences.get(UserPreferences.Companion.getSubtitleTextStrokeColor()).intValue();
-        int textWeight = userPreferences.get(UserPreferences.Companion.getSubtitlesTextWeight());
-        CaptionStyleCompat subtitleStyle = new CaptionStyleCompat(
-                userPreferences.get(UserPreferences.Companion.getSubtitlesTextColor()).intValue(),
-                userPreferences.get(UserPreferences.Companion.getSubtitlesBackgroundColor()).intValue(),
-                Color.TRANSPARENT,
-                Color.alpha(strokeColor) == 0 ? CaptionStyleCompat.EDGE_TYPE_NONE : CaptionStyleCompat.EDGE_TYPE_OUTLINE,
-                strokeColor,
-                TypefaceCompat.create(activity, Typeface.DEFAULT, textWeight, false)
-        );
-        mExoPlayerView.getSubtitleView().setFixedTextSize(TypedValue.COMPLEX_UNIT_DIP, userPreferences.get(UserPreferences.Companion.getSubtitlesTextSize()));
-        mExoPlayerView.getSubtitleView().setBottomPaddingFraction(userPreferences.get(UserPreferences.Companion.getSubtitlesOffsetPosition()));
-        mExoPlayerView.getSubtitleView().setStyle(subtitleStyle);
+        applySubtitleStyle();
 
         if (assHandler != null) {
             assHandler.init(mExoPlayer);
@@ -584,6 +572,25 @@ public class VideoManager {
             return false;
         }
         return true;
+    }
+
+    /**
+     * Use the current preferences for the subtitles, also while a video is playing.
+     */
+    public void applySubtitleStyle() {
+        int strokeColor = userPreferences.get(UserPreferences.Companion.getSubtitleTextStrokeColor()).intValue();
+        int textWeight = userPreferences.get(UserPreferences.Companion.getSubtitlesTextWeight());
+        CaptionStyleCompat subtitleStyle = new CaptionStyleCompat(
+                userPreferences.get(UserPreferences.Companion.getSubtitlesTextColor()).intValue(),
+                userPreferences.get(UserPreferences.Companion.getSubtitlesBackgroundColor()).intValue(),
+                Color.TRANSPARENT,
+                Color.alpha(strokeColor) == 0 ? CaptionStyleCompat.EDGE_TYPE_NONE : CaptionStyleCompat.EDGE_TYPE_OUTLINE,
+                strokeColor,
+                TypefaceCompat.create(mActivity, Typeface.DEFAULT, textWeight, false)
+        );
+        mExoPlayerView.getSubtitleView().setFixedTextSize(TypedValue.COMPLEX_UNIT_DIP, userPreferences.get(UserPreferences.Companion.getSubtitlesTextSize()));
+        mExoPlayerView.getSubtitleView().setBottomPaddingFraction(userPreferences.get(UserPreferences.Companion.getSubtitlesOffsetPosition()));
+        mExoPlayerView.getSubtitleView().setStyle(subtitleStyle);
     }
 
     public long getSubtitleDelay() {

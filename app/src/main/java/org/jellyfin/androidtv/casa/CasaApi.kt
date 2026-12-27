@@ -268,6 +268,11 @@ class CasaApi(context: Context) {
 		put("accion", id)
 	})
 
+	/**
+	 * Turns off the tv and the lights of the room.
+	 */
+	suspend fun dormir() = ejecutar("cine_dormir", buildJsonObject { put("habitacion", habitacion) })
+
 	suspend fun camara(entidad: String): Bitmap? {
 		val response = autorizado("/api/camera_proxy/$entidad")
 		if (response.codigo != HttpURLConnection.HTTP_OK) return null

@@ -55,7 +55,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.input.key.nativeKeyEvent
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -279,6 +278,18 @@ fun CineMenu(activa: Seccion, modifier: Modifier = Modifier, focusRequester: Foc
 			) {
 				Icon(painterResource(R.drawable.ic_shuffle), contentDescription = "Sorprendeme")
 			}
+			IconButton(
+				onClick = {
+					Toast.makeText(context, "Actualizando el catálogo…", Toast.LENGTH_SHORT).show()
+					scope.launch {
+						catalogo.olvidar()
+						catalogo.recargar(todo = true)
+					}
+				},
+				colors = colores,
+			) {
+				Icon(painterResource(R.drawable.ic_loop), contentDescription = "Actualizar el catálogo")
+			}
 			IconButton(onClick = { ajustes.show() }, colors = colores) {
 				Icon(painterResource(R.drawable.ic_settings), contentDescription = "Ajustes")
 			}
@@ -315,7 +326,7 @@ fun rememberAbrirTitulo(): Pair<(Titulo) -> Unit, (Titulo) -> Unit> {
 	val mantener: (Titulo) -> Unit = { titulo ->
 		val item = titulo.item
 		when {
-			titulo.estado == EstadoTitulo.DESCARGABLE || titulo.estado == EstadoTitulo.SIN_ESTRENAR -> scope.launch { pedirTitulo(context, catalogo, titulo) }
+			titulo.estado == EstadoTitulo.DESCARGABLE || titulo.estado == EstadoTitulo.SIN_ESTRENAR -> elegirCalidad(context, titulo.nombre) { calidad -> scope.launch { pedirTitulo(context, catalogo, titulo, calidad) } }
 			item != null && (item.type == BaseItemKind.EPISODE || titulo.progreso != null) -> mostrarMenuTitulo(context, titulo.nombre, listOf(
 				"Ver la ficha" to {
 					val serie = item.seriesId
@@ -337,10 +348,10 @@ fun rememberAbrirTitulo(): Pair<(Titulo) -> Unit, (Titulo) -> Unit> {
 	return abrir to mantener
 }
 
-suspend fun pedirTitulo(context: Context, catalogo: Catalogo, titulo: Titulo): Boolean {
+suspend fun pedirTitulo(context: Context, catalogo: Catalogo, titulo: Titulo, calidad: Calidad): Boolean {
 	val tipo = titulo.tipo ?: return false
 	val tmdb = titulo.tmdb ?: return false
-	val resultado = intentar { catalogo.descargar(tipo, tmdb, if (tipo == TipoTitulo.SERIE) 1 else null) }
+	val resultado = intentar { catalogo.descargar(tipo, tmdb, if (tipo == TipoTitulo.SERIE) 1 else null, calidad) }
 	val ok = resultado.getOrDefault(false)
 	val mensaje = when {
 		resultado.isFailure -> resultado.exceptionOrNull()?.mensajeCasa()
@@ -379,6 +390,15 @@ fun CinePantalla(seccion: Seccion) {
 			if (resultado.isSuccess) break
 			if (filas.isEmpty()) error = "No hay conexión con Jellyfin. Probando de nuevo…"
 			delay(RETRY_DELAY)
+		}
+	}
+
+	val gustos = koinInject<Gustos>()
+	val context = LocalContext.current
+	LaunchedEffect(filas.firstOrNull()) {
+		val nuevos = filas.firstOrNull { it.clave == "seguir" }?.titulos.orEmpty().filter { it.etiqueta != null }.mapNotNull { it.item }
+		for (nuevo in gustos.sinAvisar(nuevos).take(2)) {
+			Toast.makeText(context, "Ya está el nuevo episodio de ${nuevo.seriesName}: T${nuevo.parentIndexNumber}: E${nuevo.indexNumber}", Toast.LENGTH_LONG).show()
 		}
 	}
 
@@ -760,7 +780,7 @@ private fun Descripcion(original: Titulo, modifier: Modifier = Modifier) {
 			)
 		}
 		Text(
-			titulo.resumen,
+			textoEnCastellano(titulo.resumen),
 			color = Color(0xFFDEDAF0),
 			fontSize = 14.sp,
 			lineHeight = 18.sp,

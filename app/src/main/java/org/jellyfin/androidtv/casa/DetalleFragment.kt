@@ -111,8 +111,8 @@ class DetalleFragment : Fragment() {
 	}
 }
 
-suspend fun pedirTemporada(context: Context, catalogo: Catalogo, ficha: Ficha, temporada: Int?, sinEstrenar: Boolean) {
-	val resultado = intentar { catalogo.descargar(ficha.tipo, ficha.tmdb ?: throw CasaException("Este título no está en Seerr"), temporada) }
+suspend fun pedirTemporada(context: Context, catalogo: Catalogo, ficha: Ficha, temporada: Int?, sinEstrenar: Boolean, calidad: Calidad) {
+	val resultado = intentar { catalogo.descargar(ficha.tipo, ficha.tmdb ?: throw CasaException("Este título no está en Seerr"), temporada, calidad) }
 	val mensaje = when {
 		resultado.isFailure -> resultado.exceptionOrNull()?.mensajeCasa()
 		resultado.getOrDefault(false) && sinEstrenar -> "Se va a bajar cuando salga"
@@ -278,7 +278,7 @@ private fun FichaPrincipal(ficha: Ficha, focusRequester: FocusRequester, actuali
 
 		val episodio = siguiente?.takeIf { ficha.tipo == TipoTitulo.SERIE && (it.avance() != null || (it.indexNumber ?: 1) > 1 || (it.parentIndexNumber ?: 1) > 1) }
 		if (episodio != null) Text(
-			episodio.name.orEmpty(),
+			textoEnCastellano(episodio.name.orEmpty(), contexto = episodio.overview.orEmpty()),
 			color = Color.White,
 			fontSize = 16.sp,
 			fontWeight = FontWeight.Bold,
@@ -287,7 +287,7 @@ private fun FichaPrincipal(ficha: Ficha, focusRequester: FocusRequester, actuali
 			modifier = Modifier.padding(top = 10.dp),
 		)
 		Text(
-			(episodio?.overview ?: ficha.titulo.resumen).ifBlank { ficha.datos?.texto("overview").orEmpty() },
+			textoEnCastellano((episodio?.overview ?: ficha.titulo.resumen).ifBlank { ficha.datos?.texto("overview").orEmpty() }),
 			color = TEXTO_CLARO,
 			fontSize = 15.sp,
 			lineHeight = 20.sp,
@@ -488,11 +488,13 @@ private fun Acciones(ficha: Ficha, focusRequester: FocusRequester, actualizar: (
 
 	fun pedir(temporada: Int?, sinEstrenar: Boolean) {
 		if (pidiendo) return
-		pidiendo = true
-		scope.launch {
-			pedirTemporada(context, catalogo, ficha, temporada, sinEstrenar)
-			actualizar()
-			pidiendo = false
+		elegirCalidad(context, ficha.titulo.nombre) { calidad ->
+			pidiendo = true
+			scope.launch {
+				pedirTemporada(context, catalogo, ficha, temporada, sinEstrenar, calidad)
+				actualizar()
+				pidiendo = false
+			}
 		}
 	}
 

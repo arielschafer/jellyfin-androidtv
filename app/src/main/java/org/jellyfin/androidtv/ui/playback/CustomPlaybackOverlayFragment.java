@@ -137,6 +137,11 @@ public class CustomPlaybackOverlayFragment extends Fragment implements LiveTvGui
         return controles;
     }
 
+    public void aplicarEstiloSubtitulos() {
+        PlaybackController controller = playbackControllerContainer.getValue().getPlaybackController();
+        if (controller != null && controller.hasInitializedVideoManager()) controller.mVideoManager.applySubtitleStyle();
+    }
+
     @Nullable
     public View getVistaSubtitulos() {
         return binding == null ? null : binding.exoPlayerView.getSubtitleView();
