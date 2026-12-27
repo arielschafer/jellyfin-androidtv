@@ -50,6 +50,9 @@ fun PlaybackController.getLiveTvChannel(
 val PlaybackController.isBurningSubtitles: Boolean
 	get() = burningSubs
 
+val PlaybackController.isUltraHd: Boolean
+	get() = currentMediaSource?.mediaStreams.orEmpty().any { it.type == MediaStreamType.VIDEO && (it.width ?: 0) > 1920 }
+
 val PlaybackController.playerPositionMs: Long
 	get() = mVideoManager?.currentPosition ?: 0L
 
@@ -161,6 +164,14 @@ fun PlaybackController.setSubtitleIndex(index: Int, force: Boolean = false, extr
 		}
 
 		when {
+			// The server is not fast enough to convert a 4K video, it would stay black
+			stream.deliveryMethod == SubtitleDeliveryMethod.ENCODE && isUltraHd -> {
+				Timber.w("Ignoring subtitle $index because it needs a conversion of the video")
+				if (!force) fragment.context?.let { Toast.makeText(it, "Subtítulo no compatible con video 4K", Toast.LENGTH_LONG).show() }
+				else if (mCurrentOptions.subtitleStreamIndex == index) return setSubtitleIndex(-1)
+				return
+			}
+
 			stream.deliveryMethod == SubtitleDeliveryMethod.ENCODE || shouldBurnInSubtitles(currentStreamInfo.playMethod) -> {
 				Timber.i("Restarting playback for subtitle baking")
 
