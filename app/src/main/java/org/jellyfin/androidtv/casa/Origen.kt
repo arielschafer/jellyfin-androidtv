@@ -15,6 +15,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.Dp
 import coil3.compose.AsyncImage
+import java.io.File
+import java.time.LocalDate
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
@@ -26,8 +29,6 @@ import kotlinx.serialization.json.JsonObject
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.koin.compose.koinInject
 import timber.log.Timber
-import java.io.File
-import java.util.concurrent.ConcurrentHashMap
 
 private const val ESPERA_FOCO = 200L
 private const val PROPORCION_MAXIMA = 6f
@@ -77,11 +78,14 @@ class Origenes(
 ) {
 	private val archivo = File(context.filesDir, "origenes.json")
 	private val conocidos = mutableStateMapOf<String, Origen>()
-	private val sinOrigen = ConcurrentHashMap.newKeySet<String>()
+	private val temporadas = mutableStateMapOf<String, Int>()
+	private val pedidos = ConcurrentHashMap.newKeySet<String>()
 	private val mutex = Mutex()
 	private var leido = false
 
 	operator fun get(clave: String?) = clave?.let { conocidos[it] }
+
+	fun temporadas(clave: String?) = clave?.let { temporadas[it] }
 
 	fun clave(titulo: Titulo): String? = when {
 		titulo.item?.type == BaseItemKind.EPISODE -> catalogo.serieTmdb(titulo.item.seriesId)?.let { "${TipoTitulo.SERIE.ruta}:$it" }
@@ -103,13 +107,19 @@ class Origenes(
 	suspend fun pedir(clave: String) {
 		if (!casa.conectada.value) return
 		mutex.withLock { leer() }
-		if (clave in conocidos || clave in sinOrigen) return
+		// The amount of seasons changes, so ask for series once each time the app is used
+		val esSerie = clave.startsWith("${TipoTitulo.SERIE.ruta}:")
+		if (clave in pedidos || !esSerie && clave in conocidos) return
 		val datos = intentar { catalogo.seerr(clave.replace(':', '/')) }.getOrNull() ?: return
-		val origen = datos.origen()
-		if (origen == null) {
-			sinOrigen += clave
-			return
+		pedidos += clave
+		if (esSerie) {
+			val todas = datos.lista("seasons").filter { (it.numero("seasonNumber") ?: 0) > 0 }
+			val estrenadas = todas.count { temporada -> temporada.texto("airDate")?.fecha()?.isAfter(LocalDate.now()) == false }
+			val cantidad = if (estrenadas > 0) estrenadas else todas.size
+			if (cantidad > 0) withContext(Dispatchers.Main) { temporadas[clave] = cantidad }
 		}
+		val origen = datos.origen() ?: return
+		if (conocidos[clave] == origen) return
 		mutex.withLock {
 			withContext(Dispatchers.Main) { conocidos[clave] = origen }
 			val todos = conocidos.toMap()
@@ -127,6 +137,16 @@ fun rememberOrigen(titulo: Titulo): Origen? {
 		origenes.pedir(clave)
 	}
 	return origenes[clave]
+}
+
+/**
+ * The amount of seasons of a series, known after [rememberOrigen] asked for it.
+ */
+@Composable
+fun temporadas(titulo: Titulo): String? {
+	val origenes = koinInject<Origenes>()
+	val cantidad = origenes.temporadas(origenes.clave(titulo)) ?: titulo.item?.takeIf { it.type == BaseItemKind.SERIES }?.childCount?.takeIf { it > 0 } ?: return null
+	return if (cantidad == 1) "1 temporada" else "$cantidad temporadas"
 }
 
 /**
