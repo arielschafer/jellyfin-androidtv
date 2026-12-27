@@ -99,6 +99,23 @@ class CasaApi(context: Context) {
 		get() = preferences.getBoolean("inicio_nuevo", true)
 		set(value) = preferences.edit { putBoolean("inicio_nuevo", value) }
 
+	/**
+	 * What was searched, the last one first.
+	 */
+	var busquedas: List<String>
+		get() = preferences.getString("busquedas", null)?.split('\n')?.filter { it.isNotBlank() }.orEmpty()
+		private set(value) = preferences.edit { putString("busquedas", value.joinToString("\n")) }
+
+	fun recordarBusqueda(texto: String) {
+		val nueva = texto.trim().replace('\n', ' ')
+		if (nueva.length < 2) return
+		busquedas = (listOf(nueva) + busquedas.filter { !it.equals(nueva, ignoreCase = true) }).take(12)
+	}
+
+	fun olvidarBusquedas() {
+		busquedas = emptyList()
+	}
+
 	var pedidos: Set<String>
 		get() = preferences.getStringSet("pedidos", null).orEmpty().toSet()
 		set(value) = preferences.edit { putStringSet("pedidos", value) }

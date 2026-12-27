@@ -310,7 +310,7 @@ fun CineMenu(activa: Seccion, modifier: Modifier = Modifier, focusRequester: Foc
 					}
 				},
 			) {
-				Icon(painterResource(R.drawable.ic_shuffle), contentDescription = "Reproducción aleatoria")
+				Icon(painterResource(R.drawable.ic_dado), contentDescription = "Reproducción aleatoria")
 			}
 			IconoMenu(
 				onClick = {
@@ -318,6 +318,7 @@ fun CineMenu(activa: Seccion, modifier: Modifier = Modifier, focusRequester: Foc
 					scope.launch {
 						catalogo.olvidar()
 						catalogo.recargar(todo = true)
+						Toast.makeText(context, "Actualizando el catálogo…", Toast.LENGTH_SHORT).show()
 					}
 				},
 			) {
@@ -798,13 +799,14 @@ private fun Descripcion(original: Titulo, modifier: Modifier = Modifier) {
 				Icon(painterResource(it), contentDescription = null, tint = colorEstado(titulo), modifier = Modifier.size(15.dp))
 			}
 			val origen = rememberOrigen(original)
+			val temporadas = temporadas(original)
 			if (!estado.isNullOrBlank()) Text(estado, color = colorEstado(titulo), fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
 			if (origen != null) {
 				if (!estado.isNullOrBlank()) Text("•", color = Color(0xFFDEDAF0), fontSize = 13.sp)
 				LogoOrigen(origen, 13.dp) { Text(origen.nombre, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1) }
 			}
 			Text(
-				(if (estado.isNullOrBlank() && origen == null) "" else "•  ") + titulo.datos.joinToString("  •  "),
+				(if (estado.isNullOrBlank() && origen == null) "" else "•  ") + (titulo.datos.take(1) + listOfNotNull(temporadas) + titulo.datos.drop(1)).joinToString("  •  "),
 				color = Color(0xFFDEDAF0),
 				fontSize = 13.sp,
 				fontWeight = FontWeight.Bold,

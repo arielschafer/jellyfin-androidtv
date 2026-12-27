@@ -50,6 +50,8 @@ data class Bajada(
 	// Where to ask for the episodes when they are downloaded all at once
 	val paquete: String? = null,
 	val duracion: Int? = null,
+	// Only for a whole season
+	val capitulos: List<Bajada> = emptyList(),
 ) {
 	val progreso get() = if (total > 0) (1 - falta / total).toFloat().coerceIn(0f, 1f) else 0f
 
@@ -156,6 +158,13 @@ private suspend fun List<Bajada>.separadas(): List<Bajada> = flatMap { bajada ->
 			paquete = null,
 		)
 	}.ifEmpty { listOf(bajada) }
+}
+
+/**
+ * Keeps a whole season as a single download, with its episodes inside.
+ */
+suspend fun List<Bajada>.conCapitulos(): List<Bajada> = map { bajada ->
+	if (bajada.paquete == null) bajada else bajada.copy(capitulos = listOf(bajada).separadas().filter { it.vivo != null }.sortedBy { it.episodio })
 }
 
 /**

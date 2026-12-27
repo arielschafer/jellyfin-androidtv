@@ -172,11 +172,14 @@ private enum class Pais(val clave: String, val titulo: String, val codigo: Strin
 }
 
 private const val PAGINAS_PAIS = 6
+private const val PAGINAS_ROTACION = 5
 private const val ESTRENO_PAIS = 2014
 private const val PAGINAS_BUSQUEDA = 3
 private const val PAGINAS_BUSQUEDA_SOLA = 6
 private const val MAX_CONSULTAS = 14
 private const val DIAS_CAPITULO_NUEVO = 4L
+private const val MAX_RECIEN = 15
+private const val DIAS_RECIEN = 9000L
 
 /**
  * What to look for when something is downloaded, no matter the language of the audio.
@@ -243,6 +246,10 @@ class Catalogo(
 	private val mutex = Mutex()
 	private val cache = mutableMapOf<String, Pair<Long, List<JsonObject>>>()
 	private var plataformas: Plataformas? = null
+
+	// Increased each time the user asks for other titles, the most popular ones are always the same
+	@Volatile
+	private var vuelta = 0
 	private var excluidos: Set<String>? = null
 	@Volatile
 	private var biblioteca: Map<String, BaseItemDto> = emptyMap()
@@ -306,6 +313,7 @@ class Catalogo(
 		cargadas.clear()
 		plataformas = null
 		excluidos = null
+		vuelta++
 	}
 
 	// Seerr
@@ -654,7 +662,7 @@ class Catalogo(
 			async {
 				val tipo = TipoTitulo.entries.first { clave.startsWith("${it.ruta}:") }
 				val tmdb = clave.substringAfter(':').toIntOrNull() ?: return@async null
-				val titulos = recomendados(tipo, tmdb)
+				val titulos = recomendados(tipo, tmdb).let { if (vuelta > 0) it.shuffled() else it }
 				Fila("porque-$clave", "$texto $nombre", titulos).takeIf { titulos.size >= MIN_RECOMENDADOS }
 			}
 		}.awaitAll().filterNotNull()
@@ -679,7 +687,15 @@ class Catalogo(
 		val otras = series
 			.filter { serie -> (serie["originCountry"] as? kotlinx.serialization.json.JsonArray).orEmpty().any { pais.codigo in it.toString() } }
 			.mapNotNull { deSeerr(it, TipoTitulo.SERIE) }
+			.let { if (pagina == 1 && vuelta > 0) it.shuffled() else it }
 		completar((propias + otras).distinctBy { it.clave })
+	}
+
+	private suspend fun rotada(fila: String, tipos: List<TipoTitulo>): List<Titulo> {
+		val esPais = Pais.entries.any { fila.endsWith(SEPARADOR + it.clave) }
+		val numero = if (esPais) 1 else 1 + vuelta % PAGINAS_ROTACION
+		val titulos = if (numero > 1) pagina(fila, tipos, numero).orEmpty() else emptyList()
+		return if (titulos.size >= MINIMO_CATEGORIA) titulos else pagina(fila, tipos, 1).orEmpty()
 	}
 
 	private class FilasPlataforma(val filas: List<Fila>, val momento: Long = System.currentTimeMillis())
@@ -701,7 +717,7 @@ class Catalogo(
 		coroutineScope {
 			val pedidas = opciones.map { (parte, nombre) ->
 				val fila = plataforma + SEPARADOR + parte
-				async { Fila(fila, nombre, pagina(fila, tipos, 1).orEmpty().distinctBy { it.clave }.take(MAX_FILA), verMas = true) }
+				async { Fila(fila, nombre, rotada(fila, tipos).distinctBy { it.clave }.take(MAX_FILA), verMas = true) }
 			}
 			val filas = mutableListOf<Fila>()
 			for (pedida in pedidas) {
@@ -746,6 +762,23 @@ class Catalogo(
 			deJellyfin(item, seguir = true).copy(etiqueta = if (nuevo) "Nuevo episodio" else null)
 		}
 	}
+
+	/**
+	 * Videos that were added in the last days, the newest first.
+	 */
+	suspend fun recienDescargados(): List<BaseItemDto> = withContext(Dispatchers.IO) {
+		api.itemsApi.getItems(
+			recursive = true,
+			includeItemTypes = setOf(BaseItemKind.MOVIE, BaseItemKind.EPISODE),
+			fields = campos,
+			sortBy = setOf(ItemSortBy.DATE_CREATED),
+			sortOrder = setOf(SortOrder.DESCENDING),
+			isMissing = false,
+			imageTypeLimit = 1,
+			enableTotalRecordCount = false,
+			limit = MAX_RECIEN,
+		).content.items
+	}.filter { it.dateCreated?.isAfter(LocalDateTime.now().minusDays(DIAS_RECIEN)) == true }
 
 	private suspend fun miLista(): List<Titulo> = withContext(Dispatchers.IO) {
 		api.itemsApi.getItems(
@@ -807,11 +840,14 @@ class Catalogo(
 		}.take(MAX_FILA)
 	}
 
-	private suspend fun descubrir(tipos: List<TipoTitulo>, excluidos: Set<String>, filtro: (TipoTitulo) -> String?): List<Titulo> = coroutineScope {
+	private suspend fun descubrir(tipos: List<TipoTitulo>, excluidos: Set<String>, rotar: Boolean = true, filtro: (TipoTitulo) -> String?): List<Titulo> = coroutineScope {
+		val pagina = if (rotar) 1 + vuelta % PAGINAS_ROTACION else 1
 		val listas = tipos.map { tipo ->
 			async {
 				val ruta = filtro(tipo) ?: return@async emptyList()
-				resultados("${tipo.descubrir}?page=1&$ruta").mapNotNull { deSeerr(it, tipo) }
+				var datos = resultados("${tipo.descubrir}?page=$pagina&$ruta")
+				if (pagina > 1 && datos.size < MINIMO_CATEGORIA) datos = resultados("${tipo.descubrir}?page=1&$ruta").shuffled()
+				datos.mapNotNull { deSeerr(it, tipo) }
 			}
 		}.awaitAll()
 		// Interleave series and movies
@@ -910,7 +946,7 @@ class Catalogo(
 				}
 				if (TipoTitulo.SERIE in tipos) {
 					val proximas = plataformas.lista.mapNotNull { it.red }.flatMap { red ->
-						descubrir(listOf(TipoTitulo.SERIE), ocultos) { "network=$red&firstAirDateGte=${hoy.plusDays(1)}&sortBy=popularity.desc" }
+						descubrir(listOf(TipoTitulo.SERIE), ocultos, rotar = false) { "network=$red&firstAirDateGte=${hoy.plusDays(1)}&sortBy=popularity.desc" }
 					}
 					agregar("proximamente", "Próximamente", proximas.filter {
 						it.estado == EstadoTitulo.SIN_ESTRENAR || it.estado == EstadoTitulo.AGENDADO
@@ -930,7 +966,7 @@ class Catalogo(
 					Seccion.PELICULAS -> "Películas: "
 					else -> ""
 				}
-				val titulos = mezclar(mios, otros)
+				val titulos = mezclar(if (vuelta > 0) mios.shuffled() else mios, otros)
 				if (genero !in GENEROS && titulos.size < MINIMO_CATEGORIA) continue
 				agregar("genero-${genero.nombre}", (prefijo + genero.nombre).replaceFirstChar { it.uppercase() }, titulos, verMas = plataformas != null)
 			}

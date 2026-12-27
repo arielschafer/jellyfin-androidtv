@@ -55,6 +55,7 @@ import org.koin.compose.koinInject
 
 private const val ESPERA_BUSQUEDA = 450L
 private const val MAX_SUGERIDOS = 24
+private const val ESPERA_HISTORIAL = 3_000L
 private const val COLUMNAS = 4
 private const val TECLAS_POR_FILA = 6
 private val TECLAS = "abcdefghijklmnopqrstuvwxyz1234567890".toList().chunked(TECLAS_POR_FILA)
@@ -68,6 +69,8 @@ private val ALTO_POSTER = 212.dp
 @Composable
 fun BuscarPantalla(dentroDe: String? = null, nombre: String = "") {
 	val catalogo = koinInject<Catalogo>()
+	val casa = koinInject<CasaApi>()
+	var historial by remember { mutableStateOf(casa.busquedas) }
 	val (abrir, mantener) = rememberAbrirTitulo()
 	val teclado = remember { FocusRequester() }
 	val volver = remember { FocusRequester() }
@@ -130,6 +133,12 @@ fun BuscarPantalla(dentroDe: String? = null, nombre: String = "") {
 		busqueda.texto = texto
 		busqueda.genero = actual
 		busqueda.resultados = if (actual != null || consulta.length >= 2) lista else emptyList()
+		// Remember it when the user stops writing
+		if (actual == null && consulta.length >= 3 && lista.isNotEmpty()) {
+			delay(ESPERA_HISTORIAL)
+			casa.recordarBusqueda(consulta)
+			historial = casa.busquedas
+		}
 	}
 
 	val menuRequester = remember { FocusRequester() }
@@ -198,8 +207,22 @@ fun BuscarPantalla(dentroDe: String? = null, nombre: String = "") {
 						}
 					}
 				}
-				if (conGeneros) LazyColumn(Modifier.padding(top = 8.dp), contentPadding = PaddingValues(bottom = 40.dp)) {
-					items(catalogo.generos) { nombre ->
+				if (conGeneros || historial.isNotEmpty()) LazyColumn(Modifier.padding(top = 8.dp), contentPadding = PaddingValues(bottom = 40.dp)) {
+					if (historial.isNotEmpty()) {
+						item(key = "historial") { TituloLista("Búsquedas recientes") }
+						items(historial, key = { "historial-$it" }) { anterior ->
+							Opcion(anterior, activa = genero == null && texto.trim().equals(anterior, ignoreCase = true)) { escribir(anterior) }
+						}
+						item(key = "borrar-historial") {
+							Opcion("Borrar historial", activa = false) {
+								runCatching { teclado.requestFocus() }
+								casa.olvidarBusquedas()
+								historial = emptyList()
+							}
+						}
+						if (conGeneros) item(key = "generos") { TituloLista("Géneros") }
+					}
+					if (conGeneros) items(catalogo.generos) { nombre ->
 						Opcion(nombre.replaceFirstChar { it.uppercase() }, activa = genero == nombre) {
 							texto = ""
 							genero = nombre
@@ -260,7 +283,13 @@ fun BuscarPantalla(dentroDe: String? = null, nombre: String = "") {
 									titulo = titulo,
 									ancho = ANCHO_POSTER,
 									alto = ALTO_POSTER,
-									onClick = { abrir(titulo) },
+									onClick = {
+										if (genero == null && texto.trim().length >= 2) {
+											casa.recordarBusqueda(texto)
+											historial = casa.busquedas
+										}
+										abrir(titulo)
+									},
 									onLongClick = { mantener(titulo) },
 									onFocus = {
 										if (dentroDe == null) catalogo.ultimoFoco[Seccion.BUSCAR] = "resultados" to titulo.clave else busqueda.foco = titulo.clave
@@ -290,6 +319,10 @@ private fun Tecla(onClick: () -> Unit, modifier: Modifier = Modifier, content: @
 }
 
 @Composable
+private fun TituloLista(texto: String) =
+	Text(texto, color = CasaColores.textoSuave, fontSize = 13.sp, maxLines = 1, modifier = Modifier.padding(start = 10.dp, top = 8.dp, bottom = 4.dp))
+
+@Composable
 private fun Opcion(texto: String, activa: Boolean, onClick: () -> Unit) {
 	var focused by remember { mutableStateOf(false) }
 	Box(
@@ -308,6 +341,7 @@ private fun Opcion(texto: String, activa: Boolean, onClick: () -> Unit) {
 			fontSize = 15.sp,
 			fontWeight = FontWeight.Bold,
 			maxLines = 1,
+			overflow = TextOverflow.Ellipsis,
 		)
 	}
 }
