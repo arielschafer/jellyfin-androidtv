@@ -16,10 +16,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -95,6 +98,7 @@ class Perfiles(
 	private val catalogo: Catalogo,
 	private val fichas: Fichas,
 	private val musica: MediaManager,
+	val compania: Compania,
 ) {
 	private val _eligiendo = MutableStateFlow(casa.preguntarPerfil && casa.hayPerfiles)
 
@@ -144,8 +148,11 @@ class Perfiles(
 		val servidor = servidores.currentServer.value ?: return emptyList()
 		val guardados = usuarios.getStoredServerUsers(servidor)
 		val publicos = intentar { withContext(Dispatchers.IO) { api.userApi.getPublicUsers().content } }.getOrNull().orEmpty()
-		return (guardados + publicos.mapNotNull { it.toPublicUser() })
-			.distinctBy { it.id }
+		// The server hides the administrator, only use what is stored here when it doesn't show anyone
+		val visibles: List<User> = publicos.mapNotNull { it.toPublicUser() }
+			.map { publico -> guardados.firstOrNull { it.id == publico.id }?.accessToken?.let(publico::withToken) ?: publico }
+			.ifEmpty { guardados }
+		return visibles
 			.sortedBy { it.name.lowercase() }
 			.map { Perfil(it, acceso.getUserImageUrl(servidor, it)) }
 			.also { casa.hayPerfiles = it.size > 1 }
@@ -155,6 +162,37 @@ class Perfiles(
 	 * Returns a message when it isn't possible to change.
 	 */
 	suspend fun cambiar(perfil: Perfil, activity: Activity): String? {
+		compania.dejar()
+		return entrar(perfil, activity)
+	}
+
+	/**
+	 * Several people are watching. The current profile stays when it is one of them, what is watched is stored for all.
+	 */
+	suspend fun juntos(elegidos: List<Perfil>, activity: Activity): String? {
+		val principal = elegidos.firstOrNull { it.usuario.id == aplicado } ?: elegidos.first()
+		val faltan = compania.elegir(elegidos - principal)
+		catalogo.algoritmo.vencer()
+		val error = if (principal.usuario.id == aplicado) {
+			cerrar()
+			catalogo.recargar(todo = true)
+			null
+		} else entrar(principal, activity)
+		return error ?: faltan.takeIf { it.isNotEmpty() }?.let { "Primero inicie sesión con ${it.enumerar()} en este televisor" }
+	}
+
+	/**
+	 * Keep watching with the current profile only.
+	 */
+	suspend fun solo() {
+		cerrar()
+		if (compania.actuales.value.isEmpty()) return
+		compania.dejar()
+		catalogo.algoritmo.vencer()
+		catalogo.recargar(todo = true)
+	}
+
+	private suspend fun entrar(perfil: Perfil, activity: Activity): String? {
 		val servidor = servidores.currentServer.value ?: return "Servidor no disponible"
 		// The server doesn't tell which users have no password, so the first time in this device try without it
 		val metodo = if (perfil.usuario.accessToken != null) AutomaticAuthenticateMethod(perfil.usuario) else CredentialAuthenticateMethod(perfil.usuario.name)
@@ -211,24 +249,36 @@ fun PreguntaPerfil(lista: Boolean) {
 	// Know if there is something to ask the next time
 	LaunchedEffect(lista) { if (lista && !eligiendo) perfiles.lista() }
 
+	val usuario by koinInject<UserRepository>().currentUser.collectAsState()
+	var opciones by remember { mutableStateOf<List<Perfil>?>(null) }
+
 	DialogBase(
 		visible = lista && eligiendo,
-		onDismissRequest = perfiles::cerrar,
+		// A hidden user can't keep watching, someone has to be chosen
+		onDismissRequest = { if (opciones.orEmpty().let { todos -> todos.isEmpty() || todos.any { it.usuario.id == usuario?.id } }) perfiles.cerrar() },
 		scrimColor = CasaColores.fondo,
 	) {
-		val usuario by koinInject<UserRepository>().currentUser.collectAsState()
 		val activity = LocalActivity.current
 		val scope = rememberCoroutineScope()
 		val foco = remember { FocusRequester() }
-		var opciones by remember { mutableStateOf<List<Perfil>?>(null) }
 		var cambiando by remember { mutableStateOf(false) }
+		var juntos by remember { mutableStateOf(false) }
+		var elegidos by remember { mutableStateOf<List<Perfil>>(emptyList()) }
+		fun hacer(accion: suspend (Activity) -> String?) {
+			if (cambiando || activity == null) return
+			cambiando = true
+			scope.launch {
+				accion(activity)?.let { Toast.makeText(activity, it, Toast.LENGTH_LONG).show() }
+				cambiando = false
+			}
+		}
 
 		LaunchedEffect(Unit) { opciones = perfiles.lista() }
 		val visibles = opciones ?: return@DialogBase
 		val inicial = visibles.firstOrNull { it.usuario.id == usuario?.id } ?: visibles.firstOrNull()
 
 		Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(34.dp)) {
-			Text("¿Quién está mirando?", color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.Bold)
+			Text(if (juntos) "¿Quiénes están mirando?" else "¿Quién está mirando?", color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.Bold)
 			LazyRow(horizontalArrangement = Arrangement.spacedBy(18.dp), contentPadding = PaddingValues(horizontal = 48.dp, vertical = 12.dp)) {
 				items(visibles, key = { it.usuario.id }) { perfil ->
 					// The dialog takes the focus when it opens, so wait for it
@@ -240,23 +290,43 @@ fun PreguntaPerfil(lista: Boolean) {
 						nombre = perfil.usuario.name,
 						modifier = if (perfil == inicial) Modifier.focusRequester(foco) else Modifier,
 						onClick = {
-							if (perfil.usuario.id == usuario?.id) perfiles.cerrar()
-							else if (!cambiando && activity != null) {
-								cambiando = true
-								scope.launch {
-									perfiles.cambiar(perfil, activity)?.let { Toast.makeText(activity, it, Toast.LENGTH_LONG).show() }
-									cambiando = false
-								}
-							}
+							if (juntos) elegidos = if (perfil in elegidos) elegidos - perfil else elegidos + perfil
+							else if (perfil.usuario.id == usuario?.id) hacer { perfiles.solo(); null }
+							else hacer { perfiles.cambiar(perfil, it) }
 						},
-					) { AvatarPerfil(perfil.usuario.name, perfil.imagen, ANCHO_PERFIL, 10.dp) }
+					) {
+						AvatarPerfil(perfil.usuario.name, perfil.imagen, ANCHO_PERFIL, 10.dp)
+						if (perfil in elegidos) Marca()
+					}
 				}
-				item(key = "agregar") {
+				if (visibles.size > 1) item(key = "juntos") {
+					Opcion(if (juntos) "Cancelar" else "Ver juntos", onClick = {
+						juntos = !juntos
+						elegidos = if (juntos) listOfNotNull(inicial) else emptyList()
+					}) { Cuadro(if (juntos) R.drawable.ic_user else R.drawable.ic_users) }
+				}
+				if (!juntos) item(key = "agregar") {
 					Opcion("Agregar perfil", onClick = { if (!cambiando && activity != null) perfiles.agregar(activity) }) { Cuadro(R.drawable.ic_add) }
 				}
 			}
-			Text(if (cambiando) "Cambiando de perfil…" else " ", color = CasaColores.textoSuave, fontSize = 14.sp)
+			Box(Modifier.height(44.dp), contentAlignment = Alignment.Center) {
+				if (cambiando) Text("Cambiando de perfil…", color = CasaColores.textoSuave, fontSize = 14.sp)
+				else if (juntos) CasaBoton(
+					if (elegidos.size < 2) "Seleccione dos o más perfiles" else "Continuar con ${elegidos.map { it.usuario.name }.enumerar()}",
+					onClick = { if (elegidos.size > 1) hacer { perfiles.juntos(elegidos, it) } },
+				)
+			}
 		}
+	}
+}
+
+@Composable
+private fun Marca() = Box(
+	Modifier.size(ANCHO_PERFIL).clip(RoundedCornerShape(10.dp)).background(CasaColores.borde.copy(alpha = 0.3f)).border(3.dp, CasaColores.borde, RoundedCornerShape(10.dp)),
+	contentAlignment = Alignment.BottomEnd,
+) {
+	Box(Modifier.padding(8.dp).size(28.dp).background(CasaColores.borde, CircleShape), contentAlignment = Alignment.Center) {
+		Text("✓", color = Color.White, fontSize = 16.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold)
 	}
 }
 

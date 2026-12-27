@@ -243,6 +243,7 @@ class Catalogo(
 	private val casa: CasaApi,
 	private val gustos: Gustos,
 	val algoritmo: Algoritmo,
+	private val compania: Compania,
 ) {
 	companion object {
 		const val SEPARADOR = "~"
@@ -398,7 +399,11 @@ class Catalogo(
 		Plataformas(
 			region = datos.texto("region") ?: "AR",
 			lista = datos.lista("plataformas")
-				.mapNotNull { Plataforma(it.texto("nombre") ?: return@mapNotNull null, it.numero("id") ?: return@mapNotNull null, it.numero("red")) }
+				.mapNotNull { dato ->
+					val nombre = dato.texto("nombre") ?: return@mapNotNull null
+					val plataforma = Plataforma(nombre, dato.numero("id"), dato.numero("red")).takeIf { it.id != null || it.red != null }
+					plataforma?.also { nueva -> dato.texto("logo")?.let { agregarLogo(nueva.clave, it) } }
+				}
 				.let { lista -> (PRIMERAS + lista + ULTIMAS).distinctBy { it.clave } },
 			excluir = (datos["excluir"] as? kotlinx.serialization.json.JsonArray).orEmpty().mapNotNull { it.toString().toIntOrNull() } - NETFLIX,
 		).also { plataformas = it }
@@ -672,22 +677,22 @@ class Catalogo(
 	 */
 	private suspend fun paraTi(tipos: List<TipoTitulo>, plataformas: Plataformas, ocultos: Set<String>, propios: List<Titulo>): List<Titulo> = coroutineScope {
 		algoritmo.preparar(biblioteca) { clave -> seerr(clave.replace(':', '/')) }
-		val afinidad = algoritmo.afinidad?.takeIf { it.suficiente } ?: return@coroutineScope emptyList()
+		if (!algoritmo.suficiente) return@coroutineScope emptyList()
 
-		val similares = afinidad.preferidos.take(MAX_SEMILLAS).map { huella ->
+		val similares = algoritmo.preferidos().take(MAX_SEMILLAS).map { huella ->
 			async {
 				val tipo = TipoTitulo.entries.firstOrNull { huella.clave.startsWith("${it.ruta}:") } ?: return@async emptyList()
 				if (tipo !in tipos) return@async emptyList()
 				resultados("${huella.clave.replace(':', '/')}/recommendations?page=1").mapNotNull { deSeerr(it, tipo) }
-					.onEach { if (huella.nombre.isNotBlank()) algoritmo.recomendadoPor.putIfAbsent(it.clave, huella.nombre) }
+					.onEach { if (huella.nombre.isNotBlank() && it.clave != huella.clave) algoritmo.recomendadoPor.putIfAbsent(it.clave, huella.nombre) }
 			}
 		}
-		val generos = afinidad.mejores('g', MAX_GENEROS_TI).mapNotNull { id -> GENEROS.firstOrNull { it.pelicula == id } }.map { genero ->
+		val generos = algoritmo.mejores('g', MAX_GENEROS_TI).mapNotNull { id -> GENEROS.firstOrNull { it.pelicula == id } }.map { genero ->
 			async {
 				descubrir(tipos, ocultos) { tipo -> genero.consulta(tipo)?.let { "$it&watchProviders=${plataformas.todas}&watchRegion=${plataformas.region}&sortBy=popularity.desc" } }
 			}
 		}
-		val paises = afinidad.mejores('p', 2).mapNotNull { codigo -> Pais.entries.firstOrNull { it.codigo == codigo } }.filter { TipoTitulo.SERIE in tipos }
+		val paises = algoritmo.mejores('p', 2).mapNotNull { codigo -> Pais.entries.firstOrNull { it.codigo == codigo } }.filter { TipoTitulo.SERIE in tipos }
 			.map { async { porPais(it, 1).orEmpty().take(MAX_FILA) } }
 
 		val azar = kotlin.random.Random(LocalDate.now().toEpochDay() * 31 + vuelta)
@@ -1040,7 +1045,7 @@ class Catalogo(
 		} else {
 			if (plataformas != null) {
 				val region = "watchRegion=${plataformas.region}&sortBy=popularity.desc"
-				agregar("parati", "Recomendados para ti", intentar { paraTi(tipos, plataformas, ocultos, propios) }.getOrDefault(emptyList()))
+				agregar("parati", if (compania.actuales.value.isEmpty()) "Recomendados para ti" else "Recomendados para ver con ${compania.nombres}", intentar { paraTi(tipos, plataformas, ocultos, propios) }.getOrDefault(emptyList()))
 				agregar(TOP, "Top 10 de hoy", top(tipos))
 				agregar("novedades", "Novedades", mezclar(emptyList(), descubrir(tipos, ocultos) { tipo ->
 					"watchProviders=${plataformas.todas}&$region&${desde(tipo, hoy.minusMonths(6))}"
