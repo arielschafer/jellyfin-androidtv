@@ -385,6 +385,8 @@ class VivoFragment : Fragment() {
 	}
 
 	private fun buscarSubtitulo(avisar: Boolean) = viewLifecycleOwner.lifecycleScope.launch {
+		// It isn't possible to know which episode of a whole season it is
+		if ('-' in direccion.substringAfterLast('/')) return@launch
 		val respuesta = intentar {
 			casa.script("cine_descargas", buildJsonObject {
 				put("paso", "subtitulo")

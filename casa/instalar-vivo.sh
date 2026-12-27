@@ -44,7 +44,7 @@ CONF = json.load(open(sys.argv[1] if len(sys.argv) > 1 else '/etc/cine-vivo.json
 QBIT = CONF.get('qbit', 'http://127.0.0.1:8080')
 PUERTO = CONF.get('puerto', 8099)
 CATEGORIAS = set(CONF.get('categorias', ['tv-sonarr', 'radarr']))
-EN_ORDEN_HASTA = 12e9  # Lo más grande no se llega a ver mientras baja
+RECIENTE = 10  # Segundos que puede tardar en llegar al disco una parte terminada
 VIDEO = ('.mkv', '.mp4', '.m4v', '.webm', '.ts')
 BLOQUE = 256 * 1024
 PACIENCIA = 600  # Segundos sin avanzar antes de cortar
@@ -89,15 +89,19 @@ class Qbit:
 class Video:
     """El video de un torrent, con las partes que ya están en el disco."""
 
-    def __init__(self, hash_, archivo, desde, pieza, ruta):
+    def __init__(self, hash_, clave, archivo, desde, pieza, ruta):
         self.hash = hash_
+        self.clave = clave  # El hash, con el número de archivo cuando el torrent trae varios videos
         self.nombre = archivo['name']
         self.total = archivo['size']
         self.desde = desde
         self.pieza = pieza
         self.ruta = ruta
         self.piezas = []
+        self.llegadas = {}
         self.completo = False
+        m = re.search(r's(\d{1,2})[ ._-]*e(\d{1,3})|(?<!\d)(\d{1,2})x(\d{1,3})(?!\d)', os.path.basename(self.nombre), re.I)
+        self.capitulo = (int(m[1] or m[3]), int(m[2] or m[4])) if m else None
         self.muestras = deque(maxlen=30)
         self.usado = 0
         self.visto = time.time()
@@ -105,6 +109,11 @@ class Video:
     def actualizar(self, t, piezas):
         self.visto = time.time()
         self.completo = t['progress'] >= 1
+        primera, ultima = self.desde // self.pieza, (self.desde + self.total - 1) // self.pieza
+        if self.piezas and not self.completo:
+            for n in range(primera, min(ultima + 1, len(piezas))):
+                if piezas[n] == 2 and self.piezas[n] != 2:
+                    self.llegadas[n] = time.time()
         self.piezas = piezas
         self.muestras.append((time.time(), t['completed']))
 
@@ -124,12 +133,22 @@ class Video:
             n += 1
         return max(pos, min(self.total, n * self.pieza - self.desde))
 
+    def reciente(self, pos):
+        """Si la parte terminó de bajar recién, puede no estar en el disco todavía."""
+        n = (self.desde + pos) // self.pieza
+        return any(time.time() - self.llegadas.get(i, 0) < RECIENTE for i in (n, n + 1))
+
+    def antes(self):
+        """Lo que falta bajar de los archivos anteriores, porque el torrent baja en orden."""
+        return 0 if self.completo else sum(1 for p in self.piezas[:self.desde // self.pieza] if p != 2) * self.pieza
+
     def estado(self):
         # El reproductor necesita leer el índice, que está al final del archivo
         final = max(0, self.total - 1 - int(min(self.total * 0.005, 8e6)))
         return {'nombre': os.path.basename(self.nombre), 'total': self.total, 'listo': self.listo(0),
                 'velocidad': self.velocidad, 'completo': self.completo,
-                'final': self.listo(final) >= self.total}
+                'final': self.listo(final) >= self.total, 'antes': self.antes(),
+                'temporada': self.capitulo and self.capitulo[0], 'episodio': self.capitulo and self.capitulo[1], 'clave': self.clave}
 
 
 qbit = Qbit()
@@ -142,52 +161,67 @@ problema = 'arrancando'
 def preparar(t):
     archivos = qbit.json('torrents/files?hash=' + t['hash'])
     if not archivos:
-        return None
-    grandes = [a for a in archivos if a['name'].lower().endswith(VIDEO) and a['size'] > CONF.get('minimo', 50e6)]
+        return []
+    archivos.sort(key=lambda a: a['index'])
     pieza = qbit.json('torrents/properties?hash=' + t['hash'])['piece_size']
-    if len(grandes) != 1 or pieza <= 0:
-        descartados[t['hash']] = time.time()
-        return None
-    video = grandes[0]
+    grandes = [a for a in archivos if a['name'].lower().endswith(VIDEO) and a['size'] > CONF.get('minimo', 50e6)
+               and not re.search(r'(^|[/ ._-])sample([/ ._-]|$)', a['name'], re.I)]
+    lista = []
     desde = 0
-    for a in sorted(archivos, key=lambda a: a['index']):
-        if a['index'] == video['index']:
-            break
+    for a in archivos if pieza > 0 else []:
+        # La cuenta tiene que coincidir con lo que informa qBittorrent
+        if desde // pieza != a['piece_range'][0] and a['size'] > 0:
+            if a['piece_range'][0] * pieza < desde:
+                break
+            desde = a['piece_range'][0] * pieza  # Archivos alineados al inicio de una pieza
+        if a in grandes:
+            clave = t['hash'] if len(grandes) == 1 else f"{t['hash']}-{a['index']}"
+            lista.append(Video(t['hash'], clave, a, desde, pieza, os.path.join(t['save_path'], a['name'])))
         desde += a['size']
-    # La cuenta tiene que coincidir con lo que informa qBittorrent
-    if desde // pieza != video['piece_range'][0]:
-        if len(archivos) > 1 and video['piece_range'][0] * pieza >= desde:
-            desde = video['piece_range'][0] * pieza  # Archivos alineados al inicio de una pieza
-        else:
-            descartados[t['hash']] = time.time()
-            return None
-    return Video(t['hash'], video, desde, pieza, os.path.join(t['save_path'], video['name']))
+    if len(lista) != len(grandes) or not lista or len(lista) > 1 and any(v.capitulo is None for v in lista):
+        descartados[t['hash']] = time.time()
+        return []
+    return lista
 
 
 def revisar():
     vistos = set()
+    conocidos = {v.hash for v in list(videos.values())}
     for t in qbit.json('torrents/info'):
         h = t['hash']
         bajando = t['progress'] < 1
-        if t['category'] not in CATEGORIAS or not (bajando or h in videos) or h in descartados:
+        if t['category'] not in CATEGORIAS or not (bajando or h in conocidos) or h in descartados:
             continue
-        if h not in videos:
-            v = preparar(t)
-            if v is None:
+        if h not in conocidos:
+            nuevos = preparar(t)
+            if not nuevos:
                 continue
-            videos[h] = v
-        if bajando and t['size'] < EN_ORDEN_HASTA:
+            videos.update({v.clave: v for v in nuevos})
+        if bajando:
             if not t['seq_dl']:
                 qbit.pedir('torrents/toggleSequentialDownload', {'hashes': h})
             if not t['f_l_piece_prio']:
                 qbit.pedir('torrents/toggleFirstLastPiecePrio', {'hashes': h})
-        vistos.add(h)
-        videos[h].actualizar(t, qbit.json('torrents/pieceStates?hash=' + h) if bajando else [])
+        piezas = qbit.json('torrents/pieceStates?hash=' + h) if bajando else []
+        for v in list(videos.values()):
+            if v.hash == h:
+                vistos.add(v.clave)
+                v.actualizar(t, piezas)
     ahora = time.time()
-    for h, v in list(videos.items()):
+    for c, v in list(videos.items()):
         # Conservar un rato lo terminado, alguien puede estar viéndolo
-        if h not in vistos and ahora - max(v.visto, v.usado) > 60 or v.completo and ahora - v.usado > 6 * 3600 and len(videos) > 20:
-            del videos[h]
+        if c not in vistos and ahora - max(v.visto, v.usado) > 60 or v.completo and ahora - v.usado > 6 * 3600 and len(videos) > 60:
+            del videos[c]
+
+
+def estados():
+    """Cada video, y los torrents con varios capítulos también con su hash para poder encontrarlos."""
+    lista = sorted(videos.values(), key=lambda v: (v.hash, v.desde))
+    salida = {v.clave: v.estado() for v in lista}
+    for v in lista:
+        if v.clave != v.hash:
+            salida.setdefault(v.hash, {**salida[v.clave], 'capitulos': []})['capitulos'].append(salida[v.clave])
+    return salida
 
 
 def vigilar():
@@ -379,8 +413,8 @@ class Atender(BaseHTTPRequestHandler):
     def do_GET(self):
         ruta = self.path.split('?')[0]
         if ruta == '/estado':
-            return self.responder(200, {'ok': problema is None, 'mensaje': problema or '', 'videos': {h: v.estado() for h, v in list(videos.items())}})
-        m = re.fullmatch(r'/v/([0-9A-Fa-f]{40,64})', ruta)
+            return self.responder(200, {'ok': problema is None, 'mensaje': problema or '', 'videos': estados()})
+        m = re.fullmatch(r'/v/([0-9A-Fa-f]{40,64}(?:-\d{1,5})?)', ruta)
         v = videos.get(m[1].lower()) if m else None
         if v is None:
             return self.responder(404, {'ok': False})
@@ -424,7 +458,7 @@ class Atender(BaseHTTPRequestHandler):
                 datos = archivo.read(min(BLOQUE, hasta - pos, fin + 1 - pos))
                 # Una parte recién terminada puede tardar un momento en llegar al disco
                 intentos = 0
-                while not v.completo and intentos < 30 and (not datos or self.vacio(datos)):
+                while not v.completo and intentos < 30 and (not datos or self.vacio(datos) and v.reciente(pos)):
                     time.sleep(1)
                     intentos += 1
                     archivo.seek(pos)
@@ -461,7 +495,7 @@ class Atender(BaseHTTPRequestHandler):
             hasta = v.listo(pos)
             if hasta > pos:
                 return hasta
-            if time.time() > limite or v.hash not in videos:
+            if time.time() > limite or v.clave not in videos:
                 return None
             v.usado = time.time()
             with cambio:
