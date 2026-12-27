@@ -55,7 +55,6 @@ import org.jellyfin.androidtv.R
 import org.jellyfin.androidtv.auth.model.AuthenticatedState
 import org.jellyfin.androidtv.auth.model.AutomaticAuthenticateMethod
 import org.jellyfin.androidtv.auth.model.CredentialAuthenticateMethod
-import org.jellyfin.androidtv.auth.model.LoginState
 import org.jellyfin.androidtv.auth.model.ServerUnavailableState
 import org.jellyfin.androidtv.auth.model.User
 import org.jellyfin.androidtv.auth.repository.AuthenticationRepository
@@ -79,7 +78,7 @@ private const val ESPERA_FOCO = 150L
 private val ANCHO_PERFIL = 116.dp
 private val COLORES_PERFIL = listOf(Color(0xFF8E5BFF), Color(0xFF00A4DC), Color(0xFFE0567A), Color(0xFF2FA36B), Color(0xFFD98A2B), Color(0xFF5566E0))
 
-data class Perfil(val usuario: User, val imagen: String?, val pideClave: Boolean)
+data class Perfil(val usuario: User, val imagen: String?)
 
 /**
  * Every profile is a user of Jellyfin, so what was watched and "Mi lista" are stored by the server. The things that are only
@@ -145,11 +144,10 @@ class Perfiles(
 		val servidor = servidores.currentServer.value ?: return emptyList()
 		val guardados = usuarios.getStoredServerUsers(servidor)
 		val publicos = intentar { withContext(Dispatchers.IO) { api.userApi.getPublicUsers().content } }.getOrNull().orEmpty()
-		val claves = publicos.associate { it.id to it.hasPassword }
 		return (guardados + publicos.mapNotNull { it.toPublicUser() })
 			.distinctBy { it.id }
 			.sortedBy { it.name.lowercase() }
-			.map { Perfil(it, acceso.getUserImageUrl(servidor, it), it.accessToken == null && claves[it.id] != false) }
+			.map { Perfil(it, acceso.getUserImageUrl(servidor, it)) }
 			.also { casa.hayPerfiles = it.size > 1 }
 	}
 
@@ -158,9 +156,9 @@ class Perfiles(
 	 */
 	suspend fun cambiar(perfil: Perfil, activity: Activity): String? {
 		val servidor = servidores.currentServer.value ?: return "Servidor no disponible"
-		var estado: LoginState? = null
-		if (perfil.usuario.accessToken != null) estado = intentar { acceso.authenticate(servidor, AutomaticAuthenticateMethod(perfil.usuario)).last() }.getOrNull()
-		else if (!perfil.pideClave) estado = intentar { acceso.authenticate(servidor, CredentialAuthenticateMethod(perfil.usuario.name)).last() }.getOrNull()
+		// The server doesn't tell which users have no password, so the first time in this device try without it
+		val metodo = if (perfil.usuario.accessToken != null) AutomaticAuthenticateMethod(perfil.usuario) else CredentialAuthenticateMethod(perfil.usuario.name)
+		val estado = intentar { acceso.authenticate(servidor, metodo).last() }.getOrNull()
 
 		if (estado == ServerUnavailableState) return "Servidor no disponible"
 		// The normal screen asks for the password
@@ -210,6 +208,8 @@ fun AvatarPerfil(nombre: String, imagen: String?, tamano: Dp, forma: Dp, modifie
 fun PreguntaPerfil(lista: Boolean) {
 	val perfiles = koinInject<Perfiles>()
 	val eligiendo by perfiles.eligiendo.collectAsState()
+	// Know if there is something to ask the next time
+	LaunchedEffect(lista) { if (lista && !eligiendo) perfiles.lista() }
 
 	DialogBase(
 		visible = lista && eligiendo,

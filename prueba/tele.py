@@ -34,7 +34,7 @@ if 'id/username' not in dump():
 if 'use_credentials' in dump() and 'id/username' not in dump(): tap('id/use_credentials')
 x=dump();print(re.findall(r'(?:text|resource-id)="([^"]+)"',x)[:40],flush=True)
 if 'id/username' in x:
-    if 'text="demo"' not in x: tap('id/username"');sh('input text demo');time.sleep(1);k(B,w=2)
+    pass
     tap('id/confirm"',tries=2)
 shot('entrando',10);shot('inicio',8)
 sh(f'am force-stop {PK}');k('HOME',L,R,w=1);print(sh(f'am start -a android.intent.action.MAIN -c android.intent.category.LEANBACK_LAUNCHER -n {PK}/org.jellyfin.androidtv.ui.startup.StartupActivity'));shot('frio',9);shot('frio2',14)
@@ -43,10 +43,11 @@ L_=lambda t:print('LOG '+t,re.findall(r'(?:TrailerFrag[^:]*: |CONSOLE|START u0).
 
 
 
-shot('primera',3);print('LOG ventana',re.findall(r'text="([^"]+)"',dump())[:20])
-k(U,U,U,w=.5);k(*[R]*8,w=.6);k(L,w=.6);shot('icono',1);k(O,w=2);shot('abierto',3);k(L,w=1);shot('izquierda',1);k(O,w=2);shot('cambiando',1);shot('cambiado',10)
+k(B,w=2) if 'mirando' in dump() else None
+shot('primera',3)
+k(U,U,U,w=.5);k(*[R]*8,w=.6);k(L,w=.6);shot('icono',1);k(O,w=2);shot('abierto',3);k(R,w=1);shot('derecha',1);k(O,w=1);shot('cambiando',.2);shot('cambiado',12)
 sh(f'am force-stop {PK}');k('HOME',w=2);sh(f'am start -a android.intent.action.MAIN -c android.intent.category.LEANBACK_LAUNCHER -n {PK}/org.jellyfin.androidtv.ui.startup.StartupActivity');shot('reinicio',16)
-k(R,w=1);shot('otra',1);k(O,w=2);shot('elegida',9)
+k(L,w=1);shot('otra',1);k(O,w=2);shot('elegida',12)
 k(U,U,U,w=.5);k(*[R]*8,w=.6);k(L,w=.6);k(O,w=3);k(*[R]*5,w=.6);shot('agregar',1);k(O,w=3);shot('login',8)
 print('LOG',re.findall(r'TRADUCTOR.*(?:largo|error).*',a('logcat','-d').decode(errors='replace'))[-40:],flush=True)
 open('salida/log.txt','w').write('\n'.join(l for l in a('logcat','-d').decode(errors='replace').splitlines() if re.search(r'FATAL|AndroidRuntime|jellyfin|TrailerFrag|chromium|TRADUCTOR|Casa|Catalogo| E ',l))[-60000:])
