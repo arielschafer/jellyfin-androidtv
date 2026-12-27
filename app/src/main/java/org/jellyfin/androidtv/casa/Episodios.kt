@@ -211,7 +211,7 @@ private fun EpisodiosContenido(ficha: Ficha, actualizar: () -> Unit) {
 				actualizar()
 			}
 		}
-	}}
+	}
 
 	fun entrada(temporada: Temporada, capitulo: Capitulo): Entrada {
 		val propio = capitulo.item
