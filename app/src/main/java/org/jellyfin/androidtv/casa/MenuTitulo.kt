@@ -48,7 +48,7 @@ fun mostrarMenuTitulo(context: Context, nombre: String, opciones: List<Pair<Stri
 			)
 		}
 	}
-}.show()
+}.apply { show() }
 
 private var ultimaCalidad: Calidad? = null
 
