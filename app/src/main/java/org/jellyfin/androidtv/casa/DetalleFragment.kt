@@ -253,7 +253,7 @@ private fun FichaContenido(ficha: Ficha, actualizar: () -> Unit) {
 	}
 }
 
-private val COINCIDENCIA = Color(0xFF6FD08C)
+internal val COINCIDENCIA = Color(0xFF6FD08C)
 
 @Composable
 private fun FichaPrincipal(ficha: Ficha, focusRequester: FocusRequester, actualizar: () -> Unit) {

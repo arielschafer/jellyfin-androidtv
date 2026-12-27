@@ -44,17 +44,6 @@ L_=lambda t:print('LOG '+t,re.findall(r'(?:TrailerFrag[^:]*: |CONSOLE|START u0).
 
 
 k(R,w=1);k(L,L,w=.6);k(O,w=2);shot('gustos',10);k(B,w=2)
-k(U,U,U,w=.5);k(*[R]*8,w=.6);k(O,w=3);shot('perfiles',1);k(R,R,R,w=.6);k(O,w=1);shot('juntos',1);k(L,L,w=.6);k(O,w=1);shot('marcados',1);k(D,w=.8);shot('continuar',1);k(O,w=2);shot('inicio2',12)
-k(U,U,U,w=.5);shot('menu',1);k(D,w=1);shot('fila',2);k(O,w=2);shot('ficha',6);k(O,w=2);sh('sleep 45');k(L,w=1);sh('sleep 5');k(U,w=.3);shot('controles',.3);k(D,w=.5);shot('controles2',.5);sh('input keyevent CAPTIONS');shot('menuaudio',2);k(B,w=2);sh('sleep 40');k(B,w=1.5)
-if 'mCurrentFocus' and 'Continuar' in dump(): k(O)
-k(B,w=2) if 'Casa' not in dump() else None
-k(B,w=2) if 'Descargando' not in dump() else None
-shot('fin',4)
-import urllib.request as ur,json as js
-t=open('/tmp/jt').read()
-def J(c): return js.loads(ur.urlopen(ur.Request('http://127.0.0.1:8096'+c,headers={'Authorization':f'MediaBrowser Client="p", Device="p", DeviceId="p", Version="1", Token="{t}"'})).read())
-for u in J('/Users'):
-    for it in J('/Items?recursive=true&includeItemTypes=Movie&userId='+u['Id'])['Items']: d=it['UserData'];print('LOG',u['Name'],it['Name'],d.get('PlaybackPositionTicks'),d.get('Played'),d.get('LastPlayedDate'),flush=True)
-k(U,U,U,w=.5);k(*[R]*5,w=.6);shot('antes',1);k(O,w=3);shot('panel',4);k(D,w=.6);shot('panel2',1);k(R,w=.6);k(O,w=2);shot('panel3',2);k(D,D,D,D,w=.6);shot('panel4',1);k(B,w=1)
+k(U,U,U,w=.5);k(*[R]*5,w=.6);k(O,w=3);shot('panel',4);k(B,w=1);k(R,w=.6);k(O,w=2);shot('dado',5);k(R,w=.6);shot('dado2',1);k(D,w=.6);k(O,w=2);shot('otras',4);k(R,w=.6);k(O,w=2);shot('video',14);k(B,w=2);k(B,w=2);shot('fin',5)
 print('LOG',re.findall(r'TRADUCTOR.*(?:largo|error).*',a('logcat','-d').decode(errors='replace'))[-40:],flush=True)
 open('salida/log.txt','w').write('\n'.join(l for l in a('logcat','-d').decode(errors='replace').splitlines() if re.search(r'FATAL|AndroidRuntime|jellyfin|TrailerFrag|chromium|TRADUCTOR|Casa|Catalogo| E ',l))[-60000:])

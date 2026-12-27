@@ -102,6 +102,13 @@ class CasaApi(context: Context) {
 		get() = preferences.getBoolean("adelantos", true)
 		set(value) = preferences.edit { putBoolean("adelantos", value) }
 
+	/**
+	 * Always muted at night.
+	 */
+	var adelantosConSonido: Boolean
+		get() = preferences.getBoolean("adelantos_sonido", true)
+		set(value) = preferences.edit { putBoolean("adelantos_sonido", value) }
+
 	var inicioNuevo: Boolean
 		get() = preferences.getBoolean("inicio_nuevo", true)
 		set(value) = preferences.edit { putBoolean("inicio_nuevo", value) }

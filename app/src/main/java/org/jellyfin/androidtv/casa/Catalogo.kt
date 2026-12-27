@@ -179,6 +179,7 @@ private enum class Pais(val clave: String, val titulo: String, val codigo: Strin
 }
 
 private const val PAGINAS_PAIS = 6
+private const val SORPRESAS = 3
 private val FILTRO_FECHA = Regex("&(firstAirDateGte|primaryReleaseDateGte)=[^&]*")
 private const val TENDENCIAS = "todo"
 private const val NOVEDADES = "novedades"
@@ -235,7 +236,6 @@ private const val CANTIDAD_TOP = 10
 private const val MAX_VISTOS = 2
 private const val MAX_GUSTADOS = 2
 private const val MIN_RECOMENDADOS = 5
-private const val MAX_INTENTOS = 5
 
 private val formatoFecha = DateTimeFormatter.ofPattern("d 'de' MMMM", Locale.forLanguageTag("es-AR"))
 private val formatoFechaLarga = DateTimeFormatter.ofPattern("d 'de' MMMM 'de' yyyy", Locale.forLanguageTag("es-AR"))
@@ -856,20 +856,27 @@ class Catalogo(
 	}.flowOn(Dispatchers.Default)
 
 	/**
-	 * Something from the library that was not watched yet, ready to be played.
+	 * Three titles from the library that were not watched yet: two that match the profile and another one.
 	 */
-	suspend fun sorpresa(): Pair<Titulo, BaseItemDto>? {
+	suspend fun sorpresas(anteriores: Set<String>): List<Titulo> {
 		if (biblioteca.isEmpty()) cargarBiblioteca()
-		val opciones = biblioteca.filter { (clave, item) -> item.userData?.played != true && clave !in gustos.rechazados }.values.shuffled()
-			.sortedByDescending { (algoritmo.puntaje(deJellyfin(it)) ?: 0) / TRAMO_PUNTAJE }
-		for (item in opciones.take(MAX_INTENTOS)) {
-			val video = if (item.type == BaseItemKind.MOVIE) item else withContext(Dispatchers.IO) {
-				api.tvShowsApi.getNextUp(seriesId = item.id, limit = 1).content.items.firstOrNull()
-					?: api.tvShowsApi.getEpisodes(seriesId = item.id, isMissing = false, limit = 1).content.items.firstOrNull()
-			}
-			if (video != null) return deJellyfin(item) to video
+		val todas = biblioteca.filter { (clave, item) -> item.userData?.played != true && clave !in gustos.rechazados }.values.map { deJellyfin(it) }
+		val nuevas = todas.filter { it.clave !in anteriores }.takeIf { it.size >= SORPRESAS } ?: todas
+		val ordenadas = nuevas.shuffled().sortedByDescending { (algoritmo.puntaje(it) ?: 0) / TRAMO_PUNTAJE }
+		val afines = ordenadas.take(maxOf(ordenadas.size / 2, SORPRESAS - 1)).shuffled().take(SORPRESAS - 1)
+		return (afines + (ordenadas - afines.toSet()).shuffled().take(1)).shuffled()
+	}
+
+	/**
+	 * What to play for a title of the library.
+	 */
+	suspend fun video(titulo: Titulo): BaseItemDto? {
+		val item = titulo.item ?: return null
+		if (item.type != BaseItemKind.SERIES) return item
+		return withContext(Dispatchers.IO) {
+			api.tvShowsApi.getNextUp(seriesId = item.id, limit = 1).content.items.firstOrNull()
+				?: api.tvShowsApi.getEpisodes(seriesId = item.id, isMissing = false, limit = 1).content.items.firstOrNull()
 		}
-		return null
 	}
 
 	private suspend fun seguirViendo(): List<Titulo> = coroutineScope {

@@ -39,7 +39,7 @@ jobs:
           [ $listo = 1 ]; sleep 15
           python3 -c "from PIL import Image,ImageDraw;i=Image.new('RGB',(1280,720),'#5d7f8c');ImageDraw.Draw(i).rectangle((0,420,1280,720),fill='#a8644c');i.save('prueba/cam.jpg')"
           python3 prueba/yt.py || true
-          mkdir -p /tmp/media/pelis && (command -v ffmpeg || (sudo apt-get update -q; sudo apt-get install -y -q ffmpeg)) >/dev/null 2>&1; ffmpeg -loglevel error -f lavfi -i testsrc=s=640x360:r=24 -f lavfi -i sine -t 1200 -c:v libx264 -preset ultrafast -pix_fmt yuv420p -c:a aac '/tmp/media/pelis/Dune (2021).mp4'; docker run -d --name jf -p 8096:8096 -v /tmp/media:/media jellyfin/jellyfin:latest && python3 prueba/jelly.py || true
+          mkdir -p /tmp/media/pelis && (command -v ffmpeg || (sudo apt-get update -q; sudo apt-get install -y -q ffmpeg)) >/dev/null 2>&1; ffmpeg -loglevel error -f lavfi -i testsrc=s=640x360:r=24 -f lavfi -i sine -t 1200 -c:v libx264 -preset ultrafast -pix_fmt yuv420p -c:a aac '/tmp/media/pelis/Dune (2021).mp4'; for n in 'Interstellar (2014)' 'Inception (2010)' 'Home Alone (1990)' 'Avengers Infinity War (2018)'; do cp '/tmp/media/pelis/Dune (2021).mp4' "/tmp/media/pelis/$n.mp4"; done; docker run -d --name jf -p 8096:8096 -v /tmp/media:/media jellyfin/jellyfin:latest && python3 prueba/jelly.py || true
           nohup python3 prueba/casa.py > casa.log 2>&1 &
           sleep 1
           timeout 900 python3 prueba/tele.py || true
