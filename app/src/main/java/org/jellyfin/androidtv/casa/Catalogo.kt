@@ -974,18 +974,19 @@ class Catalogo(
 	private suspend fun enTendencia(datos: List<JsonObject>, tipo: TipoTitulo): List<JsonObject> {
 		val semana = (1..PAGINAS_TOP).flatMap { resultados("discover/trending?page=$it") }.filter { it.texto("mediaType") == tipo.ruta }.mapNotNull { it.numero("id") }.toSet()
 		val hoy = LocalDate.now()
-		return datos.distinctBy { it.numero("id") }.sortedByDescending { dato ->
+		// The lists are sorted by popularity but don't have its value, so use the position
+		return datos.distinctBy { it.numero("id") }.mapIndexed { puesto, dato ->
 			val fecha = (dato.texto("firstAirDate") ?: dato.texto("releaseDate"))?.fecha()
 			val novedad = when {
 				fecha == null || fecha.isAfter(hoy) -> 0.1
-				fecha.isAfter(hoy.minusMonths(6)) -> 4.0
-				fecha.isAfter(hoy.minusYears(1)) -> 2.5
-				fecha.isAfter(hoy.minusYears(2)) -> 1.6
+				fecha.isAfter(hoy.minusMonths(6)) -> 2.5
+				fecha.isAfter(hoy.minusYears(1)) -> 2.0
+				fecha.isAfter(hoy.minusYears(2)) -> 1.5
 				fecha.isAfter(hoy.minusYears(5)) -> 1.0
-				else -> 0.4
+				else -> 0.5
 			}
-			(dato.texto("popularity")?.toDoubleOrNull() ?: 1.0) * novedad * (if (dato.numero("id") in semana) 3.0 else 1.0)
-		}
+			dato to novedad * (if (dato.numero("id") in semana) 2.5 else 1.0) / (1 + puesto / 8.0)
+		}.sortedByDescending { it.second }.map { it.first }
 	}
 
 	private suspend fun descubrir(tipos: List<TipoTitulo>, excluidos: Set<String>, rotar: Boolean = true, tendencia: Boolean = false, filtro: (TipoTitulo) -> String?): List<Titulo> = coroutineScope {
