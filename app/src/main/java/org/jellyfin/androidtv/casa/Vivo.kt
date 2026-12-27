@@ -72,12 +72,14 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import org.jellyfin.androidtv.R
+import org.jellyfin.androidtv.ui.InteractionTrackerViewModel
 import org.jellyfin.androidtv.ui.base.CircularProgressIndicator
 import org.jellyfin.androidtv.ui.base.Icon
 import org.jellyfin.androidtv.ui.base.JellyfinTheme
 import org.jellyfin.androidtv.ui.base.Text
 import org.jellyfin.androidtv.ui.navigation.NavigationRepository
 import org.koin.android.ext.android.inject
+import org.koin.androidx.viewmodel.ext.android.activityViewModel
 import timber.log.Timber
 
 /**
@@ -113,6 +115,8 @@ class VivoFragment : Fragment() {
 	private var player: ExoPlayer? = null
 	private val casa by inject<CasaApi>()
 	private val preferences by inject<UserPreferences>()
+	private val interaccion by activityViewModel<InteractionTrackerViewModel>()
+	private var salvapantallas: (() -> Unit)? = null
 	private var conEstilo = false
 
 	// What is shown: a track of the file, the same track translated, or a file found on the internet
@@ -220,6 +224,7 @@ class VivoFragment : Fragment() {
 		super.onViewCreated(view, savedInstanceState)
 		view.requestFocus()
 		mostrarControles()
+		bloquearSalvapantallas(player?.playWhenReady == true)
 		requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, volver)
 		viewLifecycleOwner.lifecycleScope.launch {
 			var vuelta = 0
@@ -278,6 +283,7 @@ class VivoFragment : Fragment() {
 	}
 
 	override fun onDestroyView() {
+		bloquearSalvapantallas(false)
 		player?.let {
 			posiciones[direccion] = it.currentPosition
 			it.release()
@@ -289,6 +295,15 @@ class VivoFragment : Fragment() {
 		traductor?.cerrar()
 		traductor = null
 		super.onDestroyView()
+	}
+
+	/**
+	 * The screensaver only sees the remote control, so it has to know that a video is playing.
+	 */
+	private fun bloquearSalvapantallas(activo: Boolean) {
+		if (activo == (salvapantallas != null)) return
+		salvapantallas?.invoke()
+		salvapantallas = if (activo) interaccion.addLifecycleLock(lifecycle) else null
 	}
 
 	private val listener = object : Player.Listener {
@@ -303,6 +318,7 @@ class VivoFragment : Fragment() {
 
 		override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
 			pausado = !playWhenReady
+			bloquearSalvapantallas(playWhenReady)
 		}
 
 		override fun onTracksChanged(tracks: Tracks) {
