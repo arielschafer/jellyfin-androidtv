@@ -18,3 +18,9 @@ open('/tmp/jt','w').write(t)
 for n in ['demo','ana','seba']:
     x=p('POST','/Users/New',{'Name':n},t);z=x['Policy'];z['IsHidden']=False;p('POST',f"/Users/{x['Id']}/Policy",z,t)
 print('LOG publicos',[(x['Name'],x.get('HasPassword')) for x in r('GET','/Users/Public')])
+
+for i in range(40):
+    x=r('GET','/Items?recursive=true&includeItemTypes=Movie&fields=ProviderIds',None,t)['Items']
+    if len(x)>=5 and all(y.get('ProviderIds',{}).get('Tmdb') for y in x): break
+    time.sleep(3)
+print('LOG biblioteca',i,[(y['Name'],y.get('ProviderIds')) for y in x])

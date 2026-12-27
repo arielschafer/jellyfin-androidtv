@@ -44,6 +44,6 @@ L_=lambda t:print('LOG '+t,re.findall(r'(?:TrailerFrag[^:]*: |CONSOLE|START u0).
 
 
 k(R,w=1);k(L,L,w=.6);k(O,w=2);shot('gustos',10);k(B,w=2)
-k(U,U,U,w=.5);k(*[R]*5,w=.6);k(O,w=3);shot('panel',4);k(B,w=1);k(R,w=.6);k(O,w=2);shot('dado',5);k(R,w=.6);shot('dado2',1);k(D,w=.6);k(O,w=2);shot('otras',4);k(R,w=.6);k(O,w=2);shot('video',14);k(B,w=2);k(B,w=2);shot('fin',5)
+k(U,U,U,w=.5);k(*[R]*5,w=.6);k(O,w=3);shot('panel',4);k(B,w=1);k(R,w=.6);k(O,w=2);shot('dadoya',.2);shot('dado',5);print('LOG dado',re.findall(r'text="([^"]+)"',dump())[:20]);k(R,w=.6);shot('dado2',1);k(D,w=.6);k(O,w=2);shot('otras',4);k(R,w=.6);k(O,w=2);shot('video',14);k(B,w=2);k(B,w=2);shot('fin',5)
 print('LOG',re.findall(r'TRADUCTOR.*(?:largo|error).*',a('logcat','-d').decode(errors='replace'))[-40:],flush=True)
 open('salida/log.txt','w').write('\n'.join(l for l in a('logcat','-d').decode(errors='replace').splitlines() if re.search(r'FATAL|AndroidRuntime|jellyfin|TrailerFrag|chromium|TRADUCTOR|Casa|Catalogo| E ',l))[-60000:])
