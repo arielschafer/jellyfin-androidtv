@@ -7,6 +7,7 @@ import android.view.ViewGroup
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
@@ -40,7 +41,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -52,6 +52,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -70,6 +71,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
@@ -92,11 +94,11 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import androidx.fragment.app.Fragment
+import androidx.fragment.compose.content
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.fragment.app.Fragment
-import androidx.fragment.compose.content
 import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
@@ -115,6 +117,7 @@ import org.jellyfin.androidtv.ui.base.Icon
 import org.jellyfin.androidtv.ui.base.JellyfinTheme
 import org.jellyfin.androidtv.ui.base.Text
 import org.jellyfin.androidtv.ui.base.button.Button
+import org.jellyfin.androidtv.ui.base.button.ButtonColors
 import org.jellyfin.androidtv.ui.base.button.ButtonDefaults
 import org.jellyfin.androidtv.ui.base.button.IconButton
 import org.jellyfin.androidtv.ui.navigation.Destinations
@@ -149,6 +152,8 @@ private const val ESPERA_PREVIA = 900L
 // Fast at first, with a long slow end
 private val FRENADO = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 private const val VER_MAS = "ver-mas"
+private const val MENU_CHICO = 0.87f
+private const val DURACION_MENU = 220
 private const val FOCUS_RETRY_DELAY = 120L
 private const val FOCO_FIRME = 8
 private const val RETRY_DELAY = 5_000L
@@ -188,6 +193,34 @@ fun rememberPosicionFija(posicion: Dp): BringIntoViewSpec {
 
 private fun BaseItemKind.sePuedeReproducir() = this == BaseItemKind.EPISODE || this == BaseItemKind.MOVIE
 
+/**
+ * The background and the text change slowly when the focus moves.
+ */
+@Composable
+private fun coloresMenu(activa: Boolean, conFoco: Boolean): ButtonColors {
+	val animacion = tween<Color>(DURACION_MENU, easing = LinearOutSlowInEasing)
+	val fondo by animateColorAsState(if (conFoco) Color.White else Color.White.copy(alpha = if (activa) 0.32f else 0f), animacion)
+	val texto by animateColorAsState(if (conFoco) CasaColores.fondo else if (activa) Color.White else Color(0xFFDEDAF0), animacion)
+	return ButtonDefaults.colors(containerColor = fondo, contentColor = texto, focusedContainerColor = fondo, focusedContentColor = texto)
+}
+
+@Composable
+private fun BotonMenu(texto: String, onClick: () -> Unit, modifier: Modifier = Modifier, activa: Boolean = false) {
+	var conFoco by remember { mutableStateOf(false) }
+	Button(
+		onClick = onClick,
+		colors = coloresMenu(activa, conFoco),
+		shape = CircleShape,
+		modifier = modifier.onFocusChanged { conFoco = it.hasFocus },
+	) { Text(texto, fontWeight = FontWeight.Bold, maxLines = 1) }
+}
+
+@Composable
+private fun IconoMenu(onClick: () -> Unit, modifier: Modifier = Modifier, activa: Boolean = false, content: @Composable () -> Unit) {
+	var conFoco by remember { mutableStateOf(false) }
+	IconButton(onClick = onClick, colors = coloresMenu(activa, conFoco), modifier = modifier.onFocusChanged { conFoco = it.hasFocus }) { content() }
+}
+
 @Composable
 fun CineMenu(activa: Seccion, modifier: Modifier = Modifier, focusRequester: FocusRequester = remember { FocusRequester() }) {
 	val navigation = koinInject<NavigationRepository>()
@@ -198,17 +231,19 @@ fun CineMenu(activa: Seccion, modifier: Modifier = Modifier, focusRequester: Foc
 	val playback = koinInject<PlaybackHelper>()
 	val scope = rememberCoroutineScope()
 	var eligiendo by remember { mutableStateOf(false) }
-	val colores = ButtonDefaults.colors(
-		containerColor = Color.Transparent,
-		contentColor = Color(0xFFDEDAF0),
-		focusedContainerColor = Color.White,
-		focusedContentColor = CasaColores.fondo,
-	)
-	val coloresActiva = colores.copy(containerColor = Color.White.copy(alpha = 0.22f), contentColor = Color.White)
+	// The whole menu grows while it has the focus
+	var conFoco by remember { mutableStateOf(false) }
+	val escala = animateFloatAsState(if (conFoco) 1f else MENU_CHICO, tween(DURACION_MENU, easing = FRENADO))
+	fun Modifier.crecer(origen: Float) = graphicsLayer {
+		scaleX = escala.value
+		scaleY = escala.value
+		transformOrigin = TransformOrigin(origen, 0.5f)
+	}
 
 	Row(
 		modifier = modifier
 			.fillMaxWidth()
+			.onFocusChanged { conFoco = it.hasFocus }
 			.padding(horizontal = MARGEN, vertical = 16.dp),
 		horizontalArrangement = Arrangement.SpaceBetween,
 		verticalAlignment = Alignment.CenterVertically,
@@ -219,9 +254,11 @@ fun CineMenu(activa: Seccion, modifier: Modifier = Modifier, focusRequester: Foc
 			fontSize = 16.sp,
 			fontWeight = FontWeight.Bold,
 			maxLines = 1,
+			modifier = Modifier.crecer(0f),
 		)
 		Row(
 			modifier = Modifier
+				.crecer(0.5f)
 				.focusProperties {
 					// Always start at the current section, except when coming from the icons
 					onEnter = { if (requestedFocusDirection != FocusDirection.Left) focusRequester.requestFocus() }
@@ -231,7 +268,6 @@ fun CineMenu(activa: Seccion, modifier: Modifier = Modifier, focusRequester: Foc
 			verticalAlignment = Alignment.CenterVertically,
 		) {
 			Seccion.entries.forEach { seccion ->
-				val color = if (seccion == activa) coloresActiva else colores
 				val requester = if (seccion == activa) Modifier.focusRequester(focusRequester) else Modifier
 				val abrir = {
 					if (seccion != activa) {
@@ -241,29 +277,24 @@ fun CineMenu(activa: Seccion, modifier: Modifier = Modifier, focusRequester: Foc
 					}
 				}
 				if (seccion == Seccion.BUSCAR) {
-					IconButton(onClick = abrir, colors = color, modifier = requester) {
+					IconoMenu(onClick = abrir, activa = seccion == activa, modifier = requester) {
 						Icon(painterResource(R.drawable.ic_search), contentDescription = seccion.texto)
 					}
 				} else {
-					Button(onClick = abrir, colors = color, shape = CircleShape, modifier = requester) {
-						Text(seccion.texto, fontWeight = FontWeight.Bold, maxLines = 1)
-					}
+					BotonMenu(seccion.texto, onClick = abrir, activa = seccion == activa, modifier = requester)
 				}
 			}
-			Button(
-				onClick = {
-					if (casa.conectada.value) mostrarPanelCasa(context, casa)
-					else ajustes.show()
-				},
-				colors = colores,
-				shape = CircleShape,
-			) { Text("Casa", fontWeight = FontWeight.Bold, maxLines = 1) }
+			BotonMenu("Casa", onClick = {
+				if (casa.conectada.value) mostrarPanelCasa(context, casa)
+				else ajustes.show()
+			})
 		}
 		Row(
+			modifier = Modifier.crecer(1f),
 			horizontalArrangement = Arrangement.spacedBy(6.dp),
 			verticalAlignment = Alignment.CenterVertically,
 		) {
-			IconButton(
+			IconoMenu(
 				onClick = {
 					if (!eligiendo) {
 						eligiendo = true
@@ -278,11 +309,10 @@ fun CineMenu(activa: Seccion, modifier: Modifier = Modifier, focusRequester: Foc
 						}
 					}
 				},
-				colors = colores,
 			) {
 				Icon(painterResource(R.drawable.ic_shuffle), contentDescription = "Sorprendeme")
 			}
-			IconButton(
+			IconoMenu(
 				onClick = {
 					Toast.makeText(context, "Actualizando el catálogo…", Toast.LENGTH_SHORT).show()
 					scope.launch {
@@ -290,11 +320,10 @@ fun CineMenu(activa: Seccion, modifier: Modifier = Modifier, focusRequester: Foc
 						catalogo.recargar(todo = true)
 					}
 				},
-				colors = colores,
 			) {
 				Icon(painterResource(R.drawable.ic_loop), contentDescription = "Actualizar el catálogo")
 			}
-			IconButton(onClick = { ajustes.show() }, colors = colores) {
+			IconoMenu(onClick = { ajustes.show() }) {
 				Icon(painterResource(R.drawable.ic_settings), contentDescription = "Ajustes")
 			}
 			ToolbarClock()
