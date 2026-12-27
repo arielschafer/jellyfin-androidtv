@@ -125,6 +125,9 @@ import org.jellyfin.androidtv.ui.navigation.NavigationRepository
 import org.jellyfin.androidtv.ui.settings.compat.SettingsViewModel
 import org.jellyfin.androidtv.ui.shared.toolbar.ToolbarClock
 import org.jellyfin.androidtv.util.PlaybackHelper
+import org.jellyfin.androidtv.util.apiclient.getUrl
+import org.jellyfin.androidtv.util.apiclient.primaryImage
+import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.CollectionType
 import org.koin.compose.koinInject
@@ -323,6 +326,14 @@ fun CineMenu(activa: Seccion, modifier: Modifier = Modifier, focusRequester: Foc
 				},
 			) {
 				Icon(painterResource(R.drawable.ic_loop), contentDescription = "Actualizar el catálogo")
+			}
+			val usuario by koinInject<UserRepository>().currentUser.collectAsState()
+			usuario?.let { actual ->
+				val perfiles = koinInject<Perfiles>()
+				val api = koinInject<ApiClient>()
+				IconoMenu(onClick = perfiles::elegir) {
+					AvatarPerfil(actual.name.orEmpty(), actual.primaryImage?.getUrl(api), 20.dp, 5.dp)
+				}
 			}
 			IconoMenu(onClick = { ajustes.show() }) {
 				Icon(painterResource(R.drawable.ic_settings), contentDescription = "Ajustes")

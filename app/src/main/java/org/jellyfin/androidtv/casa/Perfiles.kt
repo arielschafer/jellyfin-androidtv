@@ -1,0 +1,281 @@
+package org.jellyfin.androidtv.casa
+
+import android.app.Activity
+import android.widget.Toast
+import androidx.activity.compose.LocalActivity
+import androidx.annotation.DrawableRes
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil3.compose.AsyncImage
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.last
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.jellyfin.androidtv.R
+import org.jellyfin.androidtv.auth.model.AuthenticatedState
+import org.jellyfin.androidtv.auth.model.AutomaticAuthenticateMethod
+import org.jellyfin.androidtv.auth.model.CredentialAuthenticateMethod
+import org.jellyfin.androidtv.auth.model.LoginState
+import org.jellyfin.androidtv.auth.model.ServerUnavailableState
+import org.jellyfin.androidtv.auth.model.User
+import org.jellyfin.androidtv.auth.repository.AuthenticationRepository
+import org.jellyfin.androidtv.auth.repository.ServerRepository
+import org.jellyfin.androidtv.auth.repository.ServerUserRepository
+import org.jellyfin.androidtv.auth.repository.SessionRepository
+import org.jellyfin.androidtv.auth.repository.UserRepository
+import org.jellyfin.androidtv.ui.base.Icon
+import org.jellyfin.androidtv.ui.base.Text
+import org.jellyfin.androidtv.ui.base.dialog.DialogBase
+import org.jellyfin.androidtv.ui.navigation.ActivityDestinations
+import org.jellyfin.androidtv.ui.playback.MediaManager
+import org.jellyfin.androidtv.util.sdk.toPublicUser
+import org.jellyfin.sdk.api.client.ApiClient
+import org.jellyfin.sdk.api.client.extensions.userApi
+import org.koin.compose.koinInject
+import java.util.UUID
+
+private const val AUSENCIA_MS = 4 * 60 * 60_000L
+private val ANCHO_PERFIL = 116.dp
+private val COLORES_PERFIL = listOf(Color(0xFF8E5BFF), Color(0xFF00A4DC), Color(0xFFE0567A), Color(0xFF2FA36B), Color(0xFFD98A2B), Color(0xFF5566E0))
+
+data class Perfil(val usuario: User, val imagen: String?, val pideClave: Boolean)
+
+/**
+ * Every profile is a user of Jellyfin, so what was watched and "Mi lista" are stored by the server. The things that are only
+ * stored on this device are separated here.
+ */
+class Perfiles(
+	private val api: ApiClient,
+	private val sesiones: SessionRepository,
+	private val servidores: ServerRepository,
+	private val usuarios: ServerUserRepository,
+	private val acceso: AuthenticationRepository,
+	private val casa: CasaApi,
+	private val gustos: Gustos,
+	private val catalogo: Catalogo,
+	private val fichas: Fichas,
+	private val musica: MediaManager,
+) {
+	private val _eligiendo = MutableStateFlow(casa.preguntarPerfil && casa.hayPerfiles)
+
+	/**
+	 * The question is visible.
+	 */
+	val eligiendo = _eligiendo.asStateFlow()
+	private var aplicado: UUID? = null
+	private var salida = 0L
+
+	fun elegir() {
+		_eligiendo.value = true
+	}
+
+	fun cerrar() {
+		_eligiendo.value = false
+	}
+
+	fun alSalir() {
+		salida = System.currentTimeMillis()
+	}
+
+	/**
+	 * The device is almost never turned off, so ask again when nobody used the app for hours.
+	 */
+	fun alVolver() {
+		if (salida > 0 && System.currentTimeMillis() - salida > AUSENCIA_MS && casa.preguntarPerfil && casa.hayPerfiles) elegir()
+		salida = 0L
+	}
+
+	/**
+	 * Use the data of a user. Called before the first screen is shown.
+	 */
+	suspend fun aplicar(usuario: UUID) {
+		if (aplicado == usuario) return
+		val cambio = aplicado != null
+		aplicado = usuario
+		casa.usarPerfil(usuario.toString())
+		gustos.usarPerfil(casa.sufijoPerfil)
+		if (cambio) {
+			catalogo.cambiarPerfil()
+			fichas.olvidar()
+		}
+	}
+
+	suspend fun lista(): List<Perfil> {
+		val servidor = servidores.currentServer.value ?: return emptyList()
+		val guardados = usuarios.getStoredServerUsers(servidor)
+		val publicos = intentar { withContext(Dispatchers.IO) { api.userApi.getPublicUsers().content } }.getOrNull().orEmpty()
+		val claves = publicos.associate { it.id to it.hasPassword }
+		return (guardados + publicos.mapNotNull { it.toPublicUser() })
+			.distinctBy { it.id }
+			.sortedBy { it.name.lowercase() }
+			.map { Perfil(it, acceso.getUserImageUrl(servidor, it), it.accessToken == null && claves[it.id] != false) }
+			.also { casa.hayPerfiles = it.size > 1 }
+	}
+
+	/**
+	 * Returns a message when it isn't possible to change.
+	 */
+	suspend fun cambiar(perfil: Perfil, activity: Activity): String? {
+		val servidor = servidores.currentServer.value ?: return "Servidor no disponible"
+		var estado: LoginState? = null
+		if (perfil.usuario.accessToken != null) estado = intentar { acceso.authenticate(servidor, AutomaticAuthenticateMethod(perfil.usuario)).last() }.getOrNull()
+		else if (!perfil.pideClave) estado = intentar { acceso.authenticate(servidor, CredentialAuthenticateMethod(perfil.usuario.name)).last() }.getOrNull()
+
+		if (estado == ServerUnavailableState) return "Servidor no disponible"
+		// The normal screen asks for the password
+		if (estado != AuthenticatedState) sesiones.destroyCurrentSession()
+		abrir(activity)
+		return null
+	}
+
+	fun agregar(activity: Activity) {
+		sesiones.destroyCurrentSession()
+		abrir(activity)
+	}
+
+	private fun abrir(activity: Activity) {
+		musica.clearAudioQueue()
+		cerrar()
+		activity.startActivity(ActivityDestinations.startup(activity))
+		activity.finishAfterTransition()
+	}
+}
+
+@Composable
+fun AvatarPerfil(nombre: String, imagen: String?, tamano: Dp, forma: Dp, modifier: Modifier = Modifier) {
+	val color = COLORES_PERFIL[Math.floorMod(nombre.hashCode(), COLORES_PERFIL.size)]
+	Box(modifier.size(tamano).clip(RoundedCornerShape(forma)).background(color), contentAlignment = Alignment.Center) {
+		Text(nombre.take(1).uppercase(), color = Color.White, fontSize = (tamano.value * 0.45f).sp, fontWeight = FontWeight.Bold)
+		if (imagen != null) AsyncImage(model = imagen, contentDescription = nombre, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+	}
+}
+
+/**
+ * Asks who is watching.
+ */
+@Composable
+fun PreguntaPerfil(lista: Boolean) {
+	val perfiles = koinInject<Perfiles>()
+	val eligiendo by perfiles.eligiendo.collectAsState()
+
+	DialogBase(
+		visible = lista && eligiendo,
+		onDismissRequest = perfiles::cerrar,
+		scrimColor = CasaColores.fondo,
+	) {
+		val usuario by koinInject<UserRepository>().currentUser.collectAsState()
+		val activity = LocalActivity.current
+		val scope = rememberCoroutineScope()
+		val foco = remember { FocusRequester() }
+		var opciones by remember { mutableStateOf<List<Perfil>?>(null) }
+		var cambiando by remember { mutableStateOf(false) }
+
+		LaunchedEffect(Unit) { opciones = perfiles.lista() }
+		val visibles = opciones ?: return@DialogBase
+		val inicial = visibles.firstOrNull { it.usuario.id == usuario?.id } ?: visibles.firstOrNull()
+		LaunchedEffect(Unit) { runCatching { foco.requestFocus() } }
+
+		Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(34.dp)) {
+			Text("¿Quién está mirando?", color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.Bold)
+			LazyRow(horizontalArrangement = Arrangement.spacedBy(18.dp), contentPadding = PaddingValues(horizontal = 48.dp, vertical = 12.dp)) {
+				items(visibles, key = { it.usuario.id }) { perfil ->
+					Opcion(
+						nombre = perfil.usuario.name,
+						modifier = if (perfil == inicial) Modifier.focusRequester(foco) else Modifier,
+						onClick = {
+							if (perfil.usuario.id == usuario?.id) perfiles.cerrar()
+							else if (!cambiando && activity != null) {
+								cambiando = true
+								scope.launch {
+									perfiles.cambiar(perfil, activity)?.let { Toast.makeText(activity, it, Toast.LENGTH_LONG).show() }
+									cambiando = false
+								}
+							}
+						},
+					) { AvatarPerfil(perfil.usuario.name, perfil.imagen, ANCHO_PERFIL, 10.dp) }
+				}
+				item(key = "agregar") {
+					Opcion("Agregar perfil", onClick = { if (!cambiando && activity != null) perfiles.agregar(activity) }) { Cuadro(R.drawable.ic_add) }
+				}
+			}
+			Text(if (cambiando) "Cambiando de perfil…" else " ", color = CasaColores.textoSuave, fontSize = 14.sp)
+		}
+	}
+}
+
+@Composable
+private fun Cuadro(@DrawableRes icono: Int) = Box(
+	Modifier.size(ANCHO_PERFIL).clip(RoundedCornerShape(10.dp)).background(CasaColores.control),
+	contentAlignment = Alignment.Center,
+) {
+	Icon(painterResource(icono), contentDescription = null, tint = CasaColores.textoSuave, modifier = Modifier.size(44.dp))
+}
+
+@Composable
+private fun Opcion(nombre: String, modifier: Modifier = Modifier, onClick: () -> Unit, imagen: @Composable () -> Unit) {
+	val interaccion = remember { MutableInteractionSource() }
+	val conFoco by interaccion.collectIsFocusedAsState()
+	val escala by animateFloatAsState(if (conFoco) 1.08f else 1f, tween(180), label = "Perfil")
+	Column(
+		modifier
+			.width(ANCHO_PERFIL + 12.dp)
+			.graphicsLayer {
+				scaleX = escala
+				scaleY = escala
+			}
+			.clickable(interactionSource = interaccion, indication = null, onClick = onClick),
+		horizontalAlignment = Alignment.CenterHorizontally,
+		verticalArrangement = Arrangement.spacedBy(10.dp),
+	) {
+		Box(Modifier.border(3.dp, if (conFoco) Color.White else Color.Transparent, RoundedCornerShape(15.dp))) {
+			Box(Modifier.size(ANCHO_PERFIL + 12.dp), contentAlignment = Alignment.Center) { imagen() }
+		}
+		Text(
+			nombre,
+			color = if (conFoco) Color.White else CasaColores.textoSuave,
+			fontSize = 15.sp,
+			fontWeight = if (conFoco) FontWeight.Bold else FontWeight.Normal,
+			maxLines = 1,
+			overflow = TextOverflow.Ellipsis,
+		)
+	}
+}

@@ -306,6 +306,15 @@ class Catalogo(
 
 	fun ultimas(seccion: Seccion) = ultimas[seccion].orEmpty()
 
+	suspend fun cambiarPerfil() {
+		busquedas.clear()
+		ultimoFoco.clear()
+		biblioteca = emptyMap()
+		etiquetas = emptyMap()
+		olvidar()
+		_version.value++
+	}
+
 	suspend fun olvidar() = mutex.withLock {
 		filasPlataformas.clear()
 		esperas.clear()

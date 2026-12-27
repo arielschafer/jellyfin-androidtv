@@ -150,6 +150,20 @@ fun CasaAjustes() {
 			)
 		}
 
+		item { ListSection(headingContent = { Text("Perfiles") }) }
+		item {
+			var preguntar by remember { mutableStateOf(casa.preguntarPerfil) }
+			ListButton(
+				headingContent = { Text("Preguntar quién está mirando") },
+				captionContent = { Text("Al abrir la aplicación o después de 4 horas sin uso") },
+				trailingContent = { Checkbox(checked = preguntar) },
+				onClick = {
+					preguntar = !preguntar
+					casa.preguntarPerfil = preguntar
+				},
+			)
+		}
+
 		item { ListSection(headingContent = { Text("Salvapantallas") }) }
 		item {
 			var adelantos by remember { mutableStateOf(casa.adelantos) }
