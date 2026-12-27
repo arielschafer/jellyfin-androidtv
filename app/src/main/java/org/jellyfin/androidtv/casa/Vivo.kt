@@ -326,7 +326,7 @@ class VivoFragment : Fragment() {
 
 		override fun onPlayerError(error: PlaybackException) {
 			Timber.w(error, "Unable to play unfinished download")
-			context?.let { Toast.makeText(it, "No se puede seguir por ahora. Probá de nuevo en unos minutos", Toast.LENGTH_LONG).show() }
+			context?.let { Toast.makeText(it, "Reproducción no disponible. Intente nuevamente en unos minutos", Toast.LENGTH_LONG).show() }
 			cerrar()
 		}
 	}
@@ -412,7 +412,7 @@ class VivoFragment : Fragment() {
 			?.let { withContext(Dispatchers.Default) { SubtituloPropio.leer(it) } }
 			?.takeUnless { it.vacio }
 		if (subtitulo == null) {
-			if (avisar) aviso(respuesta?.texto("mensaje") ?: "No encontré subtítulos")
+			if (avisar) aviso(respuesta?.texto("mensaje") ?: "No se encontraron subtítulos")
 			return@launch
 		}
 		encontrado = subtitulo
@@ -422,7 +422,7 @@ class VivoFragment : Fragment() {
 		if (tocado) return@launch
 		if (!distinto || opcion == Opcion.Ninguno) {
 			usar(Opcion.Encontrado)
-			aviso(if (distinto) "Subtítulo de Subdivx para otra versión. Si está corrido, ajustalo en Audio y subtítulos" else "Subtítulo de Subdivx")
+			aviso(if (distinto) "Subtítulo de Subdivx para otra versión. Se puede sincronizar en Audio y subtítulos" else "Subtítulo de Subdivx")
 		}
 	}
 
@@ -493,9 +493,9 @@ class VivoFragment : Fragment() {
 			if (opcion == Opcion.Encontrado) add(Columna(
 				tituloSincronizar(desfase),
 				listOf(
-					Renglon("Mostrar antes") { desfase -= AJUSTE },
-					Renglon("Mostrar después") { desfase += AJUSTE },
-					Renglon("Volver a cero") { desfase = 0L },
+					Renglon("Adelantar 0,5 s") { desfase -= AJUSTE },
+					Renglon("Retrasar 0,5 s") { desfase += AJUSTE },
+					Renglon("Restablecer") { desfase = 0L },
 				),
 			))
 		}
@@ -578,7 +578,7 @@ class VivoFragment : Fragment() {
 		val limite = if (disponible >= 1f) total - 1_000 else (total * disponible).toLong() - MARGEN_FINAL
 		val destino = actual.currentPosition + cambio
 		if (cambio > 0 && destino > limite) {
-			Toast.makeText(requireContext(), "Esa parte todavía no bajó", Toast.LENGTH_SHORT).show()
+			Toast.makeText(requireContext(), "Contenido aún no descargado", Toast.LENGTH_SHORT).show()
 			return
 		}
 		actual.seekTo(destino.coerceAtLeast(0L))
@@ -671,7 +671,7 @@ class VivoFragment : Fragment() {
 			verticalArrangement = Arrangement.spacedBy(14.dp),
 		) {
 			CircularProgressIndicator(Modifier.size(40.dp), color = CasaColores.violeta)
-			Text("Esperando que baje…", color = Color.White, fontSize = 15.sp)
+			Text("Cargando contenido…", color = Color.White, fontSize = 15.sp)
 		}
 		AnimatedVisibility((controles || pausado) && !menu.abierto, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.BottomCenter)) {
 			Column(

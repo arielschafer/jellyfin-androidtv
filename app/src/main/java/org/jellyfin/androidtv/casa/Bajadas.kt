@@ -102,7 +102,7 @@ fun bajadas(datos: JsonObject): List<Bajada> = datos.lista("lista").groupBy { it
 		detalle = when {
 			temporada == null -> "Película"
 			partes.size == 1 -> listOfNotNull("T$temporada:E${episodios.firstOrNull() ?: "?"}", una.texto("capitulo")).joinToString("  ")
-			else -> "Temporada $temporada, capítulos ${episodios.firstOrNull()} a ${episodios.lastOrNull()}"
+			else -> "Temporada $temporada, episodios ${episodios.firstOrNull()} a ${episodios.lastOrNull()}"
 		},
 		afiche = una.texto("afiche"),
 		total = partes.sumOf { it.texto("total")?.toDoubleOrNull() ?: 0.0 },

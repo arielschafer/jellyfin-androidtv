@@ -19,9 +19,9 @@ import androidx.media3.ui.SubtitleView
 import org.jellyfin.androidtv.preference.UserPreferences
 import org.jellyfin.androidtv.ui.base.Text
 
-private val TAMANOS = listOf("Chico" to 18f, "Normal" to 24f, "Grande" to 30f, "Muy grande" to 36f, "Enorme" to 44f)
+private val TAMANOS = listOf("Pequeño" to 18f, "Normal" to 24f, "Grande" to 30f, "Muy grande" to 36f, "Extra grande" to 44f)
 private val COLORES = listOf("Blanco" to 0xFFFFFFFF, "Amarillo" to 0xFFFFE14D, "Celeste" to 0xFF9BE3FF, "Verde" to 0xFFA8F0A0, "Gris" to 0xFFC8C8C8)
-private val FONDOS = listOf("Sin fondo" to 0x00FFFFFFL, "Negro suave" to 0x99000000, "Negro" to 0xFF000000)
+private val FONDOS = listOf("Sin fondo" to 0x00FFFFFFL, "Negro translúcido" to 0x99000000, "Negro" to 0xFF000000)
 
 /**
  * The options for how subtitles look, used by all players.
@@ -76,7 +76,7 @@ fun MuestraSubtitulo(preferences: UserPreferences) = Box(
 		.padding(horizontal = 6.dp)
 ) {
 	Text(
-		"Así se van a ver los subtítulos",
+		"Vista previa de los subtítulos",
 		color = androidx.compose.ui.graphics.Color(preferences[UserPreferences.subtitlesTextColor].toInt()),
 		fontSize = preferences[UserPreferences.subtitlesTextSize].sp,
 		style = TextStyle(shadow = Shadow(androidx.compose.ui.graphics.Color.Black, Offset(2f, 2f), 4f)),

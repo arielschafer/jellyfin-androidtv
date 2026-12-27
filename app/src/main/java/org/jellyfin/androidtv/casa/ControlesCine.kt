@@ -109,6 +109,7 @@ private const val FINAL_SIN_DATOS = 25_000L
 private const val FINAL_MARGEN = 5_000L
 private const val DURACION_MINIMA = 300_000L
 private const val AJUSTE = 500L
+private const val ESPERA_NOCHE = 15_000L
 private const val PARTE_VISTA = 0.92f
 private const val SUBIR_SUBTITULOS = 0.24f
 private val HORA_TERMINA = DateTimeFormatter.ofPattern("HH:mm")
@@ -126,7 +127,7 @@ class ControlesCine(private val fragment: CustomPlaybackOverlayFragment, contene
 		INICIO("Reiniciar", R.drawable.ic_loop, true),
 		LUCES("Luces", R.drawable.ic_lightbulb, true),
 		CASA("Casa", R.drawable.ic_house, true),
-		DORMIR("Dormir", R.drawable.ic_time, true),
+		DORMIR("Temporizador de apagado", R.drawable.ic_time, true),
 		MAS("Más", R.drawable.ic_settings, true),
 	}
 
@@ -175,6 +176,10 @@ class ControlesCine(private val fragment: CustomPlaybackOverlayFragment, contene
 
 	// The next video was requested, but it is not loaded yet
 	private var cambiando = false
+
+	// To ask at night if the tv has to be turned off
+	private var reproducido = 0L
+	private var preguntado: UUID? = null
 	private val terminados = mutableListOf<BaseItemDto>()
 	private val alTerminar by inject<Terminados>()
 
@@ -234,10 +239,33 @@ class ControlesCine(private val fragment: CustomPlaybackOverlayFragment, contene
 	}
 
 	private fun revisarDormir(actual: PlaybackController) {
-		if (Dormir.hayQueAvisar()) aviso("La tele se apaga en un minuto. Lo podés cambiar en Dormir")
+		if (Dormir.hayQueAvisar()) aviso("El dispositivo se apagará en 1 minuto. Se puede modificar en Temporizador de apagado")
 		if (!Dormir.vencido) return
 		dormir()
 		actual.endPlayback(true)
+	}
+
+	// Wait a bit because the lights can be asked first
+	private fun revisarNoche() {
+		val actual = item ?: return
+		val listo = actual.type == BaseItemKind.EPISODE && casa.conectada.value && duracion > DURACION_MINIMA && !pausado && buscando == null && !menu.abierto
+		if (!listo || preguntado == actual.id || !fragment.isResumed || fragment.view?.hasWindowFocus() != true) return
+		reproducido += REFRESCO_CONTROLES
+		if (reproducido < ESPERA_NOCHE) return
+		preguntado = actual.id
+		if (!Dormir.convienePreguntar) return
+		val context = fragment.context ?: return
+		dialogo?.dismiss()
+		dialogo = mostrarPregunta(
+			context = context,
+			icono = R.drawable.ic_time,
+			titulo = "¿Apagar el televisor al finalizar?",
+			detalle = "Se apagará con las luces cuando termine este episodio",
+			opciones = listOf(
+				"Sí, apagar" to { Dormir.elegir(Dormir.Modo.AL_TERMINAR) },
+				"No por esta noche" to { Dormir.rechazar() },
+			),
+		)
 	}
 
 	// The end is not always reached, so the credits are enough
@@ -259,6 +287,7 @@ class ControlesCine(private val fragment: CustomPlaybackOverlayFragment, contene
 			cuenta = 0L
 			buscando = null
 			subtituloRapido = null
+			reproducido = 0L
 			omitible = null
 			menu.cerrar()
 			boton = null
@@ -288,6 +317,7 @@ class ControlesCine(private val fragment: CustomPlaybackOverlayFragment, contene
 		actualizarSegmento()
 		actualizarSiguiente(actual)
 		revisarTerminado()
+		revisarNoche()
 		revisarDormir(actual)
 		if (boton != null && boton !in botones()) boton = null
 
@@ -584,9 +614,9 @@ class ControlesCine(private val fragment: CustomPlaybackOverlayFragment, contene
 	private fun nombreSubtitulo(stream: MediaStream): String {
 		val idioma = nombreIdioma(stream.language)
 		val titulo = when {
-			stream.isForced -> "solo carteles"
+			stream.isForced -> "forzados"
 			!stream.title.isNullOrBlank() && !stream.title.equals(idioma, ignoreCase = true) -> stream.title
-			stream.isHearingImpaired -> "para sordos"
+			stream.isHearingImpaired -> "para personas sordas"
 			else -> null
 		}
 		return listOfNotNull(idioma, titulo?.let { if (idioma != null) "($it)" else it }).joinToString(" ")
@@ -605,7 +635,7 @@ class ControlesCine(private val fragment: CustomPlaybackOverlayFragment, contene
 				add(Renglon("Desactivados", elegido == -1) { actual.setSubtitleIndex(-1) })
 				for (stream in castellano + otros) add(Renglon(nombreSubtitulo(stream), stream.index == elegido) { actual.setSubtitleIndex(stream.index) })
 				add(Renglon("Tamaño y color…") { abrirEstilo() })
-				if (casa.conectada.value) add(Renglon("Buscar otro en español…") { abrirDialogo { mostrarSubtitulos(context, casa, actual) } })
+				if (casa.conectada.value) add(Renglon("Buscar subtítulos en español…") { abrirDialogo { mostrarSubtitulos(context, casa, actual) } })
 			}))
 			if (audios.isNotEmpty()) add(Columna(COLUMNA_AUDIO, audios.map { audio ->
 				Renglon(nombreAudio(audio), audio.index == actual.audioStreamIndex || audios.size == 1) {
@@ -618,9 +648,9 @@ class ControlesCine(private val fragment: CustomPlaybackOverlayFragment, contene
 					actual.storeSubtitleDelay(nuevo)
 				}
 				add(Columna(tituloSincronizar(actual.subtitleDelayMs), listOf(
-					Renglon("Mostrar antes") { ajustar(actual.subtitleDelayMs - AJUSTE) },
-					Renglon("Mostrar después") { ajustar(actual.subtitleDelayMs + AJUSTE) },
-					Renglon("Volver a cero") { ajustar(0L) },
+					Renglon("Adelantar 0,5 s") { ajustar(actual.subtitleDelayMs - AJUSTE) },
+					Renglon("Retrasar 0,5 s") { ajustar(actual.subtitleDelayMs + AJUSTE) },
+					Renglon("Restablecer") { ajustar(0L) },
 				)))
 			}
 		}
@@ -633,16 +663,16 @@ class ControlesCine(private val fragment: CustomPlaybackOverlayFragment, contene
 
 	private fun abrirDormir() {
 		columnas = {
-			listOf(Columna("Apagar la tele y las luces", Dormir.Modo.entries.map { modo ->
+			listOf(Columna("Apagado automático", Dormir.Modo.entries.map { modo ->
 				val texto = when {
 					modo != Dormir.Modo.AL_TERMINAR -> modo.texto
-					item?.type == BaseItemKind.EPISODE -> "Al terminar este capítulo"
-					else -> "Al terminar la película"
+					item?.type == BaseItemKind.EPISODE -> "Al finalizar este episodio"
+					else -> "Al finalizar la película"
 				}
 				Renglon(texto, Dormir.modo == modo) {
 					Dormir.elegir(modo)
 					menu.cerrar()
-					aviso(if (modo == Dormir.Modo.NO) "No se apaga sola" else "$texto se apaga la tele")
+					aviso(if (modo == Dormir.Modo.NO) "Apagado automático desactivado" else "Apagado automático: ${texto.replaceFirstChar { it.lowercase() }}")
 				}
 			}))
 		}
@@ -784,7 +814,7 @@ class ControlesCine(private val fragment: CustomPlaybackOverlayFragment, contene
 			Text("${reloj(lugar)} / ${reloj(duracion)}", color = Color.White, fontSize = 14.sp)
 			if (duracion > 0) {
 				val falta = ((duracion - lugar) / (controller?.playbackSpeed ?: 1f)).toLong()
-				Text("Termina a las ${LocalTime.now().plus(falta, ChronoUnit.MILLIS).format(HORA_TERMINA)}", color = CasaColores.textoSuave, fontSize = 14.sp)
+				Text("Finaliza a las ${LocalTime.now().plus(falta, ChronoUnit.MILLIS).format(HORA_TERMINA)}", color = CasaColores.textoSuave, fontSize = 14.sp)
 			}
 		}
 		Row(Modifier.padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -98,7 +98,7 @@ private enum class Filtro(val texto: String, val tipos: List<TipoTitulo>) {
 	// Only for libraries
 	NOMBRE("A a Z", TipoTitulo.entries),
 	RECIENTES("Recientes", TipoTitulo.entries),
-	SIN_VER("Sin ver", TipoTitulo.entries),
+	SIN_VER("No vistos", TipoTitulo.entries),
 }
 
 private val FILTROS_TIPO = listOf(Filtro.TODO, Filtro.SERIES, Filtro.PELICULAS)

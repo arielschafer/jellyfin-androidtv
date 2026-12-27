@@ -147,7 +147,7 @@ private val CATEGORIAS = GENEROS + listOf(
 	Genero("aventura", null, "12", listOf("aventur", "adventure")),
 	Genero("fantasía", "10765${Y}10759", "14", listOf("fantas")),
 	Genero("para la familia", "10751", "10751", listOf("famil")),
-	Genero("para los más chicos", "10762", "16${Y}10751", listOf("infantil", "kids")),
+	Genero("infantiles", "10762", "16${Y}10751", listOf("infantil", "kids")),
 	Genero("terror sobrenatural", null, "27${Y}14"),
 	Genero("thrillers psicológicos", null, "53${Y}9648"),
 	Genero("bélicas", "10768", "10752", listOf("bélic", "war")),
@@ -182,7 +182,7 @@ private const val DIAS_CAPITULO_NUEVO = 4L
  * What to look for when something is downloaded, no matter the language of the audio.
  */
 enum class Calidad(val texto: String, val codigo: String) {
-	AUTOMATICA("Automática: la mejor que haya", "auto"),
+	AUTOMATICA("Automática", "auto"),
 	CUATRO_K("4K", "4k"),
 	FULL_HD("1080p", "1080"),
 }
@@ -348,7 +348,7 @@ class Catalogo(
 	 */
 	suspend fun descargarCapitulo(tmdb: Int, temporada: Int, episodio: Int, calidad: Calidad) {
 		val respuesta = casa.script("cine_capitulo", JsonObject(datosCapitulo(tmdb, temporada, episodio, "pedir") + ("calidad" to JsonPrimitive(calidad.codigo))), timeout = 120_000)
-		if (!respuesta.booleano("ok")) throw CasaException(respuesta.texto("mensaje") ?: "No se pudo pedir")
+		if (!respuesta.booleano("ok")) throw CasaException(respuesta.texto("mensaje") ?: "No se pudo solicitar")
 	}
 
 	/**
@@ -413,9 +413,9 @@ class Catalogo(
 		if (estado != EstadoTitulo.PEDIDO || progreso != null || espera == null) return this
 		val nombre = "Temporada ${espera.temporada}"
 		return when {
-			espera.estrenada -> copy(detalle = "$nombre pedida, todavía no empezó a bajar")
-			espera.fecha != null -> copy(detalle = "$nombre: se baja sola el ${espera.fecha.enTexto()}", estado = EstadoTitulo.AGENDADO)
-			else -> copy(detalle = "$nombre: se baja sola cuando salga", estado = EstadoTitulo.AGENDADO)
+			espera.estrenada -> copy(detalle = "$nombre solicitada · En espera de descarga")
+			espera.fecha != null -> copy(detalle = "$nombre: descarga programada para el ${espera.fecha.enTexto()}", estado = EstadoTitulo.AGENDADO)
+			else -> copy(detalle = "$nombre: descarga automática al estreno", estado = EstadoTitulo.AGENDADO)
 		}
 	}
 
@@ -458,9 +458,9 @@ class Catalogo(
 			detalle = when {
 				progreso != null -> "Descargando, ${(progreso * 100).toInt()}%"
 				sinEstrenar && fecha == null -> "Sin fecha de estreno"
-				sinEstrenar && pedido -> "Se baja sola el ${fecha?.enTexto()}"
-				sinEstrenar -> "Estrena el ${fecha?.enTexto()}"
-				pedido -> "Pedida, todavía no empezó a bajar"
+				sinEstrenar && pedido -> "Descarga programada: ${fecha?.enTexto()}"
+				sinEstrenar -> "Estreno: ${fecha?.enTexto()}"
+				pedido -> "Solicitada · En espera de descarga"
 				else -> fecha?.year?.toString().orEmpty()
 			},
 			resumen = datos.texto("overview").orEmpty(),
@@ -506,7 +506,7 @@ class Catalogo(
 		val posicion = item.userData?.playbackPositionTicks ?: 0L
 		val duracion = item.runTimeTicks ?: 0L
 		val quedan = if (duracion > 0 && posicion > 0) ((duracion - posicion) / TICKS_PER_MINUTE).toInt().coerceAtLeast(1) else null
-		val quedanTexto = quedan?.let { if (it >= 60) "quedan ${it / 60} h ${it % 60} min" else "quedan $it min" }
+		val quedanTexto = quedan?.let { if (it >= 60) "${it / 60} h ${it % 60} min restantes" else "$it min restantes" }
 
 		return Titulo(
 			clave = tipo?.let { claveSeerr(it, item.tmdb()) } ?: item.id.toString(),
@@ -884,7 +884,7 @@ class Catalogo(
 		if (seccion == Seccion.MI_CINE) {
 			if (plataformas != null) {
 				val pedidos = pedidos()
-				agregar("pedidos", "Pedidos", pedidos)
+				agregar("pedidos", "Solicitudes", pedidos)
 			}
 			agregar(MIS_SERIES, "Mis series", propios.filter { it.tipo == TipoTitulo.SERIE }.take(MAX_FILA), verMas = true)
 			agregar(MIS_PELICULAS, "Mis películas", propios.filter { it.tipo == TipoTitulo.PELICULA }.take(MAX_FILA), verMas = true)

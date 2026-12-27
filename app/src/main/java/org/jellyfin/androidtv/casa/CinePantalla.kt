@@ -300,9 +300,9 @@ fun CineMenu(activa: Seccion, modifier: Modifier = Modifier, focusRequester: Foc
 						eligiendo = true
 						scope.launch {
 							val sorpresa = intentar { catalogo.sorpresa() }.getOrNull()
-							if (sorpresa == null) Toast.makeText(context, "No encontré nada para poner", Toast.LENGTH_SHORT).show()
+							if (sorpresa == null) Toast.makeText(context, "No hay contenido disponible", Toast.LENGTH_SHORT).show()
 							else {
-								Toast.makeText(context, "Hoy toca: ${sorpresa.first.nombre}", Toast.LENGTH_LONG).show()
+								Toast.makeText(context, "Reproduciendo: ${sorpresa.first.nombre}", Toast.LENGTH_LONG).show()
 								playback.retrieveAndPlay(sorpresa.second.id, false, context)
 							}
 							eligiendo = false
@@ -310,7 +310,7 @@ fun CineMenu(activa: Seccion, modifier: Modifier = Modifier, focusRequester: Foc
 					}
 				},
 			) {
-				Icon(painterResource(R.drawable.ic_shuffle), contentDescription = "Sorprendeme")
+				Icon(painterResource(R.drawable.ic_shuffle), contentDescription = "Reproducción aleatoria")
 			}
 			IconoMenu(
 				onClick = {
@@ -388,8 +388,8 @@ suspend fun pedirTitulo(context: Context, catalogo: Catalogo, titulo: Titulo, ca
 	val ok = resultado.getOrDefault(false)
 	val mensaje = when {
 		resultado.isFailure -> resultado.exceptionOrNull()?.mensajeCasa()
-		!ok -> "No se pudo pedir ${titulo.nombre}"
-		titulo.estado == EstadoTitulo.SIN_ESTRENAR -> "${titulo.nombre} se va a bajar cuando salga"
+		!ok -> "No se pudo solicitar ${titulo.nombre}"
+		titulo.estado == EstadoTitulo.SIN_ESTRENAR -> "${titulo.nombre}: descarga programada al estreno"
 		else -> "Descargando ${titulo.nombre}"
 	}
 	Toast.makeText(context, mensaje, Toast.LENGTH_LONG).show()
@@ -421,7 +421,7 @@ fun CinePantalla(seccion: Seccion) {
 				filas = catalogo.ultimas(seccion)
 			}
 			if (resultado.isSuccess) break
-			if (filas.isEmpty()) error = "No hay conexión con Jellyfin. Probando de nuevo…"
+			if (filas.isEmpty()) error = "Sin conexión con Jellyfin. Reintentando…"
 			delay(RETRY_DELAY)
 		}
 	}
@@ -431,7 +431,7 @@ fun CinePantalla(seccion: Seccion) {
 	LaunchedEffect(filas.firstOrNull()) {
 		val nuevos = filas.firstOrNull { it.clave == "seguir" }?.titulos.orEmpty().filter { it.etiqueta != null }.mapNotNull { it.item }
 		for (nuevo in gustos.sinAvisar(nuevos).take(2)) {
-			Toast.makeText(context, "Ya está el nuevo episodio de ${nuevo.seriesName}: T${nuevo.parentIndexNumber}: E${nuevo.indexNumber}", Toast.LENGTH_LONG).show()
+			Toast.makeText(context, "Nuevo episodio disponible: ${nuevo.seriesName}: T${nuevo.parentIndexNumber}: E${nuevo.indexNumber}", Toast.LENGTH_LONG).show()
 		}
 	}
 

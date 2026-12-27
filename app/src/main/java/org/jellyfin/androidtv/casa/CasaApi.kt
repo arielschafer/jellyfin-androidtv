@@ -34,7 +34,7 @@ class CasaException(message: String) : IOException(message)
 enum class ModoLuces(val texto: String) {
 	PREGUNTAR("Preguntar"),
 	SIEMPRE("Apagarlas siempre"),
-	NUNCA("No hacer nada"),
+	NUNCA("Sin cambios"),
 }
 
 /**
@@ -169,7 +169,7 @@ _conectada.value = true
 			put("password", clave)
 		}.toString().toByteArray())
 		val result = runCatching { Json.parseToJsonElement(login.texto).jsonObject }.getOrNull()
-		if (result?.texto("step_id") == "mfa") throw CasaException("Ese usuario pide un segundo código. Usar uno sin verificación en dos pasos")
+		if (result?.texto("step_id") == "mfa") throw CasaException("El usuario requiere verificación en dos pasos. Utilice uno sin esa opción")
 		if (result?.texto("type") != "create_entry") throw CasaException("Usuario o contraseña incorrectos")
 		val code = result.texto("result") ?: throw CasaException("Respuesta inesperada de Home Assistant")
 
@@ -207,8 +207,8 @@ _conectada.value = true
 	}
 
 	private suspend fun token(renew: Boolean = false): Pair<String, String> = mutex.withLock {
-		val base = url ?: throw CasaException("La app no está conectada con la casa")
-		val refresh = refreshToken ?: throw CasaException("La app no está conectada con la casa")
+		val base = url ?: throw CasaException("Sin conexión con Home Assistant")
+		val refresh = refreshToken ?: throw CasaException("Sin conexión con Home Assistant")
 
 		if (renew || accessToken == null || System.currentTimeMillis() > accessTokenExpires - TOKEN_MARGIN) {
 			val response = pedir(
@@ -216,7 +216,7 @@ _conectada.value = true
 				form("grant_type" to "refresh_token", "refresh_token" to refresh, "client_id" to "$base/"),
 				contentType = "application/x-www-form-urlencoded",
 			)
-			if (response.codigo != HttpURLConnection.HTTP_OK) throw CasaException("La sesión de la casa venció. Hay que volver a conectarla")
+			if (response.codigo != HttpURLConnection.HTTP_OK) throw CasaException("La sesión de Home Assistant expiró. Vuelva a iniciar sesión")
 			saveAccessToken(Json.parseToJsonElement(response.texto).jsonObject)
 		}
 
@@ -321,7 +321,7 @@ suspend fun <T> intentar(block: suspend () -> T): Result<T> = try {
 	Result.failure(err)
 }
 
-fun Throwable.mensajeCasa() = (this as? CasaException)?.message ?: "No hay conexión con la casa"
+fun Throwable.mensajeCasa() = (this as? CasaException)?.message ?: "Sin conexión con Home Assistant"
 
 private fun JsonElement?.primitivo() = (this as? JsonPrimitive)?.takeUnless { it is JsonNull }
 fun JsonObject.texto(key: String): String? = get(key).primitivo()?.contentOrNull?.takeIf { it.isNotBlank() }

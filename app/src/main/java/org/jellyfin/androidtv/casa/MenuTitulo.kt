@@ -56,10 +56,10 @@ private var ultimaCalidad: Calidad? = null
  */
 fun elegirCalidad(context: Context, nombre: String, onElegida: (Calidad) -> Unit) {
 	val opciones = listOf(Calidad.CUATRO_K, Calidad.FULL_HD, Calidad.AUTOMATICA).sortedByDescending { it == ultimaCalidad }
-	mostrarMenuTitulo(context, "¿En qué calidad bajo $nombre?", opciones.map { calidad ->
+	mostrarMenuTitulo(context, "Calidad de descarga: $nombre", opciones.map { calidad ->
 		calidad.texto to {
 			ultimaCalidad = calidad
 			onElegida(calidad)
 		}
-	}, aclaracion = "Siempre busca primero en latino y, si no hay, en inglés.")
+	}, aclaracion = "Prioridad de audio: español latino, luego inglés.")
 }

@@ -94,19 +94,19 @@ fun CasaAjustes() {
 		} else {
 			item {
 				ListButton(
-					headingContent = { Text("Probar") },
-					captionContent = { Text("Lee el panel de la habitación") },
+					headingContent = { Text("Probar conexión") },
+					captionContent = { Text("Verifica la conexión con el panel de la habitación") },
 					onClick = {
 						scope.launch {
 							estado = intentar { casa.panel() }.fold(
-								{ if (it.controles.isEmpty()) "No hay un panel para esa habitación" else "Funciona: ${it.nombre} ${it.temperatura}" },
+								{ if (it.controles.isEmpty()) "No hay un panel para esa habitación" else "Conexión correcta: ${it.nombre} ${it.temperatura}" },
 								{ it.mensajeCasa() },
 							)
 						}
 					},
 				)
 			}
-			item { ListSection(headingContent = { Text("¿En qué habitación está esta tele?") }) }
+			item { ListSection(headingContent = { Text("Habitación de este dispositivo") }) }
 			items(CasaApi.HABITACIONES.entries.toList()) { (clave, nombre) ->
 				ListButton(
 					headingContent = { Text(nombre) },
@@ -117,7 +117,7 @@ fun CasaAjustes() {
 						estado = null
 						scope.launch {
 							estado = intentar { casa.panel() }.fold(
-								{ if (it.controles.isEmpty()) "Todavía no hay un panel para $nombre" else "Funciona: ${it.nombre} ${it.temperatura}" },
+								{ if (it.controles.isEmpty()) "No hay un panel configurado para $nombre" else "Conexión correcta: ${it.nombre} ${it.temperatura}" },
 								{ it.mensajeCasa() },
 							)
 						}
@@ -126,7 +126,7 @@ fun CasaAjustes() {
 			}
 		}
 
-		item { ListSection(headingContent = { Text("Luces al empezar un video") }) }
+		item { ListSection(headingContent = { Text("Luces al iniciar la reproducción") }) }
 		items(ModoLuces.entries) { modo ->
 			ListButton(
 				headingContent = { Text(modo.texto) },
@@ -138,7 +138,7 @@ fun CasaAjustes() {
 			)
 		}
 
-		item { ListSection(headingContent = { Text("Adelanto en video al quedarse en una tarjeta") }) }
+		item { ListSection(headingContent = { Text("Vista previa en video al seleccionar un título") }) }
 		items(ModoPrevia.entries) { modo ->
 			ListButton(
 				headingContent = { Text(modo.texto) },
@@ -151,11 +151,11 @@ fun CasaAjustes() {
 		}
 
 		item { ListSection(headingContent = { Text("Pantalla de inicio") }) }
-		item { Campo("Nombre de la app", nombreApp, { nombreApp = it.take(LARGO_NOMBRE); casa.nombreApp = nombreApp }, KeyboardType.Text) }
+		item { Campo("Nombre de la aplicación", nombreApp, { nombreApp = it.take(LARGO_NOMBRE); casa.nombreApp = nombreApp }, KeyboardType.Text) }
 		item {
 			var sonido by remember { mutableStateOf(casa.sonidoInicio) }
 			ListButton(
-				headingContent = { Text("Sonido al abrir la app") },
+				headingContent = { Text("Sonido de inicio") },
 				trailingContent = { Checkbox(checked = sonido) },
 				onClick = {
 					sonido = !sonido
@@ -166,19 +166,19 @@ fun CasaAjustes() {
 		item {
 			ListButton(
 				headingContent = { Text("Actualizar catálogo") },
-				captionContent = { Text(actualizado ?: "Vuelve a pedir las series y películas de todas las filas") },
+				captionContent = { Text(actualizado ?: "Actualiza las series y películas de todas las secciones") },
 				onClick = {
 					scope.launch {
 						catalogo.olvidar()
-						actualizado = "Listo. Cambiá de sección para verlo"
+						actualizado = "Catálogo actualizado"
 					}
 				},
 			)
 		}
 		item {
 			ListButton(
-				headingContent = { Text("Usar el inicio nuevo") },
-				captionContent = { Text("Al desactivarlo vuelve el inicio de Jellyfin") },
+				headingContent = { Text("Usar la pantalla de inicio personalizada") },
+				captionContent = { Text("Al desactivarla se muestra la pantalla original de Jellyfin") },
 				trailingContent = { Checkbox(checked = inicioNuevo) },
 				onClick = {
 					inicioNuevo = !inicioNuevo

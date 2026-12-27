@@ -45,13 +45,11 @@ L_=lambda t:print('LOG '+t,re.findall(r'(?:TrailerFrag[^:]*: |CONSOLE|START u0).
 
 for i in range(3): k(U,w=.4)
 
-k(U,U,U,w=.5);k(D,w=1);shot('inicio',2);k(U,w=1);shot('menugrande',1);k(R,w=1);shot('menuseries',1);k(D,w=1)
-k(*[D]*3,w=1)
-sh('input keyevent --longpress DPAD_UP');time.sleep(2);k(D,w=1);k(*[D]*8,w=1.2);shot('disney',2)
+k(U,U,U,w=.5);k(D,w=1);shot('inicio',2);k(O);shot('noche',21);k(B,w=1);k(D,w=.6);shot('barra',.4);k(B,B,w=1);time.sleep(3)
+sh('input keyevent --longpress DPAD_UP');time.sleep(2);sh('input keyevent '+'DPAD_RIGHT '*4);k(O);shot('descargando',7);k(D,w=1);k(R,w=1);shot('descargando2',1);k(O);time.sleep(12);k(D,w=.5);shot('vivo',.5);sh('input keyevent CAPTIONS');shot('vivopanel',2);k(B,w=1);k(B,w=1);k(B,w=3);shot('fin',2)
+sh(f'am force-stop {PK}');sh(f'am start -a android.intent.action.MAIN -c android.intent.category.LEANBACK_LAUNCHER -n {PK}/org.jellyfin.androidtv.ui.startup.StartupActivity');time.sleep(24)
+k(*[D]*9,w=1.2);shot('disney',2)
 sh('input keyevent '+'DPAD_RIGHT '*26);time.sleep(2);k(O);shot('plat',10);k(D,D,w=1);shot('plat2',2);sh('input keyevent --longpress DPAD_UP');time.sleep(1);k(L,L,L,w=.6);shot('botonbuscar',1);k(O);shot('buscar',7)
-sh('input text the');shot('buscado',8);k(R,R,R,R,R,R,w=.5);shot('buscado2',2);k(B);shot('platvuelta',4);k(B,w=3);shot('inicio2',2)
-sh('input keyevent --longpress DPAD_UP');time.sleep(2);k(D,w=2);k(O);time.sleep(14);k(D,w=.6);shot('barra',.3);k(D,w=.6);shot('barra2',.3);k(R,R,w=.4);shot('barra3',.3);k(R,w=.4);shot('barra4',.3)
-k(L,w=.4);k(L,w=.4);k(L,w=.4);k(L,w=.4);sh('input keyevent CAPTIONS');shot('panelsub',2);k(D,D,D,w=.4);shot('panelsub2',1);k(R,w=.5);shot('panelsub3',1);k(B,w=1.5);shot('cerrado',1);k(B,B,w=1);k(B,w=2);shot('fuera',4);k(B,w=1)
-k(U,U,w=1);sh('input keyevent '+'DPAD_RIGHT '*4);k(O);shot('descargando',7);k(R,w=1);k(O);time.sleep(12);k(D,w=.5);shot('vivo',.5);sh('input keyevent CAPTIONS');shot('vivopanel',2);k(B,w=1);k(B,B,w=2);shot('fin',3)
+sh('input text the');shot('buscado',8);k(R,R,R,R,R,R,w=.5);shot('buscado2',2);k(O);shot('ficha',6);k(B);shot('vuelta',4);k(B,w=3);shot('platvuelta',2)
 print('LOG',re.findall(r'TRADUCTOR.*(?:largo|error).*',a('logcat','-d').decode(errors='replace'))[-40:],flush=True)
 open('salida/log.txt','w').write('\n'.join(l for l in a('logcat','-d').decode(errors='replace').splitlines() if re.search(r'FATAL|AndroidRuntime|jellyfin|TrailerFrag|chromium|TRADUCTOR|Casa|Catalogo| E ',l))[-60000:])

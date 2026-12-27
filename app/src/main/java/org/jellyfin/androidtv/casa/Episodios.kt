@@ -184,10 +184,10 @@ private fun EpisodiosContenido(ficha: Ficha, actualizar: () -> Unit) {
 
 	fun pedir(temporada: Temporada) {
 		if (temporada.pedida) {
-			Toast.makeText(context, if (temporada.sinEstrenar) "Se baja sola cuando salga" else "Ya está pedida, falta que empiece a bajar", Toast.LENGTH_SHORT).show()
+			Toast.makeText(context, if (temporada.sinEstrenar) "Descarga automática al estreno" else "Temporada solicitada · En espera de descarga", Toast.LENGTH_SHORT).show()
 			return
 		}
-		elegirCalidad(context, "la ${temporada.nombre.lowercase()}") { calidad ->
+		elegirCalidad(context, "${temporada.nombre.lowercase()}") { calidad ->
 			scope.launch {
 				pedirTemporada(context, catalogo, ficha, temporada.numero, temporada.sinEstrenar, calidad)
 				actualizar()
@@ -199,7 +199,7 @@ private fun EpisodiosContenido(ficha: Ficha, actualizar: () -> Unit) {
 		val tmdb = ficha.tmdb ?: return
 		val clave = temporada.numero to capitulo.numero
 		if (clave in pedidos) return
-		elegirCalidad(context, "el capítulo ${capitulo.numero}") { calidad ->
+		elegirCalidad(context, "episodio ${capitulo.numero}") { calidad ->
 			pedidos += clave
 			Toast.makeText(context, "Buscando T${temporada.numero}: E${capitulo.numero}…", Toast.LENGTH_SHORT).show()
 			scope.launch {
@@ -226,13 +226,13 @@ private fun EpisodiosContenido(ficha: Ficha, actualizar: () -> Unit) {
 			resumen = capitulo.resumen,
 			pie = when {
 				propio != null -> listOfNotNull(capitulo.minutos?.let { "$it min" }, "Visto".takeIf { capitulo.visto }).joinToString("  •  ")
-				vivo?.lista == true -> "Listo para ver  •  Descargando, ${((progreso ?: 0f) * 100).toInt()}%"
-				vivo?.minutos != null -> "Descargando, ${((progreso ?: 0f) * 100).toInt()}%, para ver en ${vivo.minutos} min"
+				vivo?.lista == true -> "Disponible para reproducir  •  Descargando, ${((progreso ?: 0f) * 100).toInt()}%"
+				vivo?.minutos != null -> "Descargando, ${((progreso ?: 0f) * 100).toInt()}%, disponible para reproducir en ${vivo.minutos} min"
 				descarga != null -> descarga.texto
 				vivo != null -> "Descargando, ${((progreso ?: 0f) * 100).toInt()}%"
-				capitulo.sinEstrenar -> capitulo.fecha?.let { "Estrena el ${it.enTexto()}" } ?: "Sin fecha de estreno"
-				buscando -> "Buscando para descargar"
-				temporada.pedida -> "Pedido, todavía no empezó a bajar"
+				capitulo.sinEstrenar -> capitulo.fecha?.let { "Estreno: ${it.enTexto()}" } ?: "Sin fecha de estreno"
+				buscando -> "Buscando fuentes de descarga"
+				temporada.pedida -> "Solicitado · En espera de descarga"
 				else -> "Descargar"
 			},
 			etiqueta = "T${temporada.numero}: E${capitulo.numero}",
@@ -252,8 +252,8 @@ private fun EpisodiosContenido(ficha: Ficha, actualizar: () -> Unit) {
 					vivo?.lista == true -> vivo.bajada.vivo?.let {
 						navigation.navigate(Destinations.vivo(it.url, ficha.titulo.nombre, "T${temporada.numero}:E${capitulo.numero}  ${capitulo.nombre}", vivo.bajada.origen))
 					}
-					vivo?.minutos != null -> Toast.makeText(context, "Vas a poder verlo en unos ${vivo.minutos} min", Toast.LENGTH_SHORT).show()
-					progreso != null -> Toast.makeText(context, descarga?.texto ?: "Todavía está bajando", Toast.LENGTH_SHORT).show()
+					vivo?.minutos != null -> Toast.makeText(context, "Disponible para reproducir en ${vivo.minutos} min", Toast.LENGTH_SHORT).show()
+					progreso != null -> Toast.makeText(context, descarga?.texto ?: "Descarga en curso", Toast.LENGTH_SHORT).show()
 					// Not released yet, it can only be downloaded together with its season
 					capitulo.sinEstrenar -> pedir(temporada)
 					else -> pedirCapitulo(temporada, capitulo)
@@ -343,7 +343,7 @@ private fun EpisodiosContenido(ficha: Ficha, actualizar: () -> Unit) {
 				itemsIndexed(opciones, key = { _, numero -> numero }) { _, numero ->
 					val opcion = ficha.temporadas.firstOrNull { it.numero == numero }
 					OpcionTemporada(
-						texto = opcion?.nombre ?: "Tráileres y más",
+						texto = opcion?.nombre ?: "Tráileres",
 						detalle = when {
 							opcion == null -> if (ficha.trailers.size == 1) "1 video" else "${ficha.trailers.size} videos"
 							opcion.sinEstrenar -> opcion.fecha?.enTexto() ?: "Sin fecha"
@@ -372,7 +372,7 @@ private fun EpisodiosContenido(ficha: Ficha, actualizar: () -> Unit) {
 			when {
 				entradas == null -> CircularProgressIndicator(Modifier.align(Alignment.Center).size(32.dp), color = CasaColores.violeta)
 				entradas.isEmpty() -> Text(
-					if (temporada?.sinEstrenar == true) "Todavía no hay episodios" else "No hay información de los episodios",
+					if (temporada?.sinEstrenar == true) "No hay episodios disponibles" else "No hay información de los episodios",
 					color = CasaColores.textoSuave,
 					fontSize = 15.sp,
 					modifier = Modifier.align(Alignment.Center),
