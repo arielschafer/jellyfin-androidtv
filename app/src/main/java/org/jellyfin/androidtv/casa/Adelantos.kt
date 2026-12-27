@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import coil3.compose.AsyncImage
+import java.time.LocalTime
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
@@ -56,6 +57,9 @@ private const val DURACION_VIDEO = 180_000L
 private const val ESPERA_COMIENZO = 15_000L
 private const val ESPERA_ERROR = 5_000L
 private const val MAX_VIDEOS = 3
+internal const val ANCHO_PAGINA = 1920
+private const val VOLUMEN = 60
+private val HORAS_SONIDO = 8..21
 
 // Not zero, a view that is never drawn could stop playing
 private const val ALFA_OCULTO = 0.01f
@@ -145,7 +149,7 @@ fun Adelantos(onCambio: (Titulo?) -> Unit, respaldo: @Composable () -> Unit) {
 		val alfa by animateFloatAsState(if (video) 1f else ALFA_OCULTO, tween(800), label = "Video")
 		if (adelanto.videos.isNotEmpty()) key(adelanto.titulo.clave) {
 			AndroidView(
-				factory = { context -> VideoAdelanto(context, adelanto.videos) { avisos.trySend(it) } },
+				factory = { context -> VideoAdelanto(context, adelanto.videos, casa.adelantosConSonido && LocalTime.now().hour in HORAS_SONIDO) { avisos.trySend(it) } },
 				onRelease = { it.liberar() },
 				modifier = Modifier.fillMaxSize().graphicsLayer { alpha = alfa },
 			)
@@ -174,10 +178,10 @@ fun Adelantos(onCambio: (Titulo?) -> Unit, respaldo: @Composable () -> Unit) {
 }
 
 /**
- * Muted player of YouTube without controls. It never takes the focus.
+ * Player of YouTube without controls. It never takes the focus.
  */
 @SuppressLint("SetJavaScriptEnabled", "ViewConstructor")
-private class VideoAdelanto(context: Context, videos: List<String>, private val avisar: (Aviso) -> Unit) : FrameLayout(context) {
+private class VideoAdelanto(context: Context, videos: List<String>, private val conSonido: Boolean, private val avisar: (Aviso) -> Unit) : FrameLayout(context) {
 	private var webView: WebView? = null
 
 	init {
@@ -188,6 +192,9 @@ private class VideoAdelanto(context: Context, videos: List<String>, private val 
 				setBackgroundColor(android.graphics.Color.BLACK)
 				isFocusable = false
 				settings.javaScriptEnabled = true
+				// YouTube chooses the quality by the size of the page, use the one of the screen and not a smaller one
+				settings.useWideViewPort = true
+				settings.loadWithOverviewMode = true
 				settings.mediaPlaybackRequiresUserGesture = false
 				webChromeClient = WebChromeClient()
 				webViewClient = object : WebViewClient() {
@@ -226,7 +233,7 @@ private class VideoAdelanto(context: Context, videos: List<String>, private val 
 	// The name of the video is visible in the first seconds and suggestions at the end, skip both
 	private fun pagina(videos: List<String>) = """
 		<!doctype html>
-		<html><head><meta name="viewport" content="width=device-width"><meta name="referrer" content="strict-origin-when-cross-origin">
+		<html><head><meta name="viewport" content="width=$ANCHO_PAGINA"><meta name="referrer" content="strict-origin-when-cross-origin">
 		<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}#v{width:100%;height:100%;border:0}</style></head>
 		<body><div id="v"></div><script>
 		var p,videos='${videos.joinToString(",")}'.split(','),n=0,anda=false;
@@ -235,7 +242,7 @@ private class VideoAdelanto(context: Context, videos: List<String>, private val 
 				playerVars:{autoplay:1,mute:1,controls:0,rel:0,playsinline:1,fs:0,disablekb:1,iv_load_policy:3,hl:'es',cc_lang_pref:'es',cc_load_policy:1,origin:location.origin},
 				events:{onReady:function(e){e.target.mute();e.target.playVideo()},
 					onStateChange:function(e){
-						if(e.data===1&&!anda){anda=true;setTimeout(function(){Puente.comienzo()},3500);
+						if(e.data===1&&!anda){anda=true;setTimeout(function(){if($conSonido){p.setVolume($VOLUMEN);p.unMute()}Puente.comienzo()},3500);
 							setInterval(function(){if(p.getDuration()>0&&p.getDuration()-p.getCurrentTime()<2)Puente.fin()},500)}
 						if(e.data===0&&anda)Puente.fin()},
 					onError:function(e){if(++n<videos.length)p.loadVideoById(videos[n]);else Puente.fin()}}});

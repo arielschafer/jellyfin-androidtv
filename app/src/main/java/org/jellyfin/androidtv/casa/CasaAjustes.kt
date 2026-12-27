@@ -169,11 +169,24 @@ fun CasaAjustes() {
 			var adelantos by remember { mutableStateOf(casa.adelantos) }
 			ListButton(
 				headingContent = { Text("Mostrar tráilers de series") },
-				captionContent = { Text("Sin sonido, al estar 5 minutos sin uso") },
+				captionContent = { Text("Después de 5 minutos sin uso") },
 				trailingContent = { Checkbox(checked = adelantos) },
 				onClick = {
 					adelantos = !adelantos
 					casa.adelantos = adelantos
+				},
+			)
+		}
+
+		item {
+			var sonido by remember { mutableStateOf(casa.adelantosConSonido) }
+			ListButton(
+				headingContent = { Text("Reproducir los tráilers con sonido") },
+				captionContent = { Text("De 22:00 a 8:00 siempre se reproducen sin sonido") },
+				trailingContent = { Checkbox(checked = sonido) },
+				onClick = {
+					sonido = !sonido
+					casa.adelantosConSonido = sonido
 				},
 			)
 		}

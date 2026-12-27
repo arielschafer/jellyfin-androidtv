@@ -67,6 +67,9 @@ class TrailerFragment : Fragment() {
 				setBackgroundColor(android.graphics.Color.BLACK)
 				isFocusable = false
 				settings.javaScriptEnabled = true
+				// YouTube chooses the quality by the size of the page, use the one of the screen and not a smaller one
+				settings.useWideViewPort = true
+				settings.loadWithOverviewMode = true
 				settings.mediaPlaybackRequiresUserGesture = false
 				webChromeClient = WebChromeClient()
 				webViewClient = object : WebViewClient() {
@@ -167,7 +170,7 @@ class TrailerFragment : Fragment() {
 	// Tries all videos before giving up, some owners don't allow to play them in other apps
 	private fun pagina(videos: List<String>) = """
 		<!doctype html>
-		<html><head><meta name="viewport" content="width=device-width"><meta name="referrer" content="strict-origin-when-cross-origin">
+		<html><head><meta name="viewport" content="width=$ANCHO_PAGINA"><meta name="referrer" content="strict-origin-when-cross-origin">
 		<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}#v{width:100%;height:100%;border:0}</style></head>
 		<body><div id="v"></div><script>
 		var p,videos='${videos.joinToString(",")}'.split(','),n=0,anda=false,fin=false;
