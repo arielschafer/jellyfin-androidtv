@@ -62,6 +62,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
@@ -205,24 +206,28 @@ fun CineMenu(activa: Seccion, modifier: Modifier = Modifier, focusRequester: Foc
 	)
 	val coloresActiva = colores.copy(containerColor = Color.White.copy(alpha = 0.22f), contentColor = Color.White)
 
-	Box(
-		modifier
+	Row(
+		modifier = modifier
 			.fillMaxWidth()
-			.padding(horizontal = MARGEN, vertical = 16.dp)
+			.padding(horizontal = MARGEN, vertical = 16.dp),
+		horizontalArrangement = Arrangement.SpaceBetween,
+		verticalAlignment = Alignment.CenterVertically,
 	) {
 		Text(
 			remember { casa.nombreApp },
 			color = Color.White,
 			fontSize = 16.sp,
 			fontWeight = FontWeight.Bold,
-			modifier = Modifier.align(Alignment.CenterStart),
+			maxLines = 1,
 		)
 		Row(
 			modifier = Modifier
-				.align(Alignment.Center)
-				.focusRestorer(focusRequester)
+				.focusProperties {
+					// Always start at the current section, except when coming from the icons
+					onEnter = { if (requestedFocusDirection != FocusDirection.Left) focusRequester.requestFocus() }
+				}
 				.focusGroup(),
-			horizontalArrangement = Arrangement.spacedBy(4.dp),
+			horizontalArrangement = Arrangement.spacedBy(2.dp),
 			verticalAlignment = Alignment.CenterVertically,
 		) {
 			Seccion.entries.forEach { seccion ->
@@ -255,8 +260,7 @@ fun CineMenu(activa: Seccion, modifier: Modifier = Modifier, focusRequester: Foc
 			) { Text("Casa", fontWeight = FontWeight.Bold, maxLines = 1) }
 		}
 		Row(
-			modifier = Modifier.align(Alignment.CenterEnd),
-			horizontalArrangement = Arrangement.spacedBy(10.dp),
+			horizontalArrangement = Arrangement.spacedBy(6.dp),
 			verticalAlignment = Alignment.CenterVertically,
 		) {
 			IconButton(
