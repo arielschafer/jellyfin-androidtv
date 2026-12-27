@@ -217,7 +217,10 @@ class Algoritmo(private val api: ApiClient, private val gustos: Gustos) {
 		return util()?.puntaje(titulo.rasgos, titulo.voto, titulo.clave in recomendadoPor)
 	}
 
-	fun visto(clave: String) = huellas[clave]?.let { it.visto != 0f } == true
+	/**
+	 * Already seen, or chosen as a known title the first time.
+	 */
+	fun visto(clave: String) = huellas[clave]?.let { it.visto != 0f || it.elegido } == true
 
 	/**
 	 * A percentage and the reason, only for titles that match.

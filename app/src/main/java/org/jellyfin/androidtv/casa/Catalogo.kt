@@ -679,7 +679,7 @@ class Catalogo(
 				val tipo = TipoTitulo.entries.firstOrNull { huella.clave.startsWith("${it.ruta}:") } ?: return@async emptyList()
 				if (tipo !in tipos) return@async emptyList()
 				resultados("${huella.clave.replace(':', '/')}/recommendations?page=1").mapNotNull { deSeerr(it, tipo) }
-					.onEach { if (huella.nombre.isNotBlank()) algoritmo.recomendadoPor.putIfAbsent(it.clave, huella.nombre) }
+					.onEach { if (huella.nombre.isNotBlank() && it.clave != huella.clave) algoritmo.recomendadoPor.putIfAbsent(it.clave, huella.nombre) }
 			}
 		}
 		val generos = afinidad.mejores('g', MAX_GENEROS_TI).mapNotNull { id -> GENEROS.firstOrNull { it.pelicula == id } }.map { genero ->
