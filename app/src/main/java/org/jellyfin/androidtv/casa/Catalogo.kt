@@ -88,6 +88,11 @@ data class Titulo(
 	val firma get() = listOf(clave, nombre, detalle, estado, progreso, imagen, afiche, etiqueta, puesto).hashCode()
 }
 
+/**
+ * Without the country of the age rating: MX-B-15 is B-15.
+ */
+fun String.sinPais() = replaceFirst(Regex("^(MX|AR|ES|BR|CL|CO)-"), "")
+
 data class Fila(val clave: String, val titulo: String, val titulos: List<Titulo>, val verMas: Boolean = false)
 
 /**
@@ -574,7 +579,7 @@ class Catalogo(
 				item.genres?.firstOrNull()?.let(::generoEnCastellano),
 				item.productionYear?.toString(),
 				item.childCount?.takeIf { it > 0 && item.type == BaseItemKind.SERIES }?.let { if (it == 1) "1 temporada" else "$it temporadas" },
-				item.officialRating,
+				item.officialRating?.sinPais(),
 			),
 			estado = EstadoTitulo.DISPONIBLE,
 			progreso = if (seguir && duracion > 0 && posicion > 0) (posicion.toFloat() / duracion).coerceIn(0f, 1f) else null,

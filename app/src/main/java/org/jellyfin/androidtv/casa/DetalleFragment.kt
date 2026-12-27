@@ -367,7 +367,7 @@ fun resumenDatos(ficha: Ficha, corto: Boolean = false): String {
 			else -> "${temporadas.size} temporadas"
 		},
 		ticks?.let { minutos((it / 600_000_000L).toInt()) } ?: datos?.numero("runtime")?.takeIf { it > 0 && ficha.tipo == TipoTitulo.PELICULA }?.let(::minutos),
-		ficha.item?.officialRating,
+		ficha.item?.officialRating?.sinPais(),
 	).joinToString("  •  ")
 }
 
