@@ -182,7 +182,7 @@ private const val DIAS_CAPITULO_NUEVO = 4L
  * What to look for when something is downloaded, no matter the language of the audio.
  */
 enum class Calidad(val texto: String, val codigo: String) {
-	AUTOMATICA("Automática: la mejor que haya", "auto"),
+	AUTOMATICA("Automática", "auto"),
 	CUATRO_K("4K", "4k"),
 	FULL_HD("1080p", "1080"),
 }
