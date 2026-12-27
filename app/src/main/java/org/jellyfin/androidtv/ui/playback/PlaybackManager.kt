@@ -28,7 +28,7 @@ private fun createStreamInfo(
 	} ?: response.mediaSources.firstOrNull()
 
 	itemId = options.itemId
-	mediaSource = source.conIdiomas()
+	mediaSource = source?.conIdiomas()
 	runTimeTicks = source?.runTimeTicks
 	playSessionId = response.playSessionId
 
