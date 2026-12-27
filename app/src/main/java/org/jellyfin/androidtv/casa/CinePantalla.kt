@@ -234,6 +234,7 @@ fun CineMenu(activa: Seccion, modifier: Modifier = Modifier, focusRequester: Foc
 	val playback = koinInject<PlaybackHelper>()
 	val scope = rememberCoroutineScope()
 	var eligiendo by remember { mutableStateOf(false) }
+	if (eligiendo) Sorpresa(alCerrar = { eligiendo = false })
 	// The whole menu grows while it has the focus
 	var conFoco by remember { mutableStateOf(false) }
 	val escala = animateFloatAsState(if (conFoco) 1f else MENU_CHICO, tween(DURACION_MENU, easing = FRENADO))
@@ -298,20 +299,7 @@ fun CineMenu(activa: Seccion, modifier: Modifier = Modifier, focusRequester: Foc
 			verticalAlignment = Alignment.CenterVertically,
 		) {
 			IconoMenu(
-				onClick = {
-					if (!eligiendo) {
-						eligiendo = true
-						scope.launch {
-							val sorpresa = intentar { catalogo.sorpresa() }.getOrNull()
-							if (sorpresa == null) Toast.makeText(context, "No hay contenido disponible", Toast.LENGTH_SHORT).show()
-							else {
-								Toast.makeText(context, "Reproduciendo: ${sorpresa.first.nombre}", Toast.LENGTH_LONG).show()
-								playback.retrieveAndPlay(sorpresa.second.id, false, context)
-							}
-							eligiendo = false
-						}
-					}
-				},
+				onClick = { eligiendo = true },
 			) {
 				Icon(painterResource(R.drawable.ic_dado), contentDescription = "Reproducción aleatoria")
 			}
