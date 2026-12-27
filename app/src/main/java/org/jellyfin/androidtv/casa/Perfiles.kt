@@ -144,8 +144,11 @@ class Perfiles(
 		val servidor = servidores.currentServer.value ?: return emptyList()
 		val guardados = usuarios.getStoredServerUsers(servidor)
 		val publicos = intentar { withContext(Dispatchers.IO) { api.userApi.getPublicUsers().content } }.getOrNull().orEmpty()
-		return (guardados + publicos.mapNotNull { it.toPublicUser() })
-			.distinctBy { it.id }
+		// The server hides the administrator, only use what is stored here when it doesn't show anyone
+		val visibles: List<User> = publicos.mapNotNull { it.toPublicUser() }
+			.map { publico -> guardados.firstOrNull { it.id == publico.id }?.accessToken?.let(publico::withToken) ?: publico }
+			.ifEmpty { guardados }
+		return visibles
 			.sortedBy { it.name.lowercase() }
 			.map { Perfil(it, acceso.getUserImageUrl(servidor, it)) }
 			.also { casa.hayPerfiles = it.size > 1 }
@@ -211,16 +214,18 @@ fun PreguntaPerfil(lista: Boolean) {
 	// Know if there is something to ask the next time
 	LaunchedEffect(lista) { if (lista && !eligiendo) perfiles.lista() }
 
+	val usuario by koinInject<UserRepository>().currentUser.collectAsState()
+	var opciones by remember { mutableStateOf<List<Perfil>?>(null) }
+
 	DialogBase(
 		visible = lista && eligiendo,
-		onDismissRequest = perfiles::cerrar,
+		// A hidden user can't keep watching, someone has to be chosen
+		onDismissRequest = { if (opciones.orEmpty().let { todos -> todos.isEmpty() || todos.any { it.usuario.id == usuario?.id } }) perfiles.cerrar() },
 		scrimColor = CasaColores.fondo,
 	) {
-		val usuario by koinInject<UserRepository>().currentUser.collectAsState()
 		val activity = LocalActivity.current
 		val scope = rememberCoroutineScope()
 		val foco = remember { FocusRequester() }
-		var opciones by remember { mutableStateOf<List<Perfil>?>(null) }
 		var cambiando by remember { mutableStateOf(false) }
 
 		LaunchedEffect(Unit) { opciones = perfiles.lista() }
