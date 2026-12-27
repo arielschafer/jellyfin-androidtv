@@ -55,6 +55,20 @@ object SubtituloInicial {
 		.maxByOrNull { puntaje(it) + if (it.isExternal && source.esGrande()) 60 else 0 }
 		?.index
 
+	/**
+	 * Whether the audio is in another language and there is no usable subtitle in Spanish.
+	 */
+	fun faltan(source: MediaSourceInfo, audioIndex: Int): Boolean {
+		val streams = source.mediaStreams.orEmpty()
+		val audio = streams.firstOrNull { it.type == MediaStreamType.AUDIO && it.index == audioIndex }
+			?: streams.firstOrNull { it.type == MediaStreamType.AUDIO && it.index == source.defaultAudioStreamIndex }
+		val idioma = audio?.language?.takeIf { it.isNotBlank() && it != "und" } ?: return false
+		if (idioma.esEspanol()) return false
+		// The ones made of images are too slow for 4K
+		val grande = streams.any { it.type == MediaStreamType.VIDEO && (it.width ?: 0) > 2_600 }
+		return streams.none { it.type == MediaStreamType.SUBTITLE && it.language.esEspanol() && !it.esForzado() && (it.isTextSubtitleStream || !grande) }
+	}
+
 	private fun MediaSourceInfo.esGrande() = (size ?: 0L) > ARCHIVO_GRANDE
 
 	/**

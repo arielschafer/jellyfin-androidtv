@@ -1282,7 +1282,7 @@ public class PlaybackController implements PlaybackControllerNotifiable {
 
             mPlaybackState = PlaybackState.PLAYING;
             interactionTracker.notifyStart(getCurrentlyPlayingItem());
-            CasaReproductor.alEmpezar(mFragment, getCurrentlyPlayingItem());
+            CasaReproductor.alEmpezar(mFragment, getCurrentlyPlayingItem(), this);
             mCurrentTranscodeStartTime = mCurrentStreamInfo.getPlayMethod() == PlayMethod.TRANSCODE ? Instant.now().toEpochMilli() : 0;
             startReportLoop();
         }

@@ -28,11 +28,12 @@ object CasaReproductor {
 	 * Called when a video starts, asks to turn off the lights once for each video.
 	 */
 	@JvmStatic
-	fun alEmpezar(fragment: CustomPlaybackOverlayFragment?, item: BaseItemDto?) {
+	fun alEmpezar(fragment: CustomPlaybackOverlayFragment?, item: BaseItemDto?, controller: PlaybackController) {
 		if (fragment == null || item == null || !fragment.isAdded || ultimoItem == item.id) return
 		ultimoItem = item.id
 
 		val casa by fragment.inject<CasaApi>()
+		fragment.context?.let { controller.buscarSubtitulosSolo(it, casa) }
 		if (!casa.conectada.value || casa.modoLuces == ModoLuces.NUNCA) return
 
 		fragment.lifecycleScope.launch {
