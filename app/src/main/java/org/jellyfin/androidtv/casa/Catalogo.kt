@@ -135,6 +135,7 @@ private const val STATUS_PENDING = 2
 private const val STATUS_PROCESSING = 3
 private const val STATUS_PARTIAL = 4
 private const val STATUS_AVAILABLE = 5
+private const val REQUEST_DECLINED = 3
 private const val TICKS_PER_MINUTE = 600_000_000L
 private const val DIAS_NUEVO = 10L
 private const val DIAS_ESTRENO = 21L
@@ -188,7 +189,10 @@ class Catalogo(
 	val version = _version.asStateFlow()
 
 	fun recargar(todo: Boolean) {
-		if (todo) cargadas.clear()
+		if (todo) {
+			cargadas.clear()
+			esperas.clear()
+		}
 		_version.value++
 	}
 
@@ -248,6 +252,7 @@ class Catalogo(
 			mutex.withLock { cache.clear() }
 			cargadas.clear()
 			casa.pedidos += "${tipo.ruta}:$tmdb"
+			esperas.remove("${tipo.ruta}:$tmdb")
 		}
 		return respuesta.booleano("ok")
 	}
@@ -301,6 +306,47 @@ class Catalogo(
 
 	private fun claveSeerr(tipo: TipoTitulo, id: Int?) = id?.let { "${tipo.ruta}:$it" }
 
+	// The season that was requested for a series, only known after its details are loaded
+	private class Espera(val temporada: Int, val fecha: LocalDate?) {
+		val estrenada get() = fecha != null && !fecha.isAfter(LocalDate.now())
+	}
+
+	private val esperas = ConcurrentHashMap<String, Espera>()
+
+	private fun espera(datos: JsonObject): Espera? {
+		val media = datos.objeto("mediaInfo") ?: return null
+		val estados = media.lista("seasons").associate { it.numero("seasonNumber") to (it.numero("status") ?: 0) }
+		val pedidas = media.lista("requests").filter { it.numero("status") != REQUEST_DECLINED }.flatMap { it.lista("seasons") }.mapNotNull { it.numero("seasonNumber") } +
+			estados.filterValues { it == STATUS_PENDING || it == STATUS_PROCESSING }.keys.filterNotNull()
+		val fechas = datos.lista("seasons").associate { it.numero("seasonNumber") to it.texto("airDate")?.fecha() }
+		val faltan = pedidas.distinct().filter { it in fechas && (estados[it] ?: 0) < STATUS_PARTIAL }.sorted().map { Espera(it, fechas[it]) }
+		return faltan.firstOrNull { it.estrenada } ?: faltan.firstOrNull()
+	}
+
+	private fun Titulo.conEspera(espera: Espera?): Titulo {
+		if (estado != EstadoTitulo.PEDIDO || progreso != null || espera == null) return this
+		val nombre = "Temporada ${espera.temporada}"
+		return when {
+			espera.estrenada -> copy(detalle = "$nombre pedida, todavía no empezó a bajar")
+			espera.fecha != null -> copy(detalle = "$nombre: se baja sola el ${espera.fecha.enTexto()}", estado = EstadoTitulo.AGENDADO)
+			else -> copy(detalle = "$nombre: se baja sola cuando salga", estado = EstadoTitulo.AGENDADO)
+		}
+	}
+
+	/**
+	 * Lists don't tell which season was requested, so load it for the few series that need it.
+	 */
+	private suspend fun completar(titulos: List<Titulo>): List<Titulo> = coroutineScope {
+		titulos.map { titulo ->
+			async {
+				val tmdb = titulo.tmdb
+				if (titulo.tipo != TipoTitulo.SERIE || titulo.estado != EstadoTitulo.PEDIDO || titulo.progreso != null || tmdb == null) return@async titulo
+				val conocida = esperas[titulo.clave] ?: intentar { espera(seerr("tv/$tmdb")) }.getOrNull()?.also { esperas[titulo.clave] = it }
+				titulo.conEspera(conocida)
+			}
+		}.awaitAll()
+	}
+
 	fun deSeerr(datos: JsonObject, tipo: TipoTitulo): Titulo? {
 		val id = datos.numero("id") ?: return null
 		val clave = claveSeerr(tipo, id) ?: return null
@@ -328,7 +374,7 @@ class Catalogo(
 				sinEstrenar && fecha == null -> "Sin fecha de estreno"
 				sinEstrenar && pedido -> "Se baja sola el ${fecha?.enTexto()}"
 				sinEstrenar -> "Estrena el ${fecha?.enTexto()}"
-				pedido -> "Pedido, en camino"
+				pedido -> "Pedida, todavía no empezó a bajar"
 				else -> fecha?.year?.toString().orEmpty()
 			},
 			resumen = datos.texto("overview").orEmpty(),
@@ -351,7 +397,7 @@ class Catalogo(
 			progreso = progreso,
 			etiqueta = if (!sinEstrenar && fecha != null && fecha.isAfter(LocalDate.now().minusDays(DIAS_ESTRENO))) "Estreno" else null,
 			sobrelinea = if (tipo == TipoTitulo.SERIE) "Serie" else "Película",
-		)
+		).conEspera(espera(datos)?.also { esperas[clave] = it } ?: esperas[clave])
 	}
 
 	private fun JsonObject.numeroLargo(key: String) = texto(key)?.toDoubleOrNull()?.toLong()
@@ -482,7 +528,7 @@ class Catalogo(
 	private suspend fun top(tipos: List<TipoTitulo>): List<Titulo> = (1..PAGINAS_TOP)
 		.flatMap { resultados("discover/trending?page=$it") }
 		.mapNotNull { datos -> TipoTitulo.entries.firstOrNull { it.ruta == datos.texto("mediaType") }?.let { deSeerr(datos, it) } }
-		.filter { it.tipo in tipos && it.estado != EstadoTitulo.SIN_ESTRENAR && it.estado != EstadoTitulo.AGENDADO && it.clave !in gustos.rechazados }
+		.filter { it.tipo in tipos && it.estado != EstadoTitulo.SIN_ESTRENAR && (it.estado != EstadoTitulo.AGENDADO || esperas.containsKey(it.clave)) && it.clave !in gustos.rechazados }
 		.distinctBy { it.clave }
 		.take(CANTIDAD_TOP)
 		.mapIndexed { indice, titulo -> titulo.copy(puesto = indice + 1, etiqueta = null) }
@@ -490,6 +536,7 @@ class Catalogo(
 	suspend fun recomendados(tipo: TipoTitulo, tmdb: Int): List<Titulo> = resultados("${tipo.ruta}/$tmdb/recommendations?page=1")
 		.mapNotNull { deSeerr(it, tipo) }
 		.filter { it.clave !in gustos.rechazados }
+		.let { completar(it) }
 
 	private suspend fun ultimosVistos(): List<BaseItemDto> = withContext(Dispatchers.IO) {
 		api.itemsApi.getItems(
@@ -648,7 +695,7 @@ class Catalogo(
 		suspend fun agregar(clave: String, titulo: String, titulos: List<Titulo>, verMas: Boolean = false) {
 			if (titulos.isEmpty()) return
 			val visibles = titulos.filter { it.estado == EstadoTitulo.DISPONIBLE || it.clave !in gustos.rechazados }
-			filas += conservar(Fila(clave, titulo, visibles.distinctBy { it.clave }, verMas))
+			filas += conservar(Fila(clave, titulo, completar(visibles.distinctBy { it.clave }), verMas))
 			emit(filas.toList())
 		}
 
@@ -689,7 +736,7 @@ class Catalogo(
 		if (seccion == Seccion.MI_CINE) {
 			if (plataformas != null) {
 				val pedidos = pedidos()
-				agregar("pedidos", "En camino", pedidos)
+				agregar("pedidos", "Pedidos", pedidos)
 			}
 			agregar(MIS_SERIES, "Mis series", propios.filter { it.tipo == TipoTitulo.SERIE }.take(MAX_FILA), verMas = true)
 			agregar(MIS_PELICULAS, "Mis películas", propios.filter { it.tipo == TipoTitulo.PELICULA }.take(MAX_FILA), verMas = true)
@@ -795,7 +842,7 @@ class Catalogo(
 			}.awaitAll()
 		}
 		if (listas.all { it.isEmpty() } && propios.isEmpty()) return@withContext null
-		propios + (0 until listas.maxOf { it.size }).flatMap { index -> listas.mapNotNull { it.getOrNull(index) } }
+		propios + completar((0 until listas.maxOf { it.size }).flatMap { index -> listas.mapNotNull { it.getOrNull(index) } })
 	}
 
 	/**
@@ -841,7 +888,7 @@ class Catalogo(
 					"movie" -> deSeerr(datos, TipoTitulo.PELICULA)
 					else -> null
 				}
-			}
+			}.let { completar(it) }
 		}
 		(mios.await() + otros.await()).distinctBy { it.clave }
 	}

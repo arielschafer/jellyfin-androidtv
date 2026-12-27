@@ -184,7 +184,7 @@ private fun EpisodiosContenido(ficha: Ficha, actualizar: () -> Unit) {
 
 	fun pedir(temporada: Temporada) {
 		if (temporada.pedida) {
-			Toast.makeText(context, if (temporada.sinEstrenar) "Se baja sola cuando salga" else "Ya está en camino", Toast.LENGTH_SHORT).show()
+			Toast.makeText(context, if (temporada.sinEstrenar) "Se baja sola cuando salga" else "Ya está pedida, falta que empiece a bajar", Toast.LENGTH_SHORT).show()
 			return
 		}
 		scope.launch {
@@ -228,7 +228,7 @@ private fun EpisodiosContenido(ficha: Ficha, actualizar: () -> Unit) {
 				vivo != null -> "Descargando, ${((progreso ?: 0f) * 100).toInt()}%"
 				capitulo.sinEstrenar -> capitulo.fecha?.let { "Estrena el ${it.enTexto()}" } ?: "Sin fecha de estreno"
 				buscando -> "Buscando para descargar"
-				temporada.pedida -> "En camino"
+				temporada.pedida -> "Pedido, todavía no empezó a bajar"
 				else -> "Descargar"
 			},
 			etiqueta = "T${temporada.numero}: E${capitulo.numero}",
