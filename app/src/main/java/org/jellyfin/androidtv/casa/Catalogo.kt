@@ -163,7 +163,8 @@ private val CATEGORIAS = GENEROS + listOf(
 )
 private const val MINIMO_CATEGORIA = 4
 private const val ARGENTINAS = "argentinas"
-private const val PAGINAS_ARGENTINAS = 8
+private const val PAGINAS_ARGENTINAS = 6
+private const val ESTRENO_ARGENTINAS = 2014
 private const val DIAS_CAPITULO_NUEVO = 4L
 
 /**
@@ -642,8 +643,10 @@ class Catalogo(
 	 */
 	private suspend fun argentinas(pagina: Int): List<Titulo>? = coroutineScope {
 		val primera = (pagina - 1) * PAGINAS_ARGENTINAS + 1
-		val series = (primera until primera + PAGINAS_ARGENTINAS)
-			.map { async { resultados("discover/tv?page=$it&language=es&sortBy=popularity.desc") } }
+		// Recent series first, otherwise most of them are old soap operas
+		val series = listOf("&firstAirDateGte=$ESTRENO_ARGENTINAS-01-01", "")
+			.flatMap { desde -> (primera until primera + PAGINAS_ARGENTINAS).map { "discover/tv?page=$it&language=es$desde&sortBy=popularity.desc" } }
+			.map { async { resultados(it) } }
 			.awaitAll()
 			.flatten()
 		if (series.isEmpty()) return@coroutineScope null
