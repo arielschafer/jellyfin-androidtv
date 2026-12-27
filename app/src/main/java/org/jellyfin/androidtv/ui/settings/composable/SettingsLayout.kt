@@ -1,6 +1,7 @@
 package org.jellyfin.androidtv.ui.settings.composable
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -11,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.unit.dp
+import org.jellyfin.androidtv.casa.CasaColores
 import org.jellyfin.androidtv.ui.base.JellyfinTheme
 import org.jellyfin.androidtv.ui.base.LocalShapes
 import org.jellyfin.design.Tokens
@@ -24,7 +26,8 @@ fun SettingsLayout(
 		modifier = modifier
 			.padding(Tokens.Space.spaceMd)
 			.clip(LocalShapes.current.large)
-			.background(JellyfinTheme.colorScheme.surface)
+			.background(CasaColores.panel)
+			.border(2.dp, CasaColores.borde, LocalShapes.current.large)
 			.width(350.dp)
 			.fillMaxHeight()
 			.focusRestorer(),

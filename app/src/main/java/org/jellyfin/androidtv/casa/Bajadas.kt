@@ -1,5 +1,12 @@
 package org.jellyfin.androidtv.casa
 
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.Json
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import java.net.URL
+import java.net.HttpURLConnection
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -17,6 +24,7 @@ private const val REFRESCO_BAJADAS = 6_000L
 // Seconds of video that should be available, and the extra time in case the download gets slower
 private const val INICIO_MINIMO = 60
 private const val RESERVA = 1.15
+private const val ESPERA_ESTADO = 5_000
 const val ESPERA_CORTA = 5.0
 const val ESPERA_MAXIMA = 3 * 3600.0
 
@@ -39,6 +47,9 @@ data class Bajada(
 	val tmdb: Int?,
 	val temporada: Int?,
 	val episodio: Int?,
+	// Where to ask for the episodes when they are downloaded all at once
+	val paquete: String? = null,
+	val duracion: Int? = null,
 ) {
 	val progreso get() = if (total > 0) (1 - falta / total).toFloat().coerceIn(0f, 1f) else 0f
 
@@ -52,15 +63,15 @@ data class Bajada(
 /**
  * What is needed to watch a video before it is complete.
  */
-data class Vivo(val url: String, val total: Double, val listo: Double, val velocidad: Double, val completo: Boolean, val final: Boolean, val segundos: Double) {
+data class Vivo(val url: String, val total: Double, val listo: Double, val velocidad: Double, val completo: Boolean, val final: Boolean, val segundos: Double, val antes: Double = 0.0) {
 	/**
 	 * Seconds to wait before it can be watched without interruptions, null when that is unknown.
 	 */
 	fun espera(falta: Double): Double? {
 		if (completo) return 0.0
 		if (velocidad <= 0 || total <= 0) return null
-		val inicio = (total / segundos * INICIO_MINIMO - listo) / velocidad
-		val resto = falta / velocidad * RESERVA - segundos
+		val inicio = (total / segundos * INICIO_MINIMO - listo + antes) / velocidad
+		val resto = (falta + antes) / velocidad * RESERVA - segundos
 		return maxOf(inicio, resto, if (final) 0.0 else 30.0)
 	}
 }
@@ -76,6 +87,7 @@ private fun vivo(datos: JsonObject?, minutos: Int?, pelicula: Boolean): Vivo? {
 		completo = datos.booleano("completo"),
 		final = datos.booleano("final"),
 		segundos = 60.0 * (minutos?.takeIf { it > 0 } ?: if (pelicula) 110 else 40),
+		antes = valor("antes"),
 	)
 }
 
@@ -103,7 +115,47 @@ fun bajadas(datos: JsonObject): List<Bajada> = datos.lista("lista").groupBy { it
 		temporada = temporada,
 		episodio = episodios.singleOrNull(),
 		vivo = if (partes.size == 1) vivo(una.objeto("vivo"), una.numero("duracion"), temporada == null) else null,
+		paquete = if (partes.size > 1) una.objeto("vivo")?.texto("url") else null,
+		duracion = una.numero("duracion"),
 	)
+}
+
+/**
+ * The state of the videos that are being downloaded, directly from the server that has them.
+ */
+suspend fun estadoVivo(direccion: String): JsonObject? = withContext(Dispatchers.IO) {
+	val connection = URL(direccion.substringBefore("/v/") + "/estado").openConnection() as HttpURLConnection
+	connection.connectTimeout = ESPERA_ESTADO
+	connection.readTimeout = ESPERA_ESTADO
+	try {
+		Json.parseToJsonElement(connection.inputStream.use { it.readBytes().decodeToString() }).jsonObject.objeto("videos")
+	} finally {
+		connection.disconnect()
+	}
+}
+
+/**
+ * Replaces a whole season with its episodes, so each one can be watched when it is ready.
+ */
+private suspend fun List<Bajada>.separadas(): List<Bajada> = flatMap { bajada ->
+	val direccion = bajada.paquete ?: return@flatMap listOf(bajada)
+	val capitulos = intentar { estadoVivo(direccion) }.getOrNull()?.objeto(direccion.substringAfterLast('/').lowercase())?.lista("capitulos").orEmpty()
+	capitulos.mapNotNull { datos ->
+		val clave = datos.texto("clave") ?: return@mapNotNull null
+		val conUrl = JsonObject(datos + ("url" to JsonPrimitive(direccion.substringBefore("/v/") + "/v/" + clave)))
+		val vivo = vivo(conUrl, bajada.duracion, pelicula = false) ?: return@mapNotNull null
+		val temporada = datos.numero("temporada") ?: bajada.temporada
+		val episodio = datos.numero("episodio") ?: return@mapNotNull null
+		bajada.copy(
+			detalle = "T$temporada:E$episodio",
+			temporada = temporada,
+			episodio = episodio,
+			total = vivo.total,
+			falta = (vivo.total - vivo.listo).coerceAtLeast(0.0),
+			vivo = vivo,
+			paquete = null,
+		)
+	}.ifEmpty { listOf(bajada) }
 }
 
 /**
@@ -129,10 +181,10 @@ fun rememberEnVivo(ficha: Ficha, activo: Boolean): List<EnVivo> {
 		while (true) {
 			intentar { bajadas(casa.script("cine_descargas", buildJsonObject { put("paso", "lista") })) }.onSuccess { nuevas ->
 				// The speed changes all the time, so what could be watched stays that way
-				val listas = bajadas.filter { it.lista }.map { it.bajada.hash }.toSet()
-				bajadas = nuevas.filter { it.origen == origen && it.tmdb == ficha.tmdb }.map { bajada ->
+				val listas = bajadas.filter { it.lista }.map { it.bajada.vivo?.url }.toSet()
+				bajadas = nuevas.filter { it.origen == origen && it.tmdb == ficha.tmdb }.separadas().map { bajada ->
 					val espera = bajada.espera
-					EnVivo(bajada, bajada.vivo != null && bajada.estado != "paused" && (bajada.hash in listas || espera != null && espera <= ESPERA_CORTA))
+					EnVivo(bajada, bajada.vivo != null && bajada.estado != "paused" && (bajada.vivo.url in listas || espera != null && espera <= ESPERA_CORTA))
 				}
 			}
 			delay(REFRESCO_BAJADAS)

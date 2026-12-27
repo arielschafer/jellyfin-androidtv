@@ -54,6 +54,7 @@ import org.jellyfin.androidtv.ui.search.composable.SearchVoiceInput
 import org.koin.compose.koinInject
 
 private const val ESPERA_BUSQUEDA = 450L
+private const val MAX_SUGERIDOS = 24
 private const val COLUMNAS = 4
 private const val TECLAS_POR_FILA = 6
 private val TECLAS = "abcdefghijklmnopqrstuvwxyz1234567890".toList().chunked(TECLAS_POR_FILA)
@@ -65,19 +66,23 @@ private val ALTO_POSTER = 212.dp
  * Search with an on-screen keyboard and genres at the left and the results at the right.
  */
 @Composable
-fun BuscarPantalla() {
+fun BuscarPantalla(dentroDe: String? = null, nombre: String = "") {
 	val catalogo = koinInject<Catalogo>()
 	val (abrir, mantener) = rememberAbrirTitulo()
 	val teclado = remember { FocusRequester() }
 	val volver = remember { FocusRequester() }
 	val campo = remember { FocusRequester() }
-	val claveInicial = remember { catalogo.ultimoFoco[Seccion.BUSCAR]?.second }
+	val busqueda = remember { catalogo.busqueda(dentroDe) }
+	val claveInicial = remember { if (dentroDe == null) catalogo.ultimoFoco[Seccion.BUSCAR]?.second else busqueda.foco }
+	// Only platforms can be divided by genre
+	val conGeneros = dentroDe == null || dentroDe.esPlataforma()
+	var sugeridos by remember { mutableStateOf(if (dentroDe == null) catalogo.recomendaciones() else emptyList()) }
 
-	var texto by remember { mutableStateOf(catalogo.ultimaBusqueda) }
-	var genero by remember { mutableStateOf(catalogo.ultimoGenero) }
+	var texto by remember { mutableStateOf(busqueda.texto) }
+	var genero by remember { mutableStateOf(busqueda.genero) }
 	var conCampo by remember { mutableStateOf(false) }
 	var buscando by remember { mutableStateOf(false) }
-	var resultados by remember { mutableStateOf(catalogo.ultimosResultados.ifEmpty { catalogo.recomendaciones() }) }
+	var resultados by remember { mutableStateOf(busqueda.resultados.ifEmpty { sugeridos }) }
 
 	fun escribir(nuevo: String) {
 		genero = null
@@ -95,26 +100,36 @@ fun BuscarPantalla() {
 
 	LaunchedEffect(texto, genero) {
 		val consulta = texto.trim()
-		if (consulta == catalogo.ultimaBusqueda.trim() && genero == catalogo.ultimoGenero && catalogo.ultimosResultados.isNotEmpty()) return@LaunchedEffect
+		if (consulta == busqueda.texto.trim() && genero == busqueda.genero && busqueda.resultados.isNotEmpty()) return@LaunchedEffect
 
 		val actual = genero
 		val lista = when {
 			actual != null -> {
 				buscando = true
-				intentar { catalogo.pagina("genero-$actual", TipoTitulo.entries, 1) }.getOrNull().orEmpty()
+				intentar { catalogo.pagina((if (dentroDe == null) "" else dentroDe + Catalogo.SEPARADOR) + "genero-$actual", TipoTitulo.entries, 1) }.getOrNull().orEmpty()
 			}
 			consulta.length >= 2 -> {
 				delay(ESPERA_BUSQUEDA)
 				buscando = true
-				intentar { catalogo.buscar(consulta) }.getOrDefault(emptyList())
+				intentar { if (dentroDe == null) catalogo.buscar(consulta) else catalogo.buscarEn(dentroDe, consulta) }.getOrDefault(emptyList())
 			}
-			else -> catalogo.recomendaciones()
+			dentroDe == null -> catalogo.recomendaciones()
+			else -> {
+				if (sugeridos.isEmpty()) {
+					buscando = true
+					sugeridos = intentar {
+						if (dentroDe.startsWith(Catalogo.BIBLIOTECA)) catalogo.biblioteca(dentroDe.removePrefix(Catalogo.BIBLIOTECA), recientes = true, sinVer = false, pagina = 1)
+						else catalogo.pagina(dentroDe, TipoTitulo.entries, 1)
+					}.getOrNull().orEmpty().distinctBy { it.clave }.take(MAX_SUGERIDOS)
+				}
+				sugeridos
+			}
 		}
 		buscando = false
 		resultados = lista
-		catalogo.ultimaBusqueda = texto
-		catalogo.ultimoGenero = actual
-		catalogo.ultimosResultados = if (actual != null || consulta.length >= 2) lista else emptyList()
+		busqueda.texto = texto
+		busqueda.genero = actual
+		busqueda.resultados = if (actual != null || consulta.length >= 2) lista else emptyList()
 	}
 
 	val menuRequester = remember { FocusRequester() }
@@ -135,7 +150,21 @@ fun BuscarPantalla() {
 				true
 			}
 	) {
-		CineMenu(Seccion.BUSCAR, focusRequester = menuRequester)
+		if (dentroDe == null) CineMenu(Seccion.BUSCAR, focusRequester = menuRequester)
+		else Row(
+			modifier = Modifier
+				.fillMaxWidth()
+				.padding(start = MARGEN, end = MARGEN, top = 18.dp, bottom = 14.dp)
+				.height(36.dp),
+			horizontalArrangement = Arrangement.spacedBy(12.dp),
+			verticalAlignment = Alignment.CenterVertically,
+		) {
+			Icon(painterResource(R.drawable.ic_search), contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
+			Text("Buscar en", color = CasaColores.textoSuave, fontSize = 18.sp)
+			Logo(logoFila(dentroDe), nombre, 24.dp) {
+				Text(nombre, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+			}
+		}
 		Row(Modifier.padding(start = MARGEN), horizontalArrangement = Arrangement.spacedBy(38.dp)) {
 			Column(
 				modifier = Modifier
@@ -169,7 +198,7 @@ fun BuscarPantalla() {
 						}
 					}
 				}
-				LazyColumn(Modifier.padding(top = 8.dp), contentPadding = PaddingValues(bottom = 40.dp)) {
+				if (conGeneros) LazyColumn(Modifier.padding(top = 8.dp), contentPadding = PaddingValues(bottom = 40.dp)) {
 					items(catalogo.generos) { nombre ->
 						Opcion(nombre.replaceFirstChar { it.uppercase() }, activa = genero == nombre) {
 							texto = ""
@@ -200,6 +229,7 @@ fun BuscarPantalla() {
 						text = when {
 							genero != null -> genero.orEmpty().replaceFirstChar { it.uppercase() }
 							texto.isNotEmpty() -> texto
+							dentroDe != null -> "Sugerencias"
 							else -> "Recomendaciones"
 						},
 						color = Color.White,
@@ -232,7 +262,9 @@ fun BuscarPantalla() {
 									alto = ALTO_POSTER,
 									onClick = { abrir(titulo) },
 									onLongClick = { mantener(titulo) },
-									onFocus = { catalogo.ultimoFoco[Seccion.BUSCAR] = "resultados" to titulo.clave },
+									onFocus = {
+										if (dentroDe == null) catalogo.ultimoFoco[Seccion.BUSCAR] = "resultados" to titulo.clave else busqueda.foco = titulo.clave
+									},
 									modifier = if (titulo.clave == claveInicial) Modifier.focusRequester(volver) else Modifier,
 								)
 							}

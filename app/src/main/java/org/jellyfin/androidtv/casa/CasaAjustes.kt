@@ -153,6 +153,17 @@ fun CasaAjustes() {
 		item { ListSection(headingContent = { Text("Pantalla de inicio") }) }
 		item { Campo("Nombre de la app", nombreApp, { nombreApp = it.take(LARGO_NOMBRE); casa.nombreApp = nombreApp }, KeyboardType.Text) }
 		item {
+			var sonido by remember { mutableStateOf(casa.sonidoInicio) }
+			ListButton(
+				headingContent = { Text("Sonido al abrir la app") },
+				trailingContent = { Checkbox(checked = sonido) },
+				onClick = {
+					sonido = !sonido
+					casa.sonidoInicio = sonido
+				},
+			)
+		}
+		item {
 			ListButton(
 				headingContent = { Text("Actualizar catálogo") },
 				captionContent = { Text(actualizado ?: "Vuelve a pedir las series y películas de todas las filas") },

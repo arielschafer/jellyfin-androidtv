@@ -68,6 +68,12 @@ object Destinations {
 		putString(VerTodoFragment.SECCION, seccion.name)
 	}
 
+	fun buscarEn(fila: String, nombre: String) = fragmentDestination<VerTodoFragment> {
+		putString(VerTodoFragment.FILA, fila)
+		putString(VerTodoFragment.TITULO, nombre)
+		putBoolean(VerTodoFragment.BUSCAR, true)
+	}
+
 	fun vivo(direccion: String, nombre: String, detalle: String, origen: String) = fragmentDestination<VivoFragment> {
 		putString(VivoFragment.DIRECCION, direccion)
 		putString(VivoFragment.NOMBRE, nombre)

@@ -91,6 +91,10 @@ class CasaApi(context: Context) {
 		get() = preferences.getString("nombre_app", null)?.takeIf { it.isNotBlank() } ?: "Jellyfin"
 		set(value) = preferences.edit { putString("nombre_app", value.trim()) }
 
+	var sonidoInicio: Boolean
+		get() = preferences.getBoolean("sonido_inicio", true)
+		set(value) = preferences.edit { putBoolean("sonido_inicio", value) }
+
 	var inicioNuevo: Boolean
 		get() = preferences.getBoolean("inicio_nuevo", true)
 		set(value) = preferences.edit { putBoolean("inicio_nuevo", value) }
@@ -108,9 +112,9 @@ class CasaApi(context: Context) {
 				_conectada.value = url != null && refreshToken != null
 			}
 		}.onFailure { Timber.w(it, "Unable to read session") }
-		url = "http://10.0.2.2:8123"
-		refreshToken = "r"
-		_conectada.value = true
+url = "http://10.0.2.2:8123"
+refreshToken = "r"
+_conectada.value = true
 	}
 
 	private suspend fun pedir(
@@ -276,11 +280,11 @@ class CasaApi(context: Context) {
 	 */
 	suspend fun dormir() = ejecutar("cine_dormir", buildJsonObject { put("habitacion", habitacion) })
 
-	suspend fun camara(entidad: String): Bitmap? {
+	suspend fun camara(entidad: String, completa: Boolean = false): Bitmap? {
 		val response = autorizado("/api/camera_proxy/$entidad")
 		if (response.codigo != HttpURLConnection.HTTP_OK) return null
 		return withContext(Dispatchers.Default) {
-			BitmapFactory.decodeByteArray(response.datos, 0, response.datos.size, BitmapFactory.Options().apply { inSampleSize = 2 })
+			BitmapFactory.decodeByteArray(response.datos, 0, response.datos.size, BitmapFactory.Options().apply { inSampleSize = if (completa) 1 else 2 })
 		}
 	}
 }
