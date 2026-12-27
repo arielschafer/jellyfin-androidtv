@@ -201,7 +201,8 @@ class MenuReproductor(private val alCambiar: (abierto: Boolean) -> Unit = {}) {
 			.drawBehind { drawRect(CasaColores.borde, size = Size(2.dp.toPx(), size.height)) }
 	) {
 		val opciones = lineas.filterIsInstance<Linea.Opcion>()
-		val lugar = lineas.indexOf(opciones.getOrNull(elegida)).coerceAtLeast(0)
+		val enfocada = opciones.getOrNull(elegida)
+		val lugar = lineas.indexOfFirst { it === enfocada }.coerceAtLeast(0)
 		val primero = (lugar - RENGLONES_ANTES).coerceAtLeast(0)
 		val listState = rememberLazyListState(primero)
 		LaunchedEffect(primero) { listState.animateScrollToItem(primero) }
