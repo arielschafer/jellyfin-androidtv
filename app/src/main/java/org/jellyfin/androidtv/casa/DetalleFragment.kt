@@ -112,12 +112,12 @@ class DetalleFragment : Fragment() {
 }
 
 suspend fun pedirTemporada(context: Context, catalogo: Catalogo, ficha: Ficha, temporada: Int?, sinEstrenar: Boolean, calidad: Calidad) {
-	val resultado = intentar { catalogo.descargar(ficha.tipo, ficha.tmdb ?: throw CasaException("Este título no está en Seerr"), temporada, calidad) }
+	val resultado = intentar { catalogo.descargar(ficha.tipo, ficha.tmdb ?: throw CasaException("Título no disponible en Seerr"), temporada, calidad) }
 	val mensaje = when {
 		resultado.isFailure -> resultado.exceptionOrNull()?.mensajeCasa()
-		resultado.getOrDefault(false) && sinEstrenar -> "Se va a bajar cuando salga"
+		resultado.getOrDefault(false) && sinEstrenar -> "Descarga programada al estreno"
 		resultado.getOrDefault(false) -> "Descargando"
-		else -> "No se pudo pedir"
+		else -> "No se pudo solicitar"
 	}
 	Toast.makeText(context, mensaje, Toast.LENGTH_LONG).show()
 }
@@ -131,7 +131,7 @@ private fun DetallePantalla(tipo: TipoTitulo, tmdb: Int?, item: java.util.UUID?)
 
 	LaunchedEffect(intento) {
 		intentar { fichas.cargar(tipo, tmdb, item).collect { ficha = it } }
-			.onFailure { error = if (item != null && it !is CasaException) "No hay conexión con Jellyfin" else it.mensajeCasa() }
+			.onFailure { error = if (item != null && it !is CasaException) "Sin conexión con Jellyfin" else it.mensajeCasa() }
 	}
 
 	SeguirDescargas(ficha) { intento++ }
@@ -363,12 +363,12 @@ private fun novedad(ficha: Ficha): String? {
 	val nueva = ficha.temporadas.firstOrNull { it.numero > ultima } ?: return null
 	return when {
 		nueva.pedida && !nueva.sinEstrenar && ficha.descargas.any { it.temporada == nueva.numero } -> "Temporada ${nueva.numero}: descargando"
-		nueva.pedida && !nueva.sinEstrenar -> "Temporada ${nueva.numero}: pedida, todavía no empezó a bajar"
-		!nueva.sinEstrenar -> "Temporada ${nueva.numero}: ya se puede descargar"
-		nueva.pedida && nueva.fecha != null -> "Temporada ${nueva.numero}: se baja sola el ${nueva.fecha.enTexto()}"
-		nueva.pedida -> "Temporada ${nueva.numero}: se baja sola cuando salga"
-		nueva.fecha != null -> "Temporada ${nueva.numero}: llega el ${nueva.fecha.enTexto()}"
-		else -> "Es oficial: llega otra temporada"
+		nueva.pedida && !nueva.sinEstrenar -> "Temporada ${nueva.numero}: solicitada · En espera de descarga"
+		!nueva.sinEstrenar -> "Temporada ${nueva.numero}: disponible para descargar"
+		nueva.pedida && nueva.fecha != null -> "Temporada ${nueva.numero}: descarga programada para el ${nueva.fecha.enTexto()}"
+		nueva.pedida -> "Temporada ${nueva.numero}: descarga automática al estreno"
+		nueva.fecha != null -> "Temporada ${nueva.numero}: estreno el ${nueva.fecha.enTexto()}"
+		else -> "Nueva temporada confirmada"
 	}
 }
 
@@ -391,7 +391,7 @@ private fun Calidad(item: BaseItemDto) {
 			.padding(horizontal = 5.dp, vertical = 1.dp),
 	)
 	if (streams.any { it.type == MediaStreamType.SUBTITLE }) {
-		Icon(painterResource(R.drawable.ic_subtitles), contentDescription = "Tiene subtítulos", tint = Color.White, modifier = Modifier.size(18.dp))
+		Icon(painterResource(R.drawable.ic_subtitles), contentDescription = "Subtítulos disponibles", tint = Color.White, modifier = Modifier.size(18.dp))
 	}
 }
 
@@ -444,8 +444,8 @@ fun Iconos(ficha: Ficha, item: BaseItemDto?, modifier: Modifier = Modifier) {
 				"lista" -> textoLista
 				"visto" -> textoVisto
 				"mas" -> "Más opciones"
-				"gusta" -> if (gusto == true) "Te gusta" else "Me gusta"
-				"nogusta" -> if (gusto == false) "No te lo muestro más" else "No es para mí"
+				"gusta" -> if (gusto == true) "Agregado a tus preferencias" else "Me gusta"
+				"nogusta" -> if (gusto == false) "Título ocultado de las recomendaciones" else "No es para mí"
 				else -> ""
 			},
 			color = Color.White,
@@ -523,7 +523,7 @@ private fun Acciones(ficha: Ficha, focusRequester: FocusRequester, actualizar: (
 
 		bajable -> Accion(
 			when {
-				pidiendo -> "Pidiendo…"
+				pidiendo -> "Solicitando…"
 				serie && ficha.temporadas.size > 1 && falta != null -> "Descargar temporada ${falta.numero}"
 				else -> "Descargar"
 			},
@@ -531,7 +531,7 @@ private fun Acciones(ficha: Ficha, focusRequester: FocusRequester, actualizar: (
 			primero,
 		) { pedir(if (serie) falta?.numero ?: 1 else null, false) }
 
-		ficha.titulo.estado == EstadoTitulo.SIN_ESTRENAR -> Accion(if (pidiendo) "Pidiendo…" else "Bajar cuando salga", R.drawable.ic_casa_calendario, primero) {
+		ficha.titulo.estado == EstadoTitulo.SIN_ESTRENAR -> Accion(if (pidiendo) "Solicitando…" else "Programar descarga", R.drawable.ic_casa_calendario, primero) {
 			pedir(if (serie) falta?.numero ?: 1 else null, true)
 		}
 
@@ -539,14 +539,14 @@ private fun Acciones(ficha: Ficha, focusRequester: FocusRequester, actualizar: (
 		else -> Accion(
 			when {
 				paraVer != null -> "Reproducir" + codigo(paraVer)
-				espera != null -> "Para ver en $espera min"
+				espera != null -> "Disponible en $espera min"
 				else -> "Actualizar"
 			},
 			if (paraVer != null) R.drawable.ic_play else R.drawable.ic_loop,
 			primero,
 		) { if (paraVer != null) ver(paraVer) else actualizar() }
 	}
-	if (serie && ficha.temporadas.isNotEmpty()) Accion("Episodios y más", R.drawable.ic_tv_guide) {
+	if (serie && ficha.temporadas.isNotEmpty()) Accion("Episodios e información", R.drawable.ic_tv_guide) {
 		navigation.navigate(Destinations.episodios(ficha.tipo, ficha.tmdb, ficha.item?.id))
 	}
 	ficha.trailers.takeIf { it.isNotEmpty() }?.let { trailers ->

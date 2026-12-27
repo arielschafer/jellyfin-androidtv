@@ -84,7 +84,7 @@ class TrailerFragment : Fragment() {
 		} catch (@Suppress("TooGenericExceptionCaught") err: RuntimeException) {
 			// Thrown when the device has no web view
 			Timber.w(err, "Unable to create web view")
-			layout.post { abrirAfuera(video, "Esta tele no puede mostrar el reproductor") }
+			layout.post { abrirAfuera(video, "Reproductor no compatible con este dispositivo") }
 		}
 		return layout
 	}
@@ -160,7 +160,7 @@ class TrailerFragment : Fragment() {
 		@JavascriptInterface
 		fun error(codigo: Int) {
 			Timber.w("YouTube error %d", codigo)
-			view?.post { abrirAfuera(video, if (codigo == SIN_RESPUESTA) "El reproductor no respondió" else "YouTube no lo permite (error $codigo)") }
+			view?.post { abrirAfuera(video, if (codigo == SIN_RESPUESTA) "El reproductor no respondió" else "Reproducción no permitida por YouTube (error $codigo)") }
 		}
 	}
 

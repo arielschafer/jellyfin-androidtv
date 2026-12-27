@@ -53,11 +53,11 @@ object Traductor {
 				.build()
 		)
 		try {
-			withContext(Dispatchers.Main) { avisar("Preparando el traductor…") }
+			withContext(Dispatchers.Main) { avisar("Descargando paquete de idioma…") }
 			try {
 				withTimeout(DESCARGA_TIMEOUT) { translator.downloadModelIfNeeded().esperar() }
 			} catch (_: TimeoutCancellationException) {
-				throw CasaException("No se pudo bajar el idioma para traducir")
+				throw CasaException("No se pudo descargar el paquete de idioma")
 			}
 
 			var mostrado = -1

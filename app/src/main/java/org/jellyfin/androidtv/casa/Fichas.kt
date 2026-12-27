@@ -35,12 +35,12 @@ private const val TICKS_PER_MINUTE = 600_000_000L
 data class Descarga(val temporada: Int?, val episodio: Int?, val progreso: Float, val faltan: Int?) {
 	val texto get() = when {
 		progreso <= 0f && faltan == null -> "En cola para descargar"
-		progreso >= 1f -> "Descargado, agregándolo…"
+		progreso >= 1f -> "Descarga completa · Importando…"
 		faltan == null -> "Descargando, ${(progreso * 100).toInt()}%"
-		faltan == 0 -> "Descargando, ${(progreso * 100).toInt()}%, falta menos de un minuto"
-		faltan >= 60 -> "Descargando, ${(progreso * 100).toInt()}%, faltan ${faltan / 60} h ${faltan % 60} min"
-		faltan == 1 -> "Descargando, ${(progreso * 100).toInt()}%, falta 1 min"
-		else -> "Descargando, ${(progreso * 100).toInt()}%, faltan $faltan min"
+		faltan == 0 -> "Descargando, ${(progreso * 100).toInt()}%, menos de 1 min restante"
+		faltan >= 60 -> "Descargando, ${(progreso * 100).toInt()}%, ${faltan / 60} h ${faltan % 60} min restantes"
+		faltan == 1 -> "Descargando, ${(progreso * 100).toInt()}%, 1 min restante"
+		else -> "Descargando, ${(progreso * 100).toInt()}%, $faltan min restantes"
 	}
 }
 

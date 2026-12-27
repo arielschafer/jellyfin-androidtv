@@ -100,7 +100,7 @@ private class BuscadorSubtitulos(
 			JsonObject(video + ("paso" to JsonPrimitive(paso)) + (idioma?.let { mapOf("idioma" to JsonPrimitive(it)) }.orEmpty()) + (texto?.let { mapOf("texto" to JsonPrimitive(it)) }.orEmpty())),
 			timeout = 250_000,
 		)
-		if (!respuesta.booleano("ok")) throw CasaException(respuesta.texto("mensaje") ?: "Bazarr no pudo hacerlo")
+		if (!respuesta.booleano("ok")) throw CasaException(respuesta.texto("mensaje") ?: "Bazarr no pudo completar la operación")
 		return respuesta
 	}
 
@@ -131,7 +131,7 @@ private class BuscadorSubtitulos(
 
 		var stream = subtitulosJellyfin(item).buscar()
 		if (stream == null) {
-			avisar("Agregándolo a Jellyfin…")
+			avisar("Agregando a Jellyfin…")
 			actualizarJellyfin(item)
 			val limite = System.currentTimeMillis() + JELLYFIN_TIMEOUT
 			while (stream == null && System.currentTimeMillis() < limite) {
@@ -139,7 +139,7 @@ private class BuscadorSubtitulos(
 				stream = subtitulosJellyfin(item).buscar()
 			}
 		}
-		if (stream == null) throw CasaException("El subtítulo se descargó, pero Jellyfin todavía no lo ve. Va a aparecer en unos minutos")
+		if (stream == null) throw CasaException("Subtítulo descargado. Estará disponible en Jellyfin en unos minutos")
 		if (controller.currentlyPlayingItem?.id == item.id) controller.reiniciarConSubtitulo(stream)
 	}
 
@@ -165,14 +165,14 @@ private class BuscadorSubtitulos(
 			}.getOrNull()
 			automatico = nuevo != null
 		}
-		if (nuevo == null && antes.isEmpty()) throw SinSubtitulosException("No hay subtítulos en español para este video. Se puede traducir uno de otro idioma.")
-		if (nuevo == null) throw CasaException("No hay uno mejor que el que ya está. Se puede sincronizar")
+		if (nuevo == null && antes.isEmpty()) throw SinSubtitulosException("No hay subtítulos en español disponibles. Se puede traducir uno de otro idioma.")
+		if (nuevo == null) throw CasaException("El subtítulo actual es la mejor opción disponible. Se puede sincronizar")
 
 		avisar("Sincronizando con el audio…")
 		val sincronizado = sincronizarArchivo(video, nuevo)
 		usar(item, nuevo, avisar)
 		return when {
-			automatico -> "Agregado. Es una traducción automática, puede tener errores"
+			automatico -> "Subtítulo agregado. Traducción automática: puede contener errores"
 			sincronizado -> "Subtítulo agregado y sincronizado"
 			else -> "Subtítulo agregado"
 		}
@@ -222,12 +222,12 @@ private class BuscadorSubtitulos(
 					esperar(video)
 				}
 				hay = descargado() || traducible(item) != null
-				if (!hay && busqueda.isFailure) throw CasaException("Bazarr dejó de responder. Probá de nuevo en unos minutos")
+				if (!hay && busqueda.isFailure) throw CasaException("Bazarr no responde. Intente nuevamente en unos minutos")
 				if (hay) break
 			}
 			if (!hay) throw CasaException("No hay subtítulos de este video en ningún idioma")
 
-			avisar("Agregándolo a Jellyfin…")
+			avisar("Agregando a Jellyfin…")
 			actualizarJellyfin(item)
 			val limite = System.currentTimeMillis() + JELLYFIN_TIMEOUT
 			while (original == null && System.currentTimeMillis() < limite) {
@@ -235,7 +235,7 @@ private class BuscadorSubtitulos(
 				original = traducible(item)
 			}
 		}
-		if (original == null) throw CasaException("Jellyfin todavía no ve el subtítulo original. Probá de nuevo en unos minutos")
+		if (original == null) throw CasaException("El subtítulo original aún no está disponible. Intente nuevamente en unos minutos")
 
 		// Keep the translation, so it isn't lost when it can't be stored
 		val guardado = File(context.cacheDir, "traducido-${item.id}-${original.index}.srt")
@@ -252,7 +252,7 @@ private class BuscadorSubtitulos(
 		llamar(video, "guardar", texto = traducido)
 		val archivos = esperar(video)
 		val nuevo = (archivos - antes).firstOrNull() ?: archivos.firstOrNull { it.idioma == "es" }
-			?: throw CasaException("Bazarr recibió el subtítulo, pero no lo guardó")
+			?: throw CasaException("Bazarr recibió el subtítulo, pero no pudo guardarlo")
 		usar(item, nuevo, avisar)
 		return "Subtítulo traducido y agregado"
 	}
@@ -291,7 +291,7 @@ private fun SubtitulosContenido(buscador: BuscadorSubtitulos, cerrar: () -> Unit
 	val focusRequester = remember { FocusRequester() }
 	var trabajando by remember { mutableStateOf(false) }
 	var traducible by remember { mutableStateOf(false) }
-	var mensaje by remember { mutableStateOf("El video sigue mientras tanto. Puede tardar un par de minutos.") }
+	var mensaje by remember { mutableStateOf("La reproducción continúa durante el proceso. Puede demorar unos minutos.") }
 
 	LaunchedEffect(trabajando) { if (!trabajando) runCatching { focusRequester.requestFocus() } }
 
@@ -305,7 +305,7 @@ private fun SubtitulosContenido(buscador: BuscadorSubtitulos, cerrar: () -> Unit
 					traducible = error is SinSubtitulosException
 					when (error) {
 						is SinSubtitulosException, is CasaException -> error.message.orEmpty()
-						else -> "Algo falló: ${error.message ?: error.javaClass.simpleName}"
+						else -> "Se produjo un error: ${error.message ?: error.javaClass.simpleName}"
 					}
 				},
 			)

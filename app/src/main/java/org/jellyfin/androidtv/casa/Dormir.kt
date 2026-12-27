@@ -11,8 +11,8 @@ private const val MINUTO = 60_000L
  */
 object Dormir {
 	enum class Modo(val texto: String, val minutos: Int?) {
-		NO("No apagar", null),
-		AL_TERMINAR("Al terminar", null),
+		NO("Desactivado", null),
+		AL_TERMINAR("Al finalizar", null),
 		MEDIA_HORA("En 30 minutos", 30),
 		UNA_HORA("En 1 hora", 60),
 		HORA_Y_MEDIA("En 1 hora y media", 90),

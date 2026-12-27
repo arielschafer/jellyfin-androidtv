@@ -165,7 +165,7 @@ private fun PanelCasaContenido(casa: CasaApi) {
 						camara?.let { mostrarCamara(context, casa, it, panel?.camaraNombre.orEmpty(), bitmap) }
 					},
 			)
-			Text("OK: pantalla completa", color = if (focused) Color.White else CasaColores.textoSuave, fontSize = 12.sp)
+			Text("OK: ver en pantalla completa", color = if (focused) Color.White else CasaColores.textoSuave, fontSize = 12.sp)
 		}
 	}
 }
@@ -283,7 +283,7 @@ private fun PreguntaLuces(luces: String, onRespuesta: (apagar: Boolean, siempre:
 			}
 			Column {
 				Text("¿Apagar las luces?", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
-				if (luces.isNotBlank()) Text("Prendidas: $luces", color = CasaColores.textoSuave, fontSize = 13.sp)
+				if (luces.isNotBlank()) Text("Encendidas: $luces", color = CasaColores.textoSuave, fontSize = 13.sp)
 			}
 		}
 		Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

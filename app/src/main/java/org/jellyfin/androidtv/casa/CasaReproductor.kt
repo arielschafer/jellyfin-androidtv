@@ -19,7 +19,7 @@ import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 import java.util.UUID
 
-private const val SIN_CONEXION = "Primero hay que conectar la app con la casa, en Ajustes"
+private const val SIN_CONEXION = "Configure la conexión con Home Assistant en Ajustes"
 
 object CasaReproductor {
 	private var ultimoItem: UUID? = null

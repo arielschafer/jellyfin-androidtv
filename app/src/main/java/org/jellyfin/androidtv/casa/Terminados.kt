@@ -44,7 +44,7 @@ class Terminados(private val api: ApiClient, private val mutation: ItemMutationR
 			val dialogo = runCatching {
 				mostrarMenuTitulo(context, pregunta, listOf(
 					"Sí, conservar" to { conservar(context.applicationContext, borrables) },
-					"No, borrar ahora" to { borrar(context.applicationContext, borrables) },
+					"No, eliminar ahora" to { borrar(context.applicationContext, borrables) },
 				))
 			}.getOrNull() ?: return@launch
 			delay(ESPERA_RESPUESTA)
@@ -55,32 +55,32 @@ class Terminados(private val api: ApiClient, private val mutation: ItemMutationR
 	private suspend fun borrar(item: BaseItemDto): Boolean {
 		// The number of the series or movie is required, not the one of the episode
 		val principal = withContext(Dispatchers.IO) { api.userLibraryApi.getItem(itemId = item.seriesId ?: item.id).content }
-		val tmdb = principal.providerIds?.get("Tmdb")?.toIntOrNull() ?: throw CasaException("No sé qué título es, no se borró nada")
+		val tmdb = principal.providerIds?.get("Tmdb")?.toIntOrNull() ?: throw CasaException("Título no identificado. No se eliminó contenido")
 		val respuesta = casa.script("cine_borrar", buildJsonObject {
 			put("tipo", if (item.type == BaseItemKind.EPISODE) TipoTitulo.SERIE.ruta else TipoTitulo.PELICULA.ruta)
 			put("tmdb", tmdb)
 			if (item.type == BaseItemKind.EPISODE) {
-				put("temporada", item.parentIndexNumber ?: throw CasaException("No sé qué episodio es, no se borró nada"))
-				put("episodio", item.indexNumber ?: throw CasaException("No sé qué episodio es, no se borró nada"))
+				put("temporada", item.parentIndexNumber ?: throw CasaException("Episodio no identificado. No se eliminó contenido"))
+				put("episodio", item.indexNumber ?: throw CasaException("Episodio no identificado. No se eliminó contenido"))
 			}
 		}, timeout = ESPERA_BORRADO)
-		if (!respuesta.booleano("ok")) throw CasaException(respuesta.texto("mensaje") ?: "No se pudo borrar")
+		if (!respuesta.booleano("ok")) throw CasaException(respuesta.texto("mensaje") ?: "No se pudo eliminar")
 		return true
 	}
 
 	private fun borrar(context: Context, items: List<BaseItemDto>) = ProcessLifecycleOwner.get().lifecycleScope.launch {
 		val resultados = items.map { item -> intentar { borrar(item) } }
 		val error = resultados.firstOrNull { it.isFailure }?.exceptionOrNull()?.mensajeCasa()
-		Toast.makeText(context, error ?: if (items.size == 1) "Listo, se borró" else "Listo, se borraron", Toast.LENGTH_LONG).show()
+		Toast.makeText(context, error ?: if (items.size == 1) "Contenido eliminado" else "Episodios eliminados", Toast.LENGTH_LONG).show()
 		if (resultados.any { it.isSuccess }) catalogo.recargar(todo = true)
 	}
 
 	private fun conservar(context: Context, items: List<BaseItemDto>) = ProcessLifecycleOwner.get().lifecycleScope.launch {
 		val guardados = items.count { item -> intentar { mutation.setFavorite(item.id, true) }.isSuccess }
 		val mensaje = when {
-			guardados < items.size -> "No se pudo guardar. Probá de nuevo desde la ficha"
-			items.size == 1 -> "Guardado, no se va a borrar"
-			else -> "Guardados, no se van a borrar"
+			guardados < items.size -> "No se pudo guardar. Intente nuevamente desde la ficha"
+			items.size == 1 -> "Episodio conservado"
+			else -> "Episodios conservados"
 		}
 		Toast.makeText(context, mensaje, Toast.LENGTH_LONG).show()
 	}

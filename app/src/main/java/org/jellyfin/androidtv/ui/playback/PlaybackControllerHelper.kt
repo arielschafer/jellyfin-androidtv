@@ -84,7 +84,7 @@ private fun PlaybackController.enableSubtitleWhenExtracted(index: Int, mediaSour
 	fragment.lifecycleScope.launch {
 		val notice = launch {
 			delay(4_000)
-			if (wanted()) Toast.makeText(context, "Preparando los subtítulos: aparecen solos en un ratito", Toast.LENGTH_LONG).show()
+			if (wanted()) Toast.makeText(context, "Extrayendo subtítulos. Se mostrarán automáticamente", Toast.LENGTH_LONG).show()
 		}
 
 		val ready = withContext(Dispatchers.IO) {
@@ -106,7 +106,7 @@ private fun PlaybackController.enableSubtitleWhenExtracted(index: Int, mediaSour
 
 		if (!wanted()) return@launch
 		if (ready) setSubtitleIndex(index, force = true, extracted = true)
-		else Toast.makeText(context, "No pude preparar los subtítulos", Toast.LENGTH_LONG).show()
+		else Toast.makeText(context, "No se pudieron extraer los subtítulos", Toast.LENGTH_LONG).show()
 	}
 }
 

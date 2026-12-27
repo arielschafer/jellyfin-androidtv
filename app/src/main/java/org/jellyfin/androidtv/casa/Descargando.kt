@@ -68,17 +68,17 @@ private fun Bajada.texto(detenida: Boolean): String {
 	val hecho = if (total > 0) "${tamano(total - falta)} de ${tamano(total)}" else null
 	val tiempo = minutos?.let {
 		when {
-			it >= 60 * 24 -> "faltan más de ${it / (60 * 24)} días".replace("1 días", "1 día")
+			it >= 60 * 24 -> "más de ${it / (60 * 24)} días restantes".replace("1 días", "1 día")
 			it >= 60 -> "faltan ${it / 60} h ${it % 60} min"
-			it > 1 -> "faltan $it min"
+			it > 1 -> "$it min restantes"
 			else -> "falta 1 min"
 		}
 	}
-	if (terminada) return "Descargado, agregándolo…"
+	if (terminada) return "Descarga completa · Importando…"
 	return when {
-		detenida -> listOfNotNull("Detenida", porcentaje, hecho)
+		detenida -> listOfNotNull("En pausa", porcentaje, hecho)
 		estado == "queued" || estado == "delay" -> listOfNotNull("En cola", porcentaje, hecho)
-		aviso != null || estado == "warning" -> listOfNotNull("No avanza por ahora", porcentaje, hecho)
+		aviso != null || estado == "warning" -> listOfNotNull("Sin actividad", porcentaje, hecho)
 		else -> listOfNotNull(porcentaje, hecho, tiempo)
 	}.joinToString("  ·  ")
 }
@@ -107,7 +107,7 @@ fun DescargandoPantalla() {
 				put("hash", bajada.hash)
 			}
 		}, timeout = 60_000)
-		if (!respuesta.booleano("ok")) throw CasaException(respuesta.texto("mensaje") ?: "No se pudo")
+		if (!respuesta.booleano("ok")) throw CasaException(respuesta.texto("mensaje") ?: "No se pudo completar la operación")
 		return respuesta
 	}
 
@@ -184,7 +184,7 @@ fun DescargandoPantalla() {
 			}
 		} else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
 			if (visibles == null && error == null) CircularProgressIndicator(Modifier.size(36.dp), color = CasaColores.violeta)
-			else Text(error ?: "No hay nada descargándose", color = CasaColores.textoSuave, fontSize = 17.sp)
+			else Text(error ?: "No hay descargas activas", color = CasaColores.textoSuave, fontSize = 17.sp)
 		}
 
 		CineMenu(Seccion.DESCARGANDO, focusRequester = menuRequester)
@@ -253,12 +253,12 @@ private fun FilaBajada(
 						.background(if (detenida) CasaColores.textoSuave else CasaColores.amarillo)
 				)
 			}
-			val aviso = espera?.takeIf { !seVe && it > ESPERA_CORTA && it < ESPERA_MAXIMA }?.let { "  ·  para ver en ${(it / 60).toInt() + 1} min" }.orEmpty()
+			val aviso = espera?.takeIf { !seVe && it > ESPERA_CORTA && it < ESPERA_MAXIMA }?.let { "  ·  disponible para reproducir en ${(it / 60).toInt() + 1} min" }.orEmpty()
 			Text(bajada.texto(detenida) + aviso, color = CasaColores.textoSuave, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
 		}
 		if (seVe) CasaBoton(texto = "Ver ahora", icono = R.drawable.ic_tv_play, onClick = onVer, modifier = Modifier.width(140.dp))
 		CasaBoton(
-			texto = if (detenida) "Seguir" else "Detener",
+			texto = if (detenida) "Reanudar" else "Pausar",
 			icono = if (detenida) R.drawable.ic_play else R.drawable.ic_pause,
 			onClick = { if (!ocupada && !bajada.terminada) onCambiar() },
 			modifier = Modifier
@@ -266,7 +266,7 @@ private fun FilaBajada(
 				.then(if (requester != null) Modifier.focusRequester(requester) else Modifier),
 		)
 		CasaBoton(
-			texto = if (confirmar) "¿Seguro?" else "Eliminar",
+			texto = if (confirmar) "Confirmar" else "Eliminar",
 			icono = R.drawable.ic_trash,
 			onClick = {
 				if (ocupada) return@CasaBoton
