@@ -55,9 +55,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import java.time.LocalDateTime
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.jellyfin.androidtv.ui.base.Icon
@@ -73,8 +70,6 @@ private val ANCHO_PANEL_CASA = 320.dp
 private val ALTO_TARJETA = 56.dp
 private val FORMA_TARJETA = RoundedCornerShape(18.dp)
 private val TARJETA = Color(0xFF23202E)
-private val FECHA_PANEL = DateTimeFormatter.ofPattern("EEE, d MMM", Locale.forLanguageTag("es-AR"))
-private val HORA_CASA = DateTimeFormatter.ofPattern("HH:mm")
 
 fun mostrarPanelCasa(context: Context, casa: CasaApi) = dialogoCasa(
 	context = context,
@@ -133,16 +128,9 @@ private fun PanelCasaContenido(casa: CasaApi) {
 			.padding(horizontal = 16.dp, vertical = 20.dp),
 		verticalArrangement = Arrangement.spacedBy(8.dp),
 	) {
-		val ahora = LocalDateTime.now()
-		Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, bottom = 8.dp), Arrangement.SpaceBetween, Alignment.Bottom) {
-			Column {
-				Text(ahora.format(FECHA_PANEL).replace(".", ""), color = CasaColores.textoSuave, fontSize = 12.sp)
-				Text(ahora.format(HORA_CASA), color = Color.White, fontSize = 24.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold)
-			}
-			Column(horizontalAlignment = Alignment.End) {
-				Text(panel?.temperatura.orEmpty(), color = CasaColores.textoSuave, fontSize = 12.sp)
-				Text(panel?.nombre ?: "Casa", color = Color.White, fontSize = 16.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-			}
+		Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, bottom = 8.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+			Text(panel?.nombre ?: "Casa", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+			Text(panel?.temperatura.orEmpty(), color = CasaColores.textoSuave, fontSize = 14.sp)
 		}
 
 		if (panel == null) Text(error ?: "Cargando…", color = CasaColores.textoSuave, fontSize = 13.sp)
