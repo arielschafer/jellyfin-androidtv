@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -391,12 +392,15 @@ private object TrabajoSubtitulos {
 
 	fun empezar(context: Context, automatico: Boolean, block: suspend ((String) -> Unit) -> String) {
 		if (trabajo?.isActive == true) return
-		trabajo = ProcessLifecycleOwner.get().lifecycleScope.launch {
+		// Started afterwards, it could finish before it is stored
+		val nuevo = ProcessLifecycleOwner.get().lifecycleScope.launch(start = CoroutineStart.LAZY) {
 			val resultado = intentar { block { mensaje = it } }
 			mensaje = resultado.getOrElse { it.mensajeCasa() }
 			trabajo = null
 			if (!visible && (!automatico || resultado.isSuccess)) Toast.makeText(context, mensaje, Toast.LENGTH_LONG).show()
 		}
+		trabajo = nuevo
+		nuevo.start()
 	}
 
 	fun primeraVez(item: UUID) = automaticos.add(item)
