@@ -117,10 +117,12 @@ fun BuscarPantalla() {
 		catalogo.ultimosResultados = if (actual != null || consulta.length >= 2) lista else emptyList()
 	}
 
+	val menuRequester = remember { FocusRequester() }
 	Column(
 		Modifier
 			.fillMaxSize()
 			.background(CasaColores.fondo)
+			.mantenerArriba { runCatching { menuRequester.requestFocus() } }
 			.onPreviewKeyEvent { event ->
 				// Support remotes and phones with a keyboard
 				if (conCampo || event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
@@ -133,7 +135,7 @@ fun BuscarPantalla() {
 				true
 			}
 	) {
-		CineMenu(Seccion.BUSCAR)
+		CineMenu(Seccion.BUSCAR, focusRequester = menuRequester)
 		Row(Modifier.padding(start = MARGEN), horizontalArrangement = Arrangement.spacedBy(38.dp)) {
 			Column(
 				modifier = Modifier

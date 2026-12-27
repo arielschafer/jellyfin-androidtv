@@ -119,6 +119,14 @@ private val GENEROS = listOf(
 	Genero("documentales", 99, 99, listOf("documental", "documentary")),
 )
 
+// Only shown inside of a platform
+private val GENEROS_PLATAFORMA = GENEROS + listOf(
+	Genero("para la familia", 10751, 10751, listOf("famil")),
+	Genero("romance", null, 10749, listOf("romanc")),
+	Genero("reality", 10764, null, listOf("reality")),
+)
+private const val MINIMO_PLATAFORMA = 4
+
 // Names for the genre ids of TMDB
 private val NOMBRES_GENEROS = mapOf(
 	28 to "Acción", 12 to "Aventura", 16 to "Animación", 35 to "Comedia", 80 to "Crimen", 99 to "Documental", 18 to "Drama",
@@ -136,6 +144,7 @@ private const val STATUS_PROCESSING = 3
 private const val STATUS_PARTIAL = 4
 private const val STATUS_AVAILABLE = 5
 private const val REQUEST_DECLINED = 3
+private const val MESES_NOVEDADES = 12L
 private const val TICKS_PER_MINUTE = 600_000_000L
 private const val DIAS_NUEVO = 10L
 private const val DIAS_ESTRENO = 21L
@@ -162,6 +171,7 @@ class Catalogo(
 	private val gustos: Gustos,
 ) {
 	companion object {
+		const val SEPARADOR = "~"
 		const val BIBLIOTECA = "biblioteca-"
 		const val TOP = "top"
 		const val MIS_SERIES = "series"
@@ -192,6 +202,7 @@ class Catalogo(
 		if (todo) {
 			cargadas.clear()
 			esperas.clear()
+			filasPlataformas.clear()
 		}
 		_version.value++
 	}
@@ -251,6 +262,7 @@ class Catalogo(
 		if (respuesta.booleano("ok")) {
 			mutex.withLock { cache.clear() }
 			cargadas.clear()
+			filasPlataformas.clear()
 			casa.pedidos += "${tipo.ruta}:$tmdb"
 			esperas.remove("${tipo.ruta}:$tmdb")
 		}
@@ -573,6 +585,38 @@ class Catalogo(
 		}.awaitAll().filterNotNull()
 	}
 
+	private class FilasPlataforma(val filas: List<Fila>, val momento: Long = System.currentTimeMillis())
+
+	private val filasPlataformas = ConcurrentHashMap<String, FilasPlataforma>()
+
+	fun ultimasPlataforma(plataforma: String, tipos: List<TipoTitulo>) = filasPlataformas["$plataforma$tipos"]?.filas.orEmpty()
+
+	/**
+	 * Emits the rows for a single platform, one for each genre.
+	 */
+	fun filasPlataforma(plataforma: String, tipos: List<TipoTitulo>): Flow<List<Fila>> = flow {
+		val clave = "$plataforma$tipos"
+		filasPlataformas[clave]?.takeIf { System.currentTimeMillis() - it.momento < VIGENCIA_MS }?.let { return@flow emit(it.filas) }
+
+		val opciones = listOf("todo" to "Lo más popular", "novedades" to "Novedades") +
+			GENEROS_PLATAFORMA.map { "genero-${it.nombre}" to it.nombre.replaceFirstChar { letra -> letra.uppercase() } }
+		coroutineScope {
+			val pedidas = opciones.map { (parte, nombre) ->
+				val fila = plataforma + SEPARADOR + parte
+				async { Fila(fila, nombre, pagina(fila, tipos, 1).orEmpty().distinctBy { it.clave }.take(MAX_FILA), verMas = true) }
+			}
+			val filas = mutableListOf<Fila>()
+			for (pedida in pedidas) {
+				val fila = pedida.await()
+				if (fila.titulos.size < MINIMO_PLATAFORMA) continue
+				filas += fila
+				emit(filas.toList())
+			}
+			if (filas.isEmpty()) throw CasaException("No se pudo cargar esta plataforma")
+			filasPlataformas[clave] = FilasPlataforma(filas)
+		}
+	}.flowOn(Dispatchers.Default)
+
 	/**
 	 * Something from the library that was not watched yet, ready to be played.
 	 */
@@ -821,8 +865,11 @@ class Catalogo(
 
 		val plataformas = plataformas()
 		val region = "watchRegion=${plataformas.region}&sortBy=popularity.desc"
-		val genero = GENEROS.firstOrNull { fila == "genero-${it.nombre}" }
-		val propios = if (genero == null || pagina > 1) emptyList() else biblioteca.values.filter { item ->
+		// A platform can be followed by a genre
+		val origen = fila.substringBefore(SEPARADOR)
+		val parte = fila.substringAfter(SEPARADOR, "")
+		val genero = GENEROS_PLATAFORMA.firstOrNull { "genero-${it.nombre}" == parte.ifEmpty { fila } }
+		val propios = if (genero == null || parte.isNotEmpty() || pagina > 1) emptyList() else biblioteca.values.filter { item ->
 			item.genres.orEmpty().any { nombre -> genero.palabras.any { nombre.contains(it, ignoreCase = true) } }
 		}.map { deJellyfin(it) }.filter { it.tipo in tipos }
 
@@ -831,8 +878,17 @@ class Catalogo(
 				async {
 					val filtro = when {
 						fila == "novedades" -> "watchProviders=${plataformas.todas}&$region&${desde(tipo, LocalDate.now().minusMonths(6))}"
-						fila.startsWith("red-") -> "network=${fila.substringAfter('-')}&sortBy=popularity.desc".takeIf { tipo == TipoTitulo.SERIE }
-						fila.startsWith("plataforma-") -> "watchProviders=${fila.substringAfter('-')}&$region"
+						origen.startsWith("red-") || origen.startsWith("plataforma-") -> {
+							val base = if (origen.startsWith("plataforma-")) "watchProviders=${origen.substringAfter('-')}&$region"
+							else "network=${origen.substringAfter('-')}&sortBy=popularity.desc".takeIf { tipo == TipoTitulo.SERIE }
+							val id = if (tipo == TipoTitulo.SERIE) genero?.serie else genero?.pelicula
+							when {
+								base == null || (genero != null && id == null) -> null
+								genero != null -> "genre=$id&$base"
+								parte == "novedades" -> "$base&${desde(tipo, LocalDate.now().minusMonths(MESES_NOVEDADES))}"
+								else -> base
+							}
+						}
 						genero != null -> (if (tipo == TipoTitulo.SERIE) genero.serie else genero.pelicula)
 							?.let { "genre=$it&watchProviders=${plataformas.todas}&$region" }
 						else -> null

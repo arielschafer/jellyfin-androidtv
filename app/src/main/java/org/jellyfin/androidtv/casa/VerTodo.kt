@@ -44,6 +44,8 @@ import org.jellyfin.androidtv.ui.base.JellyfinTheme
 import org.jellyfin.androidtv.ui.base.Text
 import org.jellyfin.androidtv.ui.base.button.Button
 import org.jellyfin.androidtv.ui.base.button.ButtonDefaults
+import org.jellyfin.androidtv.ui.navigation.Destinations
+import org.jellyfin.androidtv.ui.navigation.NavigationRepository
 import org.koin.compose.koinInject
 
 private const val COLUMNAS = 6
@@ -76,7 +78,9 @@ class VerTodoFragment : Fragment() {
 	override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?) = content {
 		val seccion = Seccion.entries.firstOrNull { it.name == arguments?.getString(SECCION) } ?: Seccion.INICIO
 		JellyfinTheme {
-			VerTodoPantalla(arguments?.getString(FILA).orEmpty(), arguments?.getString(TITULO).orEmpty(), seccion)
+			val fila = arguments?.getString(FILA).orEmpty()
+			val titulo = arguments?.getString(TITULO).orEmpty()
+			if (fila.esPlataforma()) PlataformaPantalla(fila, titulo.removePrefix("En "), seccion) else VerTodoPantalla(fila, titulo, seccion)
 		}
 	}
 }
@@ -97,57 +101,108 @@ private val FILTROS_BIBLIOTECA = listOf(Filtro.NOMBRE, Filtro.RECIENTES, Filtro.
 
 private var ultimoFiltro: Pair<String, Filtro>? = null
 
+private fun String.esPlataforma() = (startsWith("plataforma-") || startsWith("red-")) && Catalogo.SEPARADOR !in this
+
+private val focosPlataforma = mutableMapOf<String, Pair<String, String>>()
+
+private fun filtroInicial(clave: String, seccion: Seccion) = ultimoFiltro?.takeIf { it.first == clave }?.second ?: when (seccion) {
+	Seccion.PELICULAS -> Filtro.PELICULAS
+	Seccion.SERIES -> Filtro.SERIES
+	else -> Filtro.TODO
+}
+
+/**
+ * A platform with a row for each genre.
+ */
+@Composable
+private fun PlataformaPantalla(plataforma: String, nombre: String, seccion: Seccion) {
+	val catalogo = koinInject<Catalogo>()
+	val navigation = koinInject<NavigationRepository>()
+	var filtro by remember { mutableStateOf(filtroInicial(plataforma + seccion, seccion)) }
+	val clave = "$plataforma/${filtro.name}"
+	var filas by remember(filtro) { mutableStateOf(catalogo.ultimasPlataforma(plataforma, filtro.tipos)) }
+	var error by remember(filtro) { mutableStateOf<String?>(null) }
+
+	LaunchedEffect(filtro) {
+		while (true) {
+			val resultado = intentar {
+				catalogo.filasPlataforma(plataforma, filtro.tipos).collect { nuevas ->
+					error = null
+					if (nuevas.size >= filas.size) filas = nuevas
+				}
+			}
+			if (resultado.isSuccess) break
+			if (filas.isEmpty()) error = resultado.exceptionOrNull()?.mensajeCasa()
+			delay(5_000)
+		}
+	}
+
+	PantallaFilas(
+		pantalla = clave,
+		filas = filas,
+		error = error,
+		version = 0,
+		ultimoFoco = { focosPlataforma[clave] },
+		onFoco = { fila, titulo -> focosPlataforma[clave] = fila to titulo },
+		onVerMas = { fila -> navigation.navigate(Destinations.verTodo(fila.clave, "$nombre: ${fila.titulo.replaceFirstChar { it.lowercase() }}", seccion)) },
+	) { requester ->
+		// Networks only have series
+		Encabezado(plataforma, nombre, if (plataforma.startsWith("red-")) emptyList() else FILTROS_TIPO, filtro, requester) {
+			filtro = it
+			ultimoFiltro = plataforma + seccion to it
+		}
+	}
+}
+
+@Composable
+private fun Encabezado(fila: String, nombre: String, filtros: List<Filtro>, filtro: Filtro, focusRequester: FocusRequester, onFiltro: (Filtro) -> Unit) = Row(
+	modifier = Modifier
+		.fillMaxWidth()
+		.padding(start = MARGEN, end = MARGEN, top = 18.dp, bottom = 10.dp)
+		.height(40.dp),
+	horizontalArrangement = Arrangement.SpaceBetween,
+	verticalAlignment = Alignment.CenterVertically,
+) {
+	Logo(logoFila(fila), nombre, 28.dp) {
+		Text(nombre, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+	}
+	Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+		for (opcion in filtros) Button(
+			onClick = { onFiltro(opcion) },
+			shape = CircleShape,
+			colors = ButtonDefaults.colors(
+				containerColor = if (opcion == filtro) Color.White.copy(alpha = 0.22f) else Color.Transparent,
+				contentColor = Color.White,
+				focusedContainerColor = Color.White,
+				focusedContentColor = CasaColores.fondo,
+			),
+			modifier = if (opcion == filtro) Modifier.focusRequester(focusRequester) else Modifier,
+		) { Text(opcion.texto, fontWeight = FontWeight.Bold, maxLines = 1) }
+	}
+}
+
 @Composable
 private fun VerTodoPantalla(fila: String, nombre: String, seccion: Seccion) {
 	val esBiblioteca = fila.startsWith(Catalogo.BIBLIOTECA)
 	var filtro by remember {
-		mutableStateOf(
-			ultimoFiltro?.takeIf { it.first == fila + seccion }?.second ?: when {
-				esBiblioteca -> Filtro.NOMBRE
-				seccion == Seccion.PELICULAS -> Filtro.PELICULAS
-				seccion == Seccion.SERIES -> Filtro.SERIES
-				else -> Filtro.TODO
-			}
-		)
+		mutableStateOf(if (esBiblioteca) ultimoFiltro?.takeIf { it.first == fila + seccion }?.second ?: Filtro.NOMBRE else filtroInicial(fila + seccion, seccion))
 	}
+	val focusRequester = remember { FocusRequester() }
 
 	Column(
 		Modifier
 			.fillMaxSize()
 			.background(CasaColores.fondo)
+			.mantenerArriba { runCatching { focusRequester.requestFocus() } }
 	) {
-		Row(
-			modifier = Modifier
-				.fillMaxWidth()
-				.padding(start = MARGEN, end = MARGEN, top = 18.dp, bottom = 10.dp)
-				.height(40.dp),
-			horizontalArrangement = Arrangement.SpaceBetween,
-			verticalAlignment = Alignment.CenterVertically,
-		) {
-			Logo(logoFila(fila), nombre, 28.dp) {
-				Text(nombre, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-			}
-			Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-				when {
-					esBiblioteca -> FILTROS_BIBLIOTECA
-					fila == Catalogo.MIS_SERIES || fila == Catalogo.MIS_PELICULAS -> emptyList()
-					else -> FILTROS_TIPO
-				}.forEach { opcion ->
-					Button(
-						onClick = {
-							filtro = opcion
-							ultimoFiltro = fila + seccion to opcion
-						},
-						shape = CircleShape,
-						colors = ButtonDefaults.colors(
-							containerColor = if (opcion == filtro) Color.White.copy(alpha = 0.22f) else Color.Transparent,
-							contentColor = Color.White,
-							focusedContainerColor = Color.White,
-							focusedContentColor = CasaColores.fondo,
-						),
-					) { Text(opcion.texto, fontWeight = FontWeight.Bold, maxLines = 1) }
-				}
-			}
+		val filtros = when {
+			esBiblioteca -> FILTROS_BIBLIOTECA
+			fila == Catalogo.MIS_SERIES || fila == Catalogo.MIS_PELICULAS || fila.startsWith("red-") -> emptyList()
+			else -> FILTROS_TIPO
+		}
+		Encabezado(fila, nombre, filtros, filtro, focusRequester) {
+			filtro = it
+			ultimoFiltro = fila + seccion to it
 		}
 		// Every filter has its own list and position
 		androidx.compose.runtime.key(filtro) { Grilla(fila, filtro) }
