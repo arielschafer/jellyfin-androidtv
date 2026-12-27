@@ -1,0 +1,239 @@
+package org.jellyfin.androidtv.casa
+
+import java.time.LocalDate
+import java.time.LocalDateTime
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import org.jellyfin.sdk.api.client.ApiClient
+import org.jellyfin.sdk.api.client.extensions.displayPreferencesApi
+import org.jellyfin.sdk.api.client.extensions.itemsApi
+import org.jellyfin.sdk.model.api.BaseItemDto
+import org.jellyfin.sdk.model.api.BaseItemKind
+import org.jellyfin.sdk.model.api.ItemFilter
+import org.jellyfin.sdk.model.api.ItemSortBy
+import org.jellyfin.sdk.model.api.SortOrder
+
+private const val ID_SERVIDOR = "casa-gustos"
+private const val CLIENTE = "casa"
+private const val CAMPO_HUELLAS = "huellas"
+private const val CAMPO_PREGUNTADO = "preguntado"
+private const val VIGENCIA = 20 * 60_000L
+private const val MAX_HUELLAS = 200
+private const val MAX_CAPITULOS = 400
+private const val DETALLES_POR_VEZ = 14
+private const val ESPERA_DETALLES = 14_000L
+private const val DIAS_ABANDONO = 21L
+private const val ABANDONADA = -0.3f
+private const val PELICULA_VISTA = 0.8f
+private const val FAVORITA = 0.9f
+private const val PARTE_VISTA = 60.0
+
+/**
+ * Learns what each profile likes. It is stored by Jellyfin for every user, so it is the same in all televisions and stays
+ * when the videos are deleted.
+ */
+class Algoritmo(private val api: ApiClient, private val gustos: Gustos) {
+	private val json = Json { ignoreUnknownKeys = true }
+	private val mutex = Mutex()
+	private var huellas: Map<String, Huella> = emptyMap()
+	private var leido = false
+	private var momento = 0L
+	private var preguntado = true
+
+	@Volatile
+	var afinidad: Afinidad? = null
+		private set
+
+	/**
+	 * Titles that are similar to a liked one according to TMDB, with the name of that one.
+	 */
+	val recomendadoPor = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+	/**
+	 * There is nothing to learn from yet and the first question was not answered.
+	 */
+	val faltaPreguntar get() = leido && !preguntado && afinidad?.suficiente != true
+
+	suspend fun usarPerfil() = mutex.withLock {
+		huellas = emptyMap()
+		recomendadoPor.clear()
+		afinidad = null
+		leido = false
+		preguntado = true
+		momento = 0L
+	}
+
+	/**
+	 * Learn from what was watched since the last time.
+	 */
+	suspend fun preparar(biblioteca: Map<String, BaseItemDto>, detalles: suspend (String) -> JsonObject?) = mutex.withLock {
+		if (afinidad != null && System.currentTimeMillis() - momento < VIGENCIA) return@withLock
+		if (!leido) intentar { leer() }.onFailure { return@withLock }
+		val antes = huellas
+		intentar { observar(biblioteca) }
+
+		val faltan = huellas.values.filter { it.rasgos.isEmpty() && it.valor != 0f }.sortedByDescending { kotlin.math.abs(it.valor) * 1000 + it.dia % 1000 }.take(DETALLES_POR_VEZ)
+		withTimeoutOrNull(ESPERA_DETALLES) {
+			coroutineScope {
+				faltan.map { huella ->
+					async {
+						val tipo = TipoTitulo.entries.firstOrNull { huella.clave.startsWith("${it.ruta}:") } ?: return@async null
+						intentar { detalles(huella.clave) }.getOrNull()?.let { huella.copy(rasgos = rasgos(it, tipo)) }
+					}
+				}.awaitAll().filterNotNull().forEach(::poner)
+			}
+		}
+		if (huellas != antes) intentar { guardar() }
+		calcular()
+		momento = System.currentTimeMillis()
+	}
+
+	private fun poner(huella: Huella) {
+		huellas = huellas + (huella.clave to huella)
+	}
+
+	private fun calcular() {
+		afinidad = Afinidad(huellas.values.toList(), LocalDate.now().toEpochDay())
+	}
+
+	private fun cambiar(clave: String, nombre: String, dia: Long = LocalDate.now().toEpochDay(), cambio: (Huella) -> Huella) {
+		val anterior = huellas[clave] ?: Huella(clave, nombre, dia)
+		poner(cambio(anterior).let { it.copy(dia = maxOf(it.dia, dia)) })
+	}
+
+	private suspend fun observar(biblioteca: Map<String, BaseItemDto>) {
+		val limite = LocalDateTime.now().minusDays(DIAS_ABANDONO)
+		fun dia(fecha: LocalDateTime?) = (fecha?.toLocalDate() ?: LocalDate.now()).toEpochDay()
+
+		val capitulos = withContext(Dispatchers.IO) {
+			api.itemsApi.getItems(
+				recursive = true,
+				includeItemTypes = setOf(BaseItemKind.EPISODE),
+				filters = setOf(ItemFilter.IS_PLAYED),
+				sortBy = setOf(ItemSortBy.DATE_PLAYED),
+				sortOrder = setOf(SortOrder.DESCENDING),
+				enableImages = false,
+				enableTotalRecordCount = false,
+				limit = MAX_CAPITULOS,
+			).content.items
+		}.groupBy { it.seriesId }
+
+		for ((clave, item) in biblioteca) {
+			val datos = item.userData ?: continue
+			val vistos = capitulos[item.id].orEmpty()
+			val fecha = vistos.mapNotNull { it.userData?.lastPlayedDate }.maxOrNull() ?: datos.lastPlayedDate
+			val visto = when {
+				datos.isFavorite -> FAVORITA
+				vistos.size == 1 && !datos.played && fecha?.isBefore(limite) == true -> ABANDONADA
+				vistos.isNotEmpty() -> (0.35f + 0.1f * vistos.size).coerceAtMost(1f)
+				item.type == BaseItemKind.MOVIE && datos.played -> PELICULA_VISTA
+				item.type == BaseItemKind.MOVIE && datos.playbackPositionTicks > 0 && (datos.playedPercentage ?: 100.0) < PARTE_VISTA && fecha?.isBefore(limite) == true -> ABANDONADA
+				else -> continue
+			}
+			val anterior = huellas[clave]
+			// The episodes are deleted after some days, so keep the best value
+			val nuevo = if (anterior == null) visto else maxOf(visto, anterior.visto)
+			val nuevoDia = dia(fecha)
+			if (anterior == null || nuevo != anterior.visto || nuevoDia > anterior.dia) cambiar(clave, item.name.orEmpty(), nuevoDia) { it.copy(visto = nuevo) }
+		}
+		// Likes from before
+		for (gusto in gustos.gustados) if (huellas[gusto.clave]?.gusto != 1) cambiar(gusto.clave, gusto.nombre) { it.copy(gusto = 1) }
+		for (clave in gustos.rechazados) if (huellas[clave]?.gusto != -1) cambiar(clave, "") { it.copy(gusto = -1) }
+	}
+
+	// Actions
+
+	private suspend fun anotar(clave: String, nombre: String, cambio: (Huella) -> Huella) = mutex.withLock {
+		if (!leido) return@withLock
+		cambiar(clave, nombre, cambio = cambio)
+		calcular()
+		// Load the traits of the title the next time
+		momento = 0L
+		intentar { guardar() }
+	}
+
+	suspend fun gusto(clave: String, nombre: String, gusta: Boolean?) = anotar(clave, nombre) { it.copy(gusto = if (gusta == null) 0 else if (gusta) 1 else -1) }
+	suspend fun pedido(clave: String, nombre: String) = anotar(clave, nombre) { it.copy(pedido = true) }
+	suspend fun dejado(clave: String, nombre: String) = anotar(clave, nombre) { it.copy(visto = ABANDONADA) }
+
+	suspend fun elegidos(titulos: List<Titulo>) = mutex.withLock {
+		preguntado = true
+		for (titulo in titulos) cambiar(titulo.clave, titulo.nombre) { it.copy(elegido = true) }
+		calcular()
+		momento = 0L
+		intentar { guardar() }
+	}
+
+	// Server
+
+	private suspend fun pedir() = withContext(Dispatchers.IO) {
+		api.displayPreferencesApi.getDisplayPreferences(displayPreferencesId = ID_SERVIDOR, client = CLIENTE).content
+	}
+
+	private fun interpretar(texto: String?) = runCatching { json.decodeFromString<List<Huella>>(texto ?: "[]") }.getOrDefault(emptyList())
+
+	private suspend fun leer() {
+		val datos = pedir().customPrefs
+		huellas = interpretar(datos[CAMPO_HUELLAS]).associateBy { it.clave }
+		preguntado = datos[CAMPO_PREGUNTADO] == "true"
+		leido = true
+		// The likes from another television
+		for (huella in huellas.values) {
+			val propio = gustos[huella.clave]
+			if (huella.gusto == 1 && propio != true) gustos.marcar(huella.clave, huella.nombre, true)
+			if (huella.gusto == -1 && propio != false) gustos.marcar(huella.clave, huella.nombre, false)
+		}
+	}
+
+	private suspend fun guardar() {
+		val datos = pedir()
+		// Another television could have added something
+		val otras = interpretar(datos.customPrefs[CAMPO_HUELLAS]).filter { it.clave !in huellas }
+		val todas = (huellas.values + otras).sortedByDescending { it.dia }.take(MAX_HUELLAS)
+		huellas = todas.associateBy { it.clave }
+		withContext(Dispatchers.IO) {
+			api.displayPreferencesApi.updateDisplayPreferences(
+				displayPreferencesId = ID_SERVIDOR,
+				client = CLIENTE,
+				data = datos.copy(customPrefs = datos.customPrefs + mapOf(CAMPO_HUELLAS to json.encodeToString(todas), CAMPO_PREGUNTADO to preguntado.toString())),
+			)
+		}
+	}
+
+	// Results
+
+	private fun util() = afinidad?.takeIf { it.suficiente }
+
+	fun puntaje(titulo: Titulo): Int? {
+		if (titulo.rasgos.isEmpty()) return null
+		return util()?.puntaje(titulo.rasgos, titulo.voto, titulo.clave in recomendadoPor)
+	}
+
+	fun visto(clave: String) = huellas[clave]?.let { it.visto != 0f } == true
+
+	/**
+	 * A percentage and the reason, only for titles that match.
+	 */
+	fun coincidencia(ficha: Ficha): String? {
+		val datos = ficha.datos ?: return null
+		val calculo = util() ?: return null
+		val clave = ficha.titulo.clave
+		val rasgos = rasgos(datos, ficha.tipo)
+		val puntaje = calculo.puntaje(rasgos, datos.texto("voteAverage")?.toFloatOrNull(), clave in recomendadoPor)
+		if (puntaje < MINIMO_VISIBLE) return null
+		val parecido = recomendadoPor[clave] ?: calculo.parecido(clave, rasgos)?.nombre
+		return "$puntaje% de coincidencia" + parecido?.takeIf { it.isNotBlank() }?.let { "  •  Similar a $it" }.orEmpty()
+	}
+
+	private companion object {
+		const val MINIMO_VISIBLE = 60
+	}
+}

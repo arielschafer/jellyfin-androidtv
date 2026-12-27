@@ -79,6 +79,8 @@ data class Titulo(
 	val sobrelinea: String? = null,
 	val etiqueta: String? = null,
 	val puesto: Int? = null,
+	val rasgos: List<String> = emptyList(),
+	val voto: Float? = null,
 ) {
 	/**
 	 * Everything that is visible in a card, used to find titles that did not change.
@@ -172,6 +174,13 @@ private enum class Pais(val clave: String, val titulo: String, val codigo: Strin
 }
 
 private const val PAGINAS_PAIS = 6
+private const val MAX_SEMILLAS = 6
+private const val MAX_GENEROS_TI = 3
+private const val MAX_POR_GENERO = 7
+private const val MAX_CONOCIDOS = 14
+private const val VARIACION = 6
+private const val VOTO_DISTINTO = 7.5f
+private const val TRAMO_PUNTAJE = 12
 private const val MESES_ADELANTOS = 8L
 private const val PAGINAS_ROTACION = 5
 private const val ESTRENO_PAIS = 2014
@@ -233,6 +242,7 @@ class Catalogo(
 	private val api: ApiClient,
 	private val casa: CasaApi,
 	private val gustos: Gustos,
+	val algoritmo: Algoritmo,
 ) {
 	companion object {
 		const val SEPARADOR = "~"
@@ -311,6 +321,7 @@ class Catalogo(
 		ultimoFoco.clear()
 		biblioteca = emptyMap()
 		etiquetas = emptyMap()
+		algoritmo.usarPerfil()
 		olvidar()
 		_version.value++
 	}
@@ -356,6 +367,7 @@ class Catalogo(
 			cargadas.clear()
 			filasPlataformas.clear()
 			casa.pedidos += "${tipo.ruta}:$tmdb"
+			algoritmo.pedido("${tipo.ruta}:$tmdb", "")
 			esperas.remove("${tipo.ruta}:$tmdb")
 		}
 		return respuesta.booleano("ok")
@@ -454,7 +466,9 @@ class Catalogo(
 	fun deSeerr(datos: JsonObject, tipo: TipoTitulo): Titulo? {
 		val id = datos.numero("id") ?: return null
 		val clave = claveSeerr(tipo, id) ?: return null
-		biblioteca[clave]?.let { return deJellyfin(it) }
+		val rasgos = rasgos(datos, tipo)
+		val voto = datos.texto("voteAverage")?.toFloatOrNull()
+		biblioteca[clave]?.let { return deJellyfin(it).copy(rasgos = rasgos, voto = voto) }
 
 		val fecha = (datos.texto("firstAirDate") ?: datos.texto("releaseDate"))?.fecha()
 		val media = datos.objeto("mediaInfo")
@@ -501,6 +515,8 @@ class Catalogo(
 			progreso = progreso,
 			etiqueta = if (!sinEstrenar && fecha != null && fecha.isAfter(LocalDate.now().minusDays(DIAS_ESTRENO))) "Estreno" else null,
 			sobrelinea = if (tipo == TipoTitulo.SERIE) "Serie" else "Película",
+			rasgos = rasgos,
+			voto = voto,
 		).conEspera(espera(datos)?.also { esperas[clave] = it } ?: esperas[clave])
 	}
 
@@ -555,6 +571,8 @@ class Catalogo(
 			estado = EstadoTitulo.DISPONIBLE,
 			progreso = if (seguir && duracion > 0 && posicion > 0) (posicion.toFloat() / duracion).coerceIn(0f, 1f) else null,
 			item = item,
+			rasgos = rasgosPropios(item, tipo),
+			voto = item.communityRating,
 			etiqueta = etiquetas[item.id].takeIf { !seguir },
 			sobrelinea = when {
 				episodio -> listOfNotNull(codigo, item.name).joinToString(" ")
@@ -563,6 +581,12 @@ class Catalogo(
 				else -> null
 			},
 		)
+	}
+
+	private fun rasgosPropios(item: BaseItemDto, tipo: TipoTitulo?): List<String> {
+		if (tipo == null) return emptyList()
+		val generos = item.genres.orEmpty().map(::generoEnCastellano).mapNotNull { nombre -> NOMBRES_GENEROS.entries.firstOrNull { it.value.equals(nombre, ignoreCase = true) }?.key }
+		return generos.map { "g$it" } + listOfNotNull(item.productionYear?.let { "d${it / 10}" }, "t${tipo.ruta}")
 	}
 
 	fun fondoGrande(item: BaseItemDto) = (item.itemBackdropImages.firstOrNull() ?: item.parentBackdropImages.firstOrNull())?.getUrl(api, maxWidth = 1280)
@@ -643,6 +667,65 @@ class Catalogo(
 		.filter { it.clave !in gustos.rechazados }
 		.let { completar(it) }
 
+	/**
+	 * Titles for this profile: similar to what was liked and popular ones of the favorite genres, sorted by how well they match.
+	 */
+	private suspend fun paraTi(tipos: List<TipoTitulo>, plataformas: Plataformas, ocultos: Set<String>, propios: List<Titulo>): List<Titulo> = coroutineScope {
+		algoritmo.preparar(biblioteca) { clave -> seerr(clave.replace(':', '/')) }
+		val afinidad = algoritmo.afinidad?.takeIf { it.suficiente } ?: return@coroutineScope emptyList()
+
+		val similares = afinidad.preferidos.take(MAX_SEMILLAS).map { huella ->
+			async {
+				val tipo = TipoTitulo.entries.firstOrNull { huella.clave.startsWith("${it.ruta}:") } ?: return@async emptyList()
+				if (tipo !in tipos) return@async emptyList()
+				resultados("${huella.clave.replace(':', '/')}/recommendations?page=1").mapNotNull { deSeerr(it, tipo) }
+					.onEach { if (huella.nombre.isNotBlank()) algoritmo.recomendadoPor.putIfAbsent(it.clave, huella.nombre) }
+			}
+		}
+		val generos = afinidad.mejores('g', MAX_GENEROS_TI).mapNotNull { id -> GENEROS.firstOrNull { it.pelicula == id } }.map { genero ->
+			async {
+				descubrir(tipos, ocultos) { tipo -> genero.consulta(tipo)?.let { "$it&watchProviders=${plataformas.todas}&watchRegion=${plataformas.region}&sortBy=popularity.desc" } }
+			}
+		}
+		val paises = afinidad.mejores('p', 2).mapNotNull { codigo -> Pais.entries.firstOrNull { it.codigo == codigo } }.filter { TipoTitulo.SERIE in tipos }
+			.map { async { porPais(it, 1).orEmpty().take(MAX_FILA) } }
+
+		val azar = kotlin.random.Random(LocalDate.now().toEpochDay() * 31 + vuelta)
+		val candidatos = ((similares + generos + paises).awaitAll().flatten() + propios)
+			.distinctBy { it.clave }
+			.filter { it.clave !in gustos.rechazados && it.estado != EstadoTitulo.SIN_ESTRENAR && it.estado != EstadoTitulo.AGENDADO }
+			.filter { it.item?.userData?.played != true && !algoritmo.visto(it.clave) }
+			.mapNotNull { titulo -> algoritmo.puntaje(titulo)?.let { titulo to it + azar.nextInt(VARIACION) } }
+			.sortedByDescending { it.second }
+			.map { it.first }
+
+		// Not everything of the same genre, and something different from time to time
+		val elegidos = mutableListOf<Titulo>()
+		val porGenero = mutableMapOf<String, Int>()
+		for (titulo in candidatos) {
+			val genero = titulo.rasgos.firstOrNull { it.startsWith("g") }.orEmpty()
+			if ((porGenero[genero] ?: 0) >= MAX_POR_GENERO) continue
+			porGenero[genero] = (porGenero[genero] ?: 0) + 1
+			elegidos += titulo
+			if (elegidos.size == MAX_FILA) break
+		}
+		val distintos = candidatos.filter { it !in elegidos && (it.voto ?: 0f) >= VOTO_DISTINTO }.shuffled(azar).take(2)
+		distintos.forEachIndexed { indice, titulo -> elegidos.add(minOf(elegidos.size, 6 + indice * 6), titulo) }
+		elegidos.take(MAX_FILA)
+	}
+
+	/**
+	 * Well known titles to choose from the first time.
+	 */
+	suspend fun conocidos(): List<Titulo> = coroutineScope {
+		val listas = listOf(
+			async { TipoTitulo.entries.flatMap { tipo -> resultados("${tipo.descubrir}?page=1&sortBy=vote_count.desc").mapNotNull { deSeerr(it, tipo) }.take(MAX_CONOCIDOS) } },
+			async { intentar { porPais(Pais.ESPANIA, 1) }.getOrNull().orEmpty().take(MAX_CONOCIDOS / 2) },
+			async { intentar { top(TipoTitulo.entries) }.getOrNull().orEmpty() },
+		).awaitAll()
+		listas.flatten().distinctBy { it.clave }.filter { it.afiche != null }.map { it.copy(puesto = null, etiqueta = null) }.shuffled().take(MAX_CONOCIDOS * 2)
+	}
+
 	private suspend fun ultimosVistos(): List<BaseItemDto> = withContext(Dispatchers.IO) {
 		api.itemsApi.getItems(
 			recursive = true,
@@ -715,6 +798,7 @@ class Catalogo(
 			.filter { it.tmdb != null && it.item == null && it.resumen.isNotBlank() && it.clave !in gustos.rechazados }
 			.distinctBy { it.clave }
 			.shuffled()
+			.sortedByDescending { (algoritmo.puntaje(it) ?: 0) / TRAMO_PUNTAJE }
 	}
 
 	private suspend fun rotada(fila: String, tipos: List<TipoTitulo>): List<Titulo> {
@@ -763,6 +847,7 @@ class Catalogo(
 	suspend fun sorpresa(): Pair<Titulo, BaseItemDto>? {
 		if (biblioteca.isEmpty()) cargarBiblioteca()
 		val opciones = biblioteca.filter { (clave, item) -> item.userData?.played != true && clave !in gustos.rechazados }.values.shuffled()
+			.sortedByDescending { (algoritmo.puntaje(deJellyfin(it)) ?: 0) / TRAMO_PUNTAJE }
 		for (item in opciones.take(MAX_INTENTOS)) {
 			val video = if (item.type == BaseItemKind.MOVIE) item else withContext(Dispatchers.IO) {
 				api.tvShowsApi.getNextUp(seriesId = item.id, limit = 1).content.items.firstOrNull()
@@ -955,6 +1040,7 @@ class Catalogo(
 		} else {
 			if (plataformas != null) {
 				val region = "watchRegion=${plataformas.region}&sortBy=popularity.desc"
+				agregar("parati", "Recomendados para ti", intentar { paraTi(tipos, plataformas, ocultos, propios) }.getOrDefault(emptyList()))
 				agregar(TOP, "Top 10 de hoy", top(tipos))
 				agregar("novedades", "Novedades", mezclar(emptyList(), descubrir(tipos, ocultos) { tipo ->
 					"watchProviders=${plataformas.todas}&$region&${desde(tipo, hoy.minusMonths(6))}"
@@ -980,7 +1066,12 @@ class Catalogo(
 				}
 			}
 
-			for (genero in CATEGORIAS) {
+			// The favorite genres first, the others keep their order
+			val afinidad = algoritmo.afinidad?.takeIf { it.suficiente }
+			val categorias = if (afinidad == null) CATEGORIAS else CATEGORIAS.sortedByDescending { genero ->
+				if (genero.filtro.isNotEmpty()) 0 else (afinidad.peso("g${genero.pelicula?.substringBefore(Y)}") * 10).toInt()
+			}
+			for (genero in categorias) {
 				val mios = propios.filter { titulo ->
 					titulo.item?.genres.orEmpty().any { nombre -> genero.palabras.any { nombre.contains(it, ignoreCase = true) } }
 				}

@@ -17,6 +17,7 @@ import org.jellyfin.androidtv.BuildConfig
 import org.jellyfin.androidtv.auth.repository.ServerRepository
 import org.jellyfin.androidtv.auth.repository.UserRepository
 import org.jellyfin.androidtv.auth.repository.UserRepositoryImpl
+import org.jellyfin.androidtv.casa.Algoritmo
 import org.jellyfin.androidtv.casa.CasaApi
 import org.jellyfin.androidtv.casa.Castellano
 import org.jellyfin.androidtv.casa.Catalogo
@@ -151,7 +152,8 @@ val appModule = module {
 	single { DataRefreshService() }
 	single { CasaApi(androidContext()) }
 	single { Gustos(androidContext()) }
-	single { Catalogo(get(), get(), get()) }
+	single { Algoritmo(get(), get()) }
+	single { Catalogo(get(), get(), get(), get()) }
 	single { Castellano(androidContext(), get(), get()) }
 	single { TraductorTextos(androidContext()) }
 	single { Terminados(get(), get(), get(), get()) }

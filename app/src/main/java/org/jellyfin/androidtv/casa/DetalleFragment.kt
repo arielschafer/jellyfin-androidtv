@@ -253,6 +253,8 @@ private fun FichaContenido(ficha: Ficha, actualizar: () -> Unit) {
 	}
 }
 
+private val COINCIDENCIA = Color(0xFF6FD08C)
+
 @Composable
 private fun FichaPrincipal(ficha: Ficha, focusRequester: FocusRequester, actualizar: () -> Unit) {
 	val siguiente = ficha.siguiente
@@ -275,6 +277,18 @@ private fun FichaPrincipal(ficha: Ficha, focusRequester: FocusRequester, actuali
 			Text(resumenDatos(ficha), color = TEXTO_CLARO, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
 			if (siguiente != null) Calidad(siguiente)
 		}
+
+		val algoritmo = koinInject<Catalogo>().algoritmo
+		val coincidencia = remember(ficha) { algoritmo.coincidencia(ficha) }
+		if (coincidencia != null) Text(
+			coincidencia,
+			color = COINCIDENCIA,
+			fontSize = 14.sp,
+			fontWeight = FontWeight.Bold,
+			maxLines = 1,
+			overflow = TextOverflow.Ellipsis,
+			modifier = Modifier.padding(top = 8.dp),
+		)
 
 		val episodio = siguiente?.takeIf { ficha.tipo == TipoTitulo.SERIE && (it.avance() != null || (it.indexNumber ?: 1) > 1 || (it.parentIndexNumber ?: 1) > 1) }
 		if (episodio != null) Text(
@@ -433,8 +447,12 @@ fun Iconos(ficha: Ficha, item: BaseItemDto?, modifier: Modifier = Modifier) {
 		val clave = ficha.titulo.clave
 		val gusto = gustos[clave]
 		fun marcar(gusta: Boolean) {
-			gustos.marcar(clave, ficha.titulo.nombre, gusta.takeIf { it != gusto })
-			catalogo.recargar(todo = true)
+			val nuevo = gusta.takeIf { it != gusto }
+			gustos.marcar(clave, ficha.titulo.nombre, nuevo)
+			scope.launch {
+				catalogo.algoritmo.gusto(clave, ficha.titulo.nombre, nuevo)
+				catalogo.recargar(todo = true)
+			}
 		}
 		BotonIcono(R.drawable.ic_casa_gusta, "Me gusta", { nombre = if (it) "gusta" else "" }, if (item == null) Modifier.focusRequester(primero) else Modifier, activo = gusto == true) { marcar(true) }
 		BotonIcono(R.drawable.ic_casa_no_gusta, "No es para mí", { nombre = if (it) "nogusta" else "" }, activo = gusto == false) { marcar(false) }
