@@ -103,6 +103,9 @@ class VivoFragment : Fragment() {
 		private const val PAUSA_SUBTITULO = 80L
 		private const val SUBTITULOS_ARRIBA = 0.34f
 
+		private const val MAX_FALLAS = 6
+		private const val ESPERA_FALLA = 3_000L
+		private const val FALLA_NUEVA = 90_000L
 		private const val ESPERA_BUSQUEDA = 70_000
 		private val IMAGENES = listOf("pgs", "vobsub", "dvbsubs")
 
@@ -117,6 +120,8 @@ class VivoFragment : Fragment() {
 	private val preferences by inject<UserPreferences>()
 	private val interaccion by activityViewModel<InteractionTrackerViewModel>()
 	private var salvapantallas: (() -> Unit)? = null
+	private var fallas = 0
+	private var ultimaFalla = 0L
 	private var conEstilo = false
 
 	// What is shown: a track of the file, the same track translated, or a file found on the internet
@@ -342,6 +347,18 @@ class VivoFragment : Fragment() {
 
 		override fun onPlayerError(error: PlaybackException) {
 			Timber.w(error, "Unable to play unfinished download")
+			// It usually works again when more of the video is available
+			val ahora = System.currentTimeMillis()
+			if (ahora - ultimaFalla > FALLA_NUEVA) fallas = 0
+			ultimaFalla = ahora
+			if (view != null && ++fallas <= MAX_FALLAS) {
+				esperando = true
+				viewLifecycleOwner.lifecycleScope.launch {
+					delay(ESPERA_FALLA * fallas)
+					player?.prepare()
+				}
+				return
+			}
 			context?.let { Toast.makeText(it, "Reproducción no disponible. Intente nuevamente en unos minutos", Toast.LENGTH_LONG).show() }
 			cerrar()
 		}

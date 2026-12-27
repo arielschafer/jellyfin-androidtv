@@ -429,7 +429,7 @@ fun CinePantalla(seccion: Seccion) {
 				filas = catalogo.ultimas(seccion)
 			}
 			if (resultado.isSuccess) break
-			if (filas.isEmpty()) error = "Sin conexión con Jellyfin. Reintentando…"
+			if (filas.isEmpty()) error = "Sin conexión. Reintentando…"
 			delay(RETRY_DELAY)
 		}
 	}

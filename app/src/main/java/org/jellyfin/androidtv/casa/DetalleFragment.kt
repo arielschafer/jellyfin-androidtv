@@ -111,8 +111,17 @@ class DetalleFragment : Fragment() {
 	}
 }
 
+// The programs of the server are sometimes restarting
+private const val INTENTOS = 3
+private const val ESPERA_INTENTO = 2_000L
+
 suspend fun pedirTemporada(context: Context, catalogo: Catalogo, ficha: Ficha, temporada: Int?, sinEstrenar: Boolean, calidad: Calidad) {
-	val resultado = intentar { catalogo.descargar(ficha.tipo, ficha.tmdb ?: throw CasaException("Título no disponible para descargar"), temporada, calidad) }
+	var resultado = Result.failure<Boolean>(CasaException("Título no disponible para descargar"))
+	if (ficha.tmdb != null) for (vez in 1..INTENTOS) {
+		if (vez > 1) delay(ESPERA_INTENTO * vez)
+		resultado = intentar { catalogo.descargar(ficha.tipo, ficha.tmdb, temporada, calidad) }
+		if (resultado.isSuccess) break
+	}
 	val mensaje = when {
 		resultado.isFailure -> resultado.exceptionOrNull()?.mensajeCasa()
 		resultado.getOrDefault(false) && sinEstrenar -> "Descarga programada al estreno"
@@ -130,8 +139,12 @@ private fun DetallePantalla(tipo: TipoTitulo, tmdb: Int?, item: java.util.UUID?)
 	var intento by remember { mutableIntStateOf(0) }
 
 	LaunchedEffect(intento) {
-		intentar { fichas.cargar(tipo, tmdb, item).collect { ficha = it } }
-			.onFailure { error = if (item != null && it !is CasaException) "Sin conexión con Jellyfin" else it.mensajeCasa() }
+		for (vez in 1..INTENTOS) {
+			val resultado = intentar { fichas.cargar(tipo, tmdb, item).collect { ficha = it } }
+			if (resultado.isSuccess || ficha != null) break
+			if (vez == INTENTOS) error = resultado.exceptionOrNull()?.mensajeCasa()
+			else delay(ESPERA_INTENTO * vez)
+		}
 	}
 
 	SeguirDescargas(ficha) { intento++ }
