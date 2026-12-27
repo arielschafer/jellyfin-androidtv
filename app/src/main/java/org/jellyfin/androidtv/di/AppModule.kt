@@ -153,7 +153,7 @@ val appModule = module {
 	single { Catalogo(get(), get(), get()) }
 	single { Castellano(androidContext(), get(), get()) }
 	single { TraductorTextos(androidContext()) }
-	single { Terminados(get(), get()) }
+	single { Terminados(get(), get(), get(), get()) }
 	single { Origenes(androidContext(), get(), get()) }
 	single { Fichas(get(), get(), get(), get(), get()) }
 	single { PlaybackControllerContainer() }
