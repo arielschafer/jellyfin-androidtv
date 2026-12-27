@@ -115,7 +115,7 @@ private class BuscadorSubtitulos(
 			JsonObject(video + ("paso" to JsonPrimitive(paso)) + (idioma?.let { mapOf("idioma" to JsonPrimitive(it)) }.orEmpty()) + (texto?.let { mapOf("texto" to JsonPrimitive(it)) }.orEmpty())),
 			timeout = 250_000,
 		)
-		if (!respuesta.booleano("ok")) throw CasaException(respuesta.texto("mensaje") ?: "Bazarr no pudo completar la operación")
+		if (!respuesta.booleano("ok")) throw CasaException(respuesta.texto("mensaje") ?: "No se pudo completar la operación")
 		return respuesta
 	}
 
@@ -146,7 +146,7 @@ private class BuscadorSubtitulos(
 
 		var stream = subtitulosJellyfin(item).buscar()
 		if (stream == null) {
-			avisar("Agregando a Jellyfin…")
+			avisar("Agregando los subtítulos…")
 			actualizarJellyfin(item)
 			val limite = System.currentTimeMillis() + JELLYFIN_TIMEOUT
 			while (stream == null && System.currentTimeMillis() < limite) {
@@ -154,7 +154,7 @@ private class BuscadorSubtitulos(
 				stream = subtitulosJellyfin(item).buscar()
 			}
 		}
-		if (stream == null) throw CasaException("Subtítulos descargados. Estarán disponibles en Jellyfin en unos minutos")
+		if (stream == null) throw CasaException("Subtítulos descargados. Estarán disponibles en unos minutos")
 		if (controller.currentlyPlayingItem?.id == item.id) controller.reiniciarConSubtitulo(stream)
 	}
 
@@ -310,12 +310,12 @@ private class BuscadorSubtitulos(
 					esperar(video)
 				}
 				hay = descargado() || traducible(item) != null
-				if (!hay && busqueda.isFailure) throw CasaException("Bazarr no responde. Intente nuevamente en unos minutos")
+				if (!hay && busqueda.isFailure) throw CasaException("No disponible en este momento. Intente nuevamente en unos minutos")
 				if (hay) break
 			}
 			if (!hay) throw CasaException("No hay subtítulos de este video en ningún idioma")
 
-			avisar("Agregando a Jellyfin…")
+			avisar("Agregando los subtítulos…")
 			actualizarJellyfin(item)
 			val limite = System.currentTimeMillis() + JELLYFIN_TIMEOUT
 			while (original == null && System.currentTimeMillis() < limite) {
@@ -340,7 +340,7 @@ private class BuscadorSubtitulos(
 		llamar(video, "guardar", texto = traducido)
 		val archivos = esperar(video)
 		val nuevo = (archivos - antes).firstOrNull() ?: archivos.firstOrNull { it.idioma == "es" }
-			?: throw CasaException("Bazarr recibió el subtítulo, pero no pudo guardarlo")
+			?: throw CasaException("No se pudieron guardar los subtítulos")
 		usar(item, nuevo, avisar)
 		return "Subtítulos traducidos y agregados"
 	}

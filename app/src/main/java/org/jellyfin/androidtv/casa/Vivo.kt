@@ -438,7 +438,7 @@ class VivoFragment : Fragment() {
 		if (tocado) return@launch
 		if (!distinto || opcion == Opcion.Ninguno) {
 			usar(Opcion.Encontrado)
-			aviso(if (distinto) "Subtítulo de Subdivx para otra versión. Se puede sincronizar en Audio y subtítulos" else "Subtítulo de Subdivx")
+			aviso(if (distinto) "Subtítulos de otra versión. Se pueden sincronizar en Audio y subtítulos" else "Subtítulos en español activados")
 		}
 	}
 
@@ -468,7 +468,7 @@ class VivoFragment : Fragment() {
 		val traducible = propias.firstOrNull { it.idioma() != null }
 		return buildList {
 			add(Opcion.Ninguno to "Desactivados")
-			if (encontrado != null) add(Opcion.Encontrado to "Español (Subdivx)")
+			if (encontrado != null) add(Opcion.Encontrado to "Español (descargado)")
 			val (castellano, otros) = propias.partition { it.formato().language.esEspanol() }
 			for (grupo in castellano) add(Opcion.DelArchivo(grupo.mediaTrackGroup.id) to nombreSubtitulo(grupo.formato()))
 			if (traducible != null) {

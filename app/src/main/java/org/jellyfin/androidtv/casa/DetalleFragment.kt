@@ -112,7 +112,7 @@ class DetalleFragment : Fragment() {
 }
 
 suspend fun pedirTemporada(context: Context, catalogo: Catalogo, ficha: Ficha, temporada: Int?, sinEstrenar: Boolean, calidad: Calidad) {
-	val resultado = intentar { catalogo.descargar(ficha.tipo, ficha.tmdb ?: throw CasaException("Título no disponible en Seerr"), temporada, calidad) }
+	val resultado = intentar { catalogo.descargar(ficha.tipo, ficha.tmdb ?: throw CasaException("Título no disponible para descargar"), temporada, calidad) }
 	val mensaje = when {
 		resultado.isFailure -> resultado.exceptionOrNull()?.mensajeCasa()
 		resultado.getOrDefault(false) && sinEstrenar -> "Descarga programada al estreno"

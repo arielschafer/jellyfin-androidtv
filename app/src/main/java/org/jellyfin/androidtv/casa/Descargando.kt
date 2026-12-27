@@ -81,8 +81,8 @@ private fun Bajada.texto(detenida: Boolean): String {
 			else -> "menos de 1 min restante"
 		}
 	}
-	if (fallida) return "No se pudo importar  ·  El archivo no es válido"
-	if (terminada) return "Descarga completa · Importando…"
+	if (fallida) return "Esta versión no se puede reproducir"
+	if (terminada) return "Descarga completa · Preparando para reproducir…"
 	return when {
 		detenida -> listOfNotNull("En pausa", porcentaje, hecho)
 		estado == "queued" || estado == "delay" -> listOfNotNull("En cola", porcentaje, hecho)
@@ -200,7 +200,7 @@ fun DescargandoPantalla() {
 				.focusGroup(),
 		) {
 			if (fallas >= FALLAS_AVISO) item(key = "aviso") {
-				Text("Sin conexión con el servidor. Reintentando…", color = CasaColores.amarillo, fontSize = 14.sp)
+				Text("Sin conexión. Reintentando…", color = CasaColores.amarillo, fontSize = 14.sp)
 			}
 			items(visibles.orEmpty(), key = { it.hash }) { bajada ->
 				val detenida = cambios[bajada.hash]?.first ?: (bajada.estado == "paused")

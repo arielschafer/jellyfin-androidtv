@@ -350,7 +350,7 @@ class Catalogo(
 
 	suspend fun seerr(ruta: String): JsonObject = limite.withPermit {
 		val respuesta = casa.script("cine_seerr", buildJsonObject { put("ruta", ruta) })
-		if (!respuesta.booleano("ok")) throw CasaException("Seerr no responde")
+		if (!respuesta.booleano("ok")) throw CasaException("No disponible en este momento. Intente nuevamente en unos minutos")
 		respuesta.objeto("datos") ?: JsonObject(emptyMap())
 	}
 

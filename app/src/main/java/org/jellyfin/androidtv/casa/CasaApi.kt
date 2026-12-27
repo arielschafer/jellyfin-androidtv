@@ -260,8 +260,8 @@ class CasaApi(context: Context) {
 	}
 
 	private suspend fun token(renew: Boolean = false): Pair<String, String> = mutex.withLock {
-		val base = url ?: throw CasaException("Sin conexión con Home Assistant")
-		val refresh = refreshToken ?: throw CasaException("Sin conexión con Home Assistant")
+		val base = url ?: throw CasaException("No disponible en este momento. Intente nuevamente en unos minutos")
+		val refresh = refreshToken ?: throw CasaException("No disponible en este momento. Intente nuevamente en unos minutos")
 
 		if (renew || accessToken == null || System.currentTimeMillis() > accessTokenExpires - TOKEN_MARGIN) {
 			val response = pedir(
@@ -269,7 +269,7 @@ class CasaApi(context: Context) {
 				form("grant_type" to "refresh_token", "refresh_token" to refresh, "client_id" to "$base/"),
 				contentType = "application/x-www-form-urlencoded",
 			)
-			if (response.codigo != HttpURLConnection.HTTP_OK) throw CasaException("La sesión de Home Assistant expiró. Vuelva a iniciar sesión")
+			if (response.codigo != HttpURLConnection.HTTP_OK) throw CasaException("La sesión expiró. Vuelva a conectar la casa en Ajustes")
 			saveAccessToken(Json.parseToJsonElement(response.texto).jsonObject)
 		}
 
@@ -290,7 +290,7 @@ class CasaApi(context: Context) {
 	 */
 	suspend fun script(nombre: String, datos: JsonObject = JsonObject(emptyMap()), timeout: Int = 30_000): JsonObject {
 		val response = autorizado("/api/services/script/$nombre?return_response", datos.toString().toByteArray(), timeout)
-		if (response.codigo != HttpURLConnection.HTTP_OK) throw CasaException("Home Assistant respondió con un error (${response.codigo})")
+		if (response.codigo != HttpURLConnection.HTTP_OK) throw CasaException("No disponible en este momento. Intente nuevamente en unos minutos")
 		return withContext(Dispatchers.Default) {
 			Json.parseToJsonElement(response.texto).jsonObject.objeto("service_response") ?: JsonObject(emptyMap())
 		}
@@ -298,7 +298,7 @@ class CasaApi(context: Context) {
 
 	private suspend fun ejecutar(nombre: String, datos: JsonObject) {
 		val response = autorizado("/api/services/script/$nombre", datos.toString().toByteArray())
-		if (response.codigo != HttpURLConnection.HTTP_OK) throw CasaException("Home Assistant respondió con un error (${response.codigo})")
+		if (response.codigo != HttpURLConnection.HTTP_OK) throw CasaException("No disponible en este momento. Intente nuevamente en unos minutos")
 	}
 
 	suspend fun panel(): PanelCasa {
@@ -374,7 +374,7 @@ suspend fun <T> intentar(block: suspend () -> T): Result<T> = try {
 	Result.failure(err)
 }
 
-fun Throwable.mensajeCasa() = (this as? CasaException)?.message ?: "Sin conexión con Home Assistant"
+fun Throwable.mensajeCasa() = (this as? CasaException)?.message ?: "No disponible en este momento. Intente nuevamente en unos minutos"
 
 private fun JsonElement?.primitivo() = (this as? JsonPrimitive)?.takeUnless { it is JsonNull }
 fun JsonObject.texto(key: String): String? = get(key).primitivo()?.contentOrNull?.takeIf { it.isNotBlank() }
