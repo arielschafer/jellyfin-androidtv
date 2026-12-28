@@ -12,7 +12,7 @@ def textos(): return re.findall(r'(?:text|content-desc)="([^"]+)"',dump())
 def tap(pat,n=0,tries=5,w=1.5):
     for _ in range(tries):
         m=[x for x in re.findall(r'<node [^>]*>',dump()) if re.search(r'(?:text|content-desc)="'+pat,x)]
-        if len(m)>n:
+        if m and len(m)>n:
             x1,y1,x2,y2=map(int,re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',m[n]).groups());sh(f'input tap {(x1+x2)//2} {(y1+y2)//2}');time.sleep(w);return True
         time.sleep(2)
     print('LOG no está',pat,textos()[:12],flush=True);return False

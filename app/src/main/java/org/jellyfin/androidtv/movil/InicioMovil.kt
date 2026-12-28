@@ -149,9 +149,9 @@ fun InicioPantalla(navegador: Navegador) {
 						if (juntos.isNotEmpty()) Text("Viendo con ${compania.nombres}", color = CasaColores.violeta, fontSize = 13.sp, modifier = Modifier.padding(horizontal = MARGEN_MOVIL))
 					}
 				}
+				if (!conectada && filas.isNotEmpty()) item(key = "conectar") { Conectar(navegador) }
 				val destacado = (filas.firstOrNull { it.clave == "parati" } ?: filas.firstOrNull { it.clave == Catalogo.TOP } ?: filas.firstOrNull { it.clave == "recientes" })?.titulos?.firstOrNull { it.afiche != null }
 				if (destacado != null) item(key = "destacado") { Destacado(destacado, navegador) }
-				if (!conectada && filas.isNotEmpty()) item(key = "conectar") { Conectar(navegador) }
 				items(filas, key = { it.clave }) { fila ->
 					if (fila.clave == "seguir") SeguirViendo(fila) { elegido = it }
 					else FilaAfiches(

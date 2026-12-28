@@ -14,6 +14,7 @@ p('POST','/Startup/Configuration',{'UICulture':'es','MetadataCountryCode':'MX','
 p('POST','/Startup/User',{'Name':'raiz','Password':w});p('POST','/Startup/RemoteAccess',{'EnableRemoteAccess':True,'EnableAutomaticPortMapping':False});p('POST','/Startup/Complete')
 t=p('POST','/Users/AuthenticateByName',{'Username':'raiz','Pw':w})['AccessToken']
 p('POST','/Library/VirtualFolders?name=Pelis&collectionType=movies&paths=%2Fmedia%2Fpelis&refreshLibrary=true',{'LibraryOptions':{}},t)
+time.sleep(20)
 p('POST','/Library/VirtualFolders?name=Series&collectionType=tvshows&paths=%2Fmedia%2Fseries&refreshLibrary=true',{'LibraryOptions':{}},t)
 open('/tmp/jt','w').write(t)
 for n in ['demo','ana','seba']:
