@@ -200,7 +200,7 @@ private fun ControlTele(onCerrar: () -> Unit) {
 						val serie = video.seriesId.takeIf { video.type == BaseItemKind.EPISODE }
 						api.imageApi.getItemImageUrl(itemId = serie ?: video.id, imageType = ImageType.PRIMARY, fillWidth = 700)
 					}
-					Box(Modifier.widthIn(max = 230.dp).fillMaxWidth().proporcionAfiche().clip(RoundedCornerShape(12.dp)).background(Negros.superficie)) {
+					Box(Modifier.widthIn(max = 176.dp).fillMaxWidth().proporcionAfiche().clip(RoundedCornerShape(12.dp)).background(Negros.superficie)) {
 						AsyncImage(model = afiche, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
 					}
 					Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
