@@ -24,6 +24,7 @@ for i in range(40):
     x=r('GET','/Items?recursive=true&includeItemTypes=Movie&fields=ProviderIds',None,t)['Items']
     if len(x)>=4 and all(y.get('ProviderIds',{}).get('Tmdb') for y in x): break
     time.sleep(3)
+    if i in (8,18,28) and len(x)<4: p('POST','/Library/Refresh',None,t)
 print('LOG biblioteca',i,[(y['Name'],y.get('ProviderIds')) for y in x])
 
 z=r('GET','/Items?recursive=true&includeItemTypes=Series,Episode&fields=ProviderIds',None,t)['Items'];print('LOG series',[(y['Name'],y['Type'],y.get('ProviderIds',{}).get('Tmdb')) for y in z])
