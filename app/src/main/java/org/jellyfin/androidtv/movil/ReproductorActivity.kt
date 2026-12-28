@@ -20,6 +20,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
 import org.jellyfin.sdk.model.serializer.toUUIDOrNull
 import org.koin.android.ext.android.getKoin
+import org.koin.core.context.GlobalContext
 import java.util.UUID
 
 /**
@@ -34,8 +35,16 @@ class ReproductorActivity : ComponentActivity() {
 		private const val NOMBRE = "nombre"
 		private const val DETALLE = "detalle"
 
-		fun abrir(context: Context, item: UUID, desdeElInicio: Boolean = false) =
-			context.startActivity(Intent(context, ReproductorActivity::class.java).putExtra(VIDEO, item.toString()).putExtra(INICIO, desdeElInicio))
+		/**
+		 * On the television when it is connected.
+		 */
+		fun abrir(context: Context, item: UUID, desdeElInicio: Boolean = false) {
+			val tele = GlobalContext.get().get<Transmision>()
+			if (tele.activa) {
+				tele.reproducir(item, desde = 0L.takeIf { desdeElInicio })
+				TeleActivity.abrir(context)
+			} else context.startActivity(Intent(context, ReproductorActivity::class.java).putExtra(VIDEO, item.toString()).putExtra(INICIO, desdeElInicio))
+		}
 
 		fun abrirVivo(context: Context, direccion: String, nombre: String, detalle: String) =
 			context.startActivity(Intent(context, ReproductorActivity::class.java).putExtra(DIRECCION, direccion).putExtra(NOMBRE, nombre).putExtra(DETALLE, detalle))
@@ -51,7 +60,7 @@ class ReproductorActivity : ComponentActivity() {
 		pantallaCompleta()
 		empezar(intent)
 		setContent {
-			TemaMovil { reproductor?.let { PantallaReproductor(it, enVentana, onVentana = ::ventana, onCerrar = ::finish) } }
+			TemaMovil { reproductor?.let { PantallaReproductor(it, enVentana, onVentana = ::ventana, onTele = ::pasarALaTele, onCerrar = ::finish) } }
 		}
 	}
 
@@ -68,6 +77,17 @@ class ReproductorActivity : ComponentActivity() {
 		val direccion = intent.getStringExtra(DIRECCION)
 		if (direccion != null) nuevo.abrirVivo(direccion, intent.getStringExtra(NOMBRE).orEmpty(), intent.getStringExtra(DETALLE).orEmpty())
 		else intent.getStringExtra(VIDEO)?.toUUIDOrNull()?.let { nuevo.abrir(it, intent.getBooleanExtra(INICIO, false)) } ?: finish()
+	}
+
+	/**
+	 * Continues on the television from the same place.
+	 */
+	private fun pasarALaTele() {
+		val actual = reproductor ?: return
+		val video = actual.identificador ?: return
+		getKoin().get<Transmision>().reproducir(video, actual.posicion, actual.audioElegido, actual.subtituloElegido)
+		TeleActivity.abrir(this)
+		finish()
 	}
 
 	private fun pantallaCompleta() = WindowCompat.getInsetsController(window, window.decorView).apply {

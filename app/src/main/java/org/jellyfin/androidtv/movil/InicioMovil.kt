@@ -143,6 +143,7 @@ fun InicioPantalla(navegador: Navegador) {
 					Column(Modifier.statusBarsPadding()) {
 						Row(Modifier.fillMaxWidth().padding(start = MARGEN_MOVIL, end = 8.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
 							Text(casa.nombreApp, color = CasaColores.violeta, fontSize = 24.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+							BotonTransmitir()
 							Icono(R.drawable.ic_dado, "Sorpréndeme") { sorpresa = true }
 							Avatar(32.dp, Modifier.padding(horizontal = 6.dp).clickable { navegador.perfiles = true })
 						}
