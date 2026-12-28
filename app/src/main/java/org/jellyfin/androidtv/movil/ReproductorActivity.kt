@@ -18,8 +18,9 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
-import java.util.UUID
+import org.jellyfin.sdk.model.serializer.toUUIDOrNull
 import org.koin.android.ext.android.getKoin
+import java.util.UUID
 
 /**
  * What to play: something of the library, something that is stored in the phone or something that is still being downloaded by
@@ -66,7 +67,7 @@ class ReproductorActivity : ComponentActivity() {
 		reproductor = nuevo
 		val direccion = intent.getStringExtra(DIRECCION)
 		if (direccion != null) nuevo.abrirVivo(direccion, intent.getStringExtra(NOMBRE).orEmpty(), intent.getStringExtra(DETALLE).orEmpty())
-		else nuevo.abrir(UUID.fromString(intent.getStringExtra(VIDEO)), intent.getBooleanExtra(INICIO, false))
+		else intent.getStringExtra(VIDEO)?.toUUIDOrNull()?.let { nuevo.abrir(it, intent.getBooleanExtra(INICIO, false)) } ?: finish()
 	}
 
 	private fun pantallaCompleta() = WindowCompat.getInsetsController(window, window.decorView).apply {
