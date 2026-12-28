@@ -187,9 +187,9 @@ private fun EpisodiosContenido(ficha: Ficha, actualizar: () -> Unit) {
 			Toast.makeText(context, if (temporada.sinEstrenar) "Descarga automática al estreno" else "Temporada solicitada · En espera de descarga", Toast.LENGTH_SHORT).show()
 			return
 		}
-		elegirCalidad(context, "${temporada.nombre.lowercase()}") { calidad ->
+		elegirDescarga(context, temporada.nombre.lowercase()) { opciones ->
 			scope.launch {
-				pedirTemporada(context, catalogo, ficha, temporada.numero, temporada.sinEstrenar, calidad)
+				pedirTemporada(context, catalogo, ficha, temporada.numero, temporada.sinEstrenar, opciones)
 				actualizar()
 			}
 		}
@@ -199,11 +199,11 @@ private fun EpisodiosContenido(ficha: Ficha, actualizar: () -> Unit) {
 		val tmdb = ficha.tmdb ?: return
 		val clave = temporada.numero to capitulo.numero
 		if (clave in pedidos) return
-		elegirCalidad(context, "episodio ${capitulo.numero}") { calidad ->
+		elegirDescarga(context, "episodio ${capitulo.numero}", conSiguientes = true) { opciones ->
 			pedidos += clave
-			Toast.makeText(context, "Buscando T${temporada.numero}: E${capitulo.numero}…", Toast.LENGTH_SHORT).show()
+			Toast.makeText(context, "Buscando T${temporada.numero}: E${capitulo.numero}${if (opciones.siguientes) " y los siguientes" else ""}…", Toast.LENGTH_SHORT).show()
 			scope.launch {
-				intentar { catalogo.descargarCapitulo(tmdb, temporada.numero, capitulo.numero, calidad) }.onFailure {
+				intentar { catalogo.descargarCapitulo(tmdb, temporada.numero, capitulo.numero, opciones) }.onFailure {
 					pedidos -= clave
 					Toast.makeText(context, it.mensajeCasa(), Toast.LENGTH_LONG).show()
 				}

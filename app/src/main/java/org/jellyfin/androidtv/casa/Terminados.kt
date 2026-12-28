@@ -103,14 +103,14 @@ class Terminados(private val api: ApiClient, private val mutation: ItemMutationR
 	private suspend fun preguntarTemporada(context: Context, proxima: Proxima) {
 		val accion = if (proxima.estrenada) "Descargar" else "Programar descarga al estreno"
 		preguntar(context, "¿Quieres descargar la temporada ${proxima.numero} de ${proxima.nombre}?", listOf(
-			accion to { elegirCalidad(context, "temporada ${proxima.numero}") { calidad -> descargar(context.applicationContext, proxima, calidad) } },
+			accion to { elegirDescarga(context, "temporada ${proxima.numero}") { opciones -> descargar(context.applicationContext, proxima, opciones) } },
 			"Ahora no" to {},
 		))
 	}
 
-	private fun descargar(context: Context, proxima: Proxima, calidad: Calidad) {
+	private fun descargar(context: Context, proxima: Proxima, opciones: OpcionesDescarga) {
 		ProcessLifecycleOwner.get().lifecycleScope.launch {
-			val resultado = intentar { catalogo.descargar(TipoTitulo.SERIE, proxima.tmdb, proxima.numero, calidad) }
+			val resultado = intentar { catalogo.descargar(TipoTitulo.SERIE, proxima.tmdb, proxima.numero, opciones) }
 			val mensaje = when {
 				resultado.isFailure -> resultado.exceptionOrNull()?.mensajeCasa()
 				resultado.getOrDefault(false) -> if (proxima.estrenada) "Temporada ${proxima.numero} solicitada" else "Temporada ${proxima.numero}: descarga programada al estreno"
