@@ -40,10 +40,10 @@ jobs:
           python3 -c "from PIL import Image,ImageDraw;i=Image.new('RGB',(1280,720),'#5d7f8c');ImageDraw.Draw(i).rectangle((0,420,1280,720),fill='#a8644c');i.save('prueba/cam.jpg')"
           (command -v ffmpeg || (sudo apt-get update -q; sudo apt-get install -y -q ffmpeg)) >/dev/null 2>&1
           mkdir -p /tmp/media/pelis '/tmp/media/series/The Simpsons (1989)/Season 01'
-          ffmpeg -loglevel error -f lavfi -i testsrc2=s=1280x720:r=24 -f lavfi -i sine -t 330 -threads 4 -vf noise=alls=14:allf=t -c:v libx264 -preset ultrafast -b:v 6M -maxrate 7M -bufsize 7M -pix_fmt yuv420p -c:a aac -metadata:s:a:0 language=eng /tmp/v.mkv; ls -la /tmp/v.mkv
+          ffmpeg -loglevel error -f lavfi -i testsrc2=s=1280x720:r=24 -f lavfi -i sine -t 90 -threads 4 -vf noise=alls=14:allf=t -c:v libx264 -preset ultrafast -b:v 6M -maxrate 7M -bufsize 7M -pix_fmt yuv420p -c:a aac -metadata:s:a:0 language=eng /tmp/v.mkv; ls -la /tmp/v.mkv
           for n in 'Dune (2021)' 'Interstellar (2014)' 'Inception (2010)' 'Home Alone (1990)'; do cp /tmp/v.mkv "/tmp/media/pelis/$n.mkv"; done
           for n in 1 2 3; do f="/tmp/media/series/The Simpsons (1989)/Season 01/The Simpsons - S01E0$n"; cp /tmp/v.mkv "$f.mkv"; python3 -c "
-          for i in range(160): print(f'{i+1}\n00:0{i*2//60}:{i*2%60:02d},000 --> 00:0{(i*2+1)//60}:{(i*2+1)%60:02d},900\nSubtítulo de prueba {i*2} s\n')" > "$f.es-MX.srt"; done
+          for i in range(44): print(f'{i+1}\n00:0{i*2//60}:{i*2%60:02d},000 --> 00:0{(i*2+1)//60}:{(i*2+1)%60:02d},900\nSubtítulo de prueba {i*2} s\n')" > "$f.es-MX.srt"; done
           docker run -d --name jf -p 8096:8096 -v /tmp/media:/media jellyfin/jellyfin:latest && python3 prueba/jelly.py || true
           nohup python3 prueba/casa.py > casa.log 2>&1 &
           sleep 1

@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -198,19 +197,22 @@ private fun Destacado(original: Titulo, navegador: Navegador) {
 	val scope = rememberCoroutineScope()
 	val context = LocalContext.current
 	val catalogo = koinInject<Catalogo>()
-	Box(
+	Column(
 		Modifier
-			.padding(horizontal = 24.dp, vertical = 8.dp)
+			.padding(horizontal = 32.dp, vertical = 8.dp)
 			.fillMaxWidth()
-			.aspectRatio(0.72f)
 			.clip(RoundedCornerShape(14.dp))
 			.background(Negros.superficie)
 			.clickable { navegador.abrir(titulo) }
 	) {
-		AsyncImage(model = titulo.afiche?.replace("/w342/", "/w780/")?.replace("fillWidth=342", "fillWidth=780"), contentDescription = titulo.nombre, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-		Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(150.dp).background(sombraAbajo()))
-		Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(14.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-			// The name is part of the poster
+		// The name is part of the poster
+		AsyncImage(
+			model = titulo.afiche?.replace("/w342/", "/w780/")?.replace("fillWidth=342", "fillWidth=780"),
+			contentDescription = titulo.nombre,
+			contentScale = ContentScale.Crop,
+			modifier = Modifier.fillMaxWidth().proporcionAfiche(),
+		)
+		Column(Modifier.fillMaxWidth().padding(14.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
 			Text(titulo.datos.joinToString("  •  "), color = Negros.suave, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
 			Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
 				if (titulo.estado == EstadoTitulo.DISPONIBLE) BotonGrande("Reproducir", R.drawable.ic_play, Modifier.weight(1f), principal = true) {
