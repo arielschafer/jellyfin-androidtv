@@ -35,6 +35,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -345,6 +346,7 @@ private fun AccionVideo(icono: Int, texto: String, onClick: () -> Unit) = Row(
 	Text(texto, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
 }
 
+@kotlin.OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun Progreso(reproductor: ReproductorMovil, onUso: () -> Unit) {
 	var arrastrando by remember { mutableStateOf<Float?>(null) }
@@ -362,7 +364,16 @@ private fun Progreso(reproductor: ReproductorMovil, onUso: () -> Unit) {
 				arrastrando?.let { reproductor.ir((it * total).toLong()) }
 				arrastrando = null
 			},
-			colors = SliderDefaults.colors(thumbColor = CasaColores.borde, activeTrackColor = CasaColores.borde, inactiveTrackColor = Color.White.copy(alpha = 0.3f)),
+			thumb = { Box(Modifier.size(16.dp).background(CasaColores.borde, CircleShape)) },
+			track = { estado ->
+				SliderDefaults.Track(
+					sliderState = estado,
+					modifier = Modifier.height(4.dp),
+					colors = SliderDefaults.colors(activeTrackColor = CasaColores.borde, inactiveTrackColor = Color.White.copy(alpha = 0.3f)),
+					drawStopIndicator = null,
+					thumbTrackGapSize = 0.dp,
+				)
+			},
 			modifier = Modifier.weight(1f),
 		)
 		Text("−" + reloj(total - (actual * total).toLong()), fontSize = 13.sp)
