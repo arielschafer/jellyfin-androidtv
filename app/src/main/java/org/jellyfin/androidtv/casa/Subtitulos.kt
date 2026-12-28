@@ -2,6 +2,7 @@ package org.jellyfin.androidtv.casa
 
 import android.content.Context
 import android.view.Gravity
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -11,27 +12,34 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.ProcessLifecycleOwner
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
 import org.jellyfin.androidtv.ui.base.CircularProgressIndicator
 import org.jellyfin.androidtv.ui.base.Text
 import org.jellyfin.androidtv.ui.playback.PlaybackController
@@ -49,17 +57,24 @@ import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 import java.io.File
 import java.net.URL
+import java.util.UUID
 
 private const val POLL = 3_000L
 private const val BAZARR_TIMEOUT = 300_000L
 private const val JELLYFIN_TIMEOUT = 100_000L
+private const val BUSQUEDA_TIMEOUT = 100_000L
+private const val MAX_VERSIONES = 4
+private const val LISTO = "Subtítulos en español activados"
+// Not everything that is opened is going to be watched
+private const val ESPERA_AUTOMATICA = 15_000L
+private const val REFERENCIA_TIMEOUT = 90_000
+// Bazarr reads the whole file to listen to its audio
+private const val MAXIMO_AUDIO = 12_000_000_000L
 private val IDIOMAS = listOf("ea", "es")
 private val IDIOMAS_TRADUCIBLES = mapOf("en" to "inglés", "fr" to "francés", "pt" to "portugués", "it" to "italiano")
 
-/**
- * There are no subtitles in Spanish, but they could be translated.
- */
-private class SinSubtitulosException(mensaje: String) : Exception(mensaje)
+// The versions that were already used for each video, to continue with the next one
+private val probadas = mutableMapOf<UUID, Int>()
 
 private data class ArchivoSubtitulo(val idioma: String, val path: String, val peso: Int) {
 	val nombre get() = path.substringAfterLast('/')
@@ -88,8 +103,9 @@ private class BuscadorSubtitulos(
 			principal.providerIds?.get("Imdb")?.let { put("imdb", JsonPrimitive(it)) }
 			principal.name?.let { put("titulo", JsonPrimitive(it)) }
 			if (episodio) {
-				put("temporada", JsonPrimitive(item.parentIndexNumber ?: 0))
-				put("episodio", JsonPrimitive(item.indexNumber ?: 0))
+				val numeros = numerosDelArchivo(api, item)
+				put("temporada", JsonPrimitive(numeros?.first ?: 0))
+				put("episodio", JsonPrimitive(numeros?.second ?: 0))
 			}
 		}
 	}
@@ -100,7 +116,7 @@ private class BuscadorSubtitulos(
 			JsonObject(video + ("paso" to JsonPrimitive(paso)) + (idioma?.let { mapOf("idioma" to JsonPrimitive(it)) }.orEmpty()) + (texto?.let { mapOf("texto" to JsonPrimitive(it)) }.orEmpty())),
 			timeout = 250_000,
 		)
-		if (!respuesta.booleano("ok")) throw CasaException(respuesta.texto("mensaje") ?: "Bazarr no pudo completar la operación")
+		if (!respuesta.booleano("ok")) throw CasaException(respuesta.texto("mensaje") ?: "No se pudo completar la operación")
 		return respuesta
 	}
 
@@ -131,7 +147,7 @@ private class BuscadorSubtitulos(
 
 		var stream = subtitulosJellyfin(item).buscar()
 		if (stream == null) {
-			avisar("Agregando a Jellyfin…")
+			avisar("Agregando los subtítulos…")
 			actualizarJellyfin(item)
 			val limite = System.currentTimeMillis() + JELLYFIN_TIMEOUT
 			while (stream == null && System.currentTimeMillis() < limite) {
@@ -139,43 +155,127 @@ private class BuscadorSubtitulos(
 				stream = subtitulosJellyfin(item).buscar()
 			}
 		}
-		if (stream == null) throw CasaException("Subtítulo descargado. Estará disponible en Jellyfin en unos minutos")
+		if (stream == null) throw CasaException("Subtítulos descargados. Estarán disponibles en unos minutos")
 		if (controller.currentlyPlayingItem?.id == item.id) controller.reiniciarConSubtitulo(stream)
 	}
 
-	suspend fun buscar(avisar: (String) -> Unit): String {
+	/**
+	 * Waits for the file only. Bazarr synchronizes it afterwards, which takes very long for big videos.
+	 */
+	private suspend fun esperarNuevo(video: Map<String, JsonPrimitive>, antes: Set<ArchivoSubtitulo>): ArchivoSubtitulo? {
+		val limite = System.currentTimeMillis() + BUSQUEDA_TIMEOUT
+		while (System.currentTimeMillis() < limite) {
+			delay(POLL)
+			val estado = intentar { llamar(video, "estado") }.getOrNull() ?: continue
+			(estado.archivos() - antes).firstOrNull()?.let { return it }
+			if (!estado.booleano("buscando")) return null
+		}
+		return null
+	}
+
+	/**
+	 * Does everything that can be done to have subtitles in Spanish that match the video: first the ones that were made
+	 * for this version, then the ones of other versions, and at last a translation.
+	 */
+	suspend fun resolver(avisar: (String) -> Unit): String {
 		val item = controller.currentlyPlayingItem ?: throw CasaException("No hay un video en reproducción")
-		avisar("Buscando el mejor subtítulo…")
+		avisar("Buscando subtítulos en español…")
 		val video = datosVideo(item)
-		val antes = llamar(video, "estado").archivos()
+		val iniciales = llamar(video, "estado").archivos()
+		var desfasado: ArchivoSubtitulo? = null
 
-		var nuevo: ArchivoSubtitulo? = null
-		for (idioma in IDIOMAS) {
+		suspend fun probar(nuevo: ArchivoSubtitulo): Boolean {
+			val (archivo, sincronizado) = ajustar(item, video, nuevo, avisar)
+			if (sincronizado == false) {
+				desfasado = archivo
+				return false
+			}
+			usar(item, archivo, avisar)
+			return true
+		}
+
+		if (item.id !in probadas) for (idioma in IDIOMAS) {
 			llamar(video, "buscar", idioma)
-			nuevo = (esperar(video) - antes).firstOrNull()
-			if (nuevo != null) break
+			val nuevo = esperarNuevo(video, iniciales) ?: continue
+			if (probar(nuevo)) return LISTO
+			break
 		}
-		var automatico = false
-		if (nuevo == null && antes.isEmpty()) {
-			// Bazarr rejects translations made by a machine, but those are better than nothing
-			avisar("Buscando una traducción automática…")
-			nuevo = intentar {
-				llamar(video, "automatico")
-				(esperar(video) - antes).firstOrNull()
-			}.getOrNull()
-			automatico = nuevo != null
-		}
-		if (nuevo == null && antes.isEmpty()) throw SinSubtitulosException("No hay subtítulos en español disponibles. Se puede traducir uno de otro idioma.")
-		if (nuevo == null) throw CasaException("El subtítulo actual es la mejor opción disponible. Se puede sincronizar")
 
-		avisar("Sincronizando con el audio…")
-		val sincronizado = sincronizarArchivo(video, nuevo)
-		usar(item, nuevo, avisar)
-		return when {
-			automatico -> "Subtítulo agregado. Traducción automática: puede contener errores"
-			sincronizado -> "Subtítulo agregado y sincronizado"
-			else -> "Subtítulo agregado"
+		repeat(MAX_VERSIONES) {
+			avisar("Buscando una versión mejor…")
+			val antes = llamar(video, "estado").archivos()
+			// The first one is usually the current one
+			val lugar = probadas[item.id] ?: if (antes.isEmpty()) 0 else 1
+			val respuesta = intentar { llamar(video + ("saltear" to JsonPrimitive(lugar)), "automatico") }
+			if (respuesta.isFailure) return@repeat
+			probadas[item.id] = lugar + 1
+			val nuevo = esperarNuevo(video, antes) ?: return@repeat
+			if (probar(nuevo)) return LISTO
 		}
+
+		// A translation of a subtitle of the video is always synchronized
+		if (iniciales.isEmpty()) {
+			val traducido = intentar { traducir(avisar) }
+			if (traducido.isSuccess) return LISTO
+		}
+		desfasado?.let {
+			usar(item, it, avisar)
+			return "Subtítulos agregados. El retraso se puede ajustar en Audio y subtítulos"
+		}
+		throw CasaException(if (iniciales.isEmpty()) "Todavía no hay subtítulos para este video" else "No hay otros subtítulos en español para este video")
+	}
+
+	/**
+	 * Compares the times with a subtitle that is part of the video, that takes seconds. Without one, Bazarr listens to the audio.
+	 * Returns null instead of whether it is synchronized when there is no way to know it.
+	 */
+	private suspend fun ajustar(item: BaseItemDto, video: Map<String, JsonPrimitive>, archivo: ArchivoSubtitulo, avisar: (String) -> Unit): Pair<ArchivoSubtitulo, Boolean?> {
+		avisar("Sincronizando…")
+		val referencia = intentar { referencia(item) }.getOrNull()
+		if (referencia != null) {
+			val lineas = lineas(video, archivo)
+			val ajuste = withContext(Dispatchers.Default) { Sincronizador.calcular(referencia, lineas) } ?: return archivo to false
+			if (!ajuste.hace) return archivo to true
+			val antes = llamar(video, "estado").archivos()
+			llamar(video, "guardar", archivo.idioma, Sincronizador.escribir(ajuste.aplicar(lineas)))
+			val limite = System.currentTimeMillis() + BUSQUEDA_TIMEOUT
+			while (System.currentTimeMillis() < limite) {
+				delay(POLL)
+				val nuevos = intentar { llamar(video, "estado").archivos() }.getOrNull() ?: continue
+				(nuevos - antes).firstOrNull()?.let { return it to true }
+				// The same file with the same size
+				if (System.currentTimeMillis() > limite - BUSQUEDA_TIMEOUT / 2) return (nuevos.firstOrNull { it.nombre == archivo.nombre } ?: archivo) to true
+			}
+			return archivo to false
+		}
+		if ((controller.currentMediaSource?.size ?: 0L) > MAXIMO_AUDIO) return archivo to null
+		return archivo to sincronizarArchivo(video, archivo).takeIf { it }
+	}
+
+	private suspend fun lineas(video: Map<String, JsonPrimitive>, archivo: ArchivoSubtitulo): List<LineaSubtitulo> {
+		val respuesta = llamar(video + ("path" to JsonPrimitive(archivo.path)), "leer")
+		return (respuesta["lineas"] as? JsonArray).orEmpty().mapNotNull { linea ->
+			val partes = (linea as? JsonArray)?.mapNotNull { it as? JsonPrimitive } ?: return@mapNotNull null
+			LineaSubtitulo(partes.getOrNull(0)?.intOrNull ?: return@mapNotNull null, partes.getOrNull(1)?.intOrNull ?: return@mapNotNull null, partes.getOrNull(2)?.contentOrNull.orEmpty())
+		}
+	}
+
+	/**
+	 * A complete subtitle of the video itself, in any language.
+	 */
+	private suspend fun referencia(item: BaseItemDto): List<LineaSubtitulo>? {
+		val fuente = controller.currentMediaSource?.id ?: return null
+		val stream = subtitulos(item)
+			.filter { it.isTextSubtitleStream && !it.isExternal && !it.isForced && "forced" !in it.title.orEmpty().lowercase() && "forzado" !in it.title.orEmpty().lowercase() }
+			.minByOrNull { if (it.language == "eng") 0 else if (it.language.esEspanol()) 1 else 2 } ?: return null
+		val url = api.subtitleApi.getSubtitleUrl(item.id, fuente, stream.index, "srt")
+		val texto = withContext(Dispatchers.IO) {
+			URL(url).openConnection().apply {
+				connectTimeout = REFERENCIA_TIMEOUT
+				readTimeout = REFERENCIA_TIMEOUT
+			}.getInputStream().use { it.readBytes().decodeToString() }
+		}
+		return Sincronizador.leer(texto).takeIf { it.isNotEmpty() }
 	}
 
 	private suspend fun actualizarJellyfin(item: BaseItemDto) = intentar {
@@ -207,7 +307,7 @@ private class BuscadorSubtitulos(
 	suspend fun traducir(avisar: (String) -> Unit): String {
 		val item = controller.currentlyPlayingItem ?: throw CasaException("No hay un video en reproducción")
 		val fuente = requireNotNull(controller.currentMediaSource?.id) { "Missing media source" }
-		avisar("Buscando un subtítulo para traducir…")
+		avisar("Buscando subtítulos para traducir…")
 
 		val video = datosVideo(item)
 		var original = traducible(item)
@@ -216,18 +316,18 @@ private class BuscadorSubtitulos(
 
 			var hay = descargado()
 			if (!hay) for ((codigo, nombre) in IDIOMAS_TRADUCIBLES) {
-				avisar("Buscando un subtítulo en $nombre…")
+				avisar("Buscando subtítulos en $nombre…")
 				val busqueda = intentar {
 					llamar(video, "buscar", codigo)
 					esperar(video)
 				}
 				hay = descargado() || traducible(item) != null
-				if (!hay && busqueda.isFailure) throw CasaException("Bazarr no responde. Intente nuevamente en unos minutos")
+				if (!hay && busqueda.isFailure) throw CasaException("No disponible en este momento. Intente nuevamente en unos minutos")
 				if (hay) break
 			}
 			if (!hay) throw CasaException("No hay subtítulos de este video en ningún idioma")
 
-			avisar("Agregando a Jellyfin…")
+			avisar("Agregando los subtítulos…")
 			actualizarJellyfin(item)
 			val limite = System.currentTimeMillis() + JELLYFIN_TIMEOUT
 			while (original == null && System.currentTimeMillis() < limite) {
@@ -247,14 +347,14 @@ private class BuscadorSubtitulos(
 		}
 
 		// Bazarr is allowed to write next to the video, Jellyfin might not
-		avisar("Guardando el subtítulo…")
+		avisar("Guardando los subtítulos…")
 		val antes = intentar { llamar(video, "estado").archivos() }.getOrDefault(emptySet())
 		llamar(video, "guardar", texto = traducido)
 		val archivos = esperar(video)
 		val nuevo = (archivos - antes).firstOrNull() ?: archivos.firstOrNull { it.idioma == "es" }
-			?: throw CasaException("Bazarr recibió el subtítulo, pero no pudo guardarlo")
+			?: throw CasaException("No se pudieron guardar los subtítulos")
 		usar(item, nuevo, avisar)
-		return "Subtítulo traducido y agregado"
+		return "Subtítulos traducidos y agregados"
 	}
 
 	private suspend fun sincronizarArchivo(video: Map<String, JsonPrimitive>, archivo: ArchivoSubtitulo) = intentar {
@@ -264,7 +364,7 @@ private class BuscadorSubtitulos(
 
 	suspend fun sincronizar(avisar: (String) -> Unit): String {
 		val item = controller.currentlyPlayingItem ?: throw CasaException("No hay un video en reproducción")
-		avisar("Sincronizando con el audio…")
+		avisar("Sincronizando…")
 		val video = datosVideo(item)
 		val archivos = llamar(video, "estado").archivos()
 		val actual = controller.currentMediaSource?.mediaStreams
@@ -273,10 +373,51 @@ private class BuscadorSubtitulos(
 		val archivo = archivos.firstOrNull { it.nombre == actual }
 			?: IDIOMAS.firstNotNullOfOrNull { idioma -> archivos.firstOrNull { it.idioma == idioma } }
 			?: archivos.firstOrNull()
-			?: throw CasaException("No hay un subtítulo descargado para sincronizar")
-		if (!sincronizarArchivo(video, archivo)) throw CasaException("No se pudo sincronizar")
-		usar(item, archivo, avisar)
-		return "Subtítulo sincronizado"
+			?: throw CasaException("No hay subtítulos descargados para sincronizar")
+		val (nuevo, sincronizado) = ajustar(item, video, archivo, avisar)
+		if (sincronizado != true) throw CasaException("No se pudieron sincronizar. Se puede probar con otros subtítulos")
+		usar(item, nuevo, avisar)
+		return "Subtítulos sincronizados"
+	}
+}
+
+/**
+ * Keeps working when the window is closed, only one video at a time.
+ */
+private object TrabajoSubtitulos {
+	var mensaje by mutableStateOf("")
+	var trabajo by mutableStateOf<Job?>(null)
+	var visible = false
+	private val automaticos = mutableSetOf<UUID>()
+
+	fun empezar(context: Context, automatico: Boolean, block: suspend ((String) -> Unit) -> String) {
+		if (trabajo?.isActive == true) return
+		// Started afterwards, it could finish before it is stored
+		val nuevo = ProcessLifecycleOwner.get().lifecycleScope.launch(start = CoroutineStart.LAZY) {
+			val resultado = intentar { block { mensaje = it } }
+			mensaje = resultado.getOrElse { it.mensajeCasa() }
+			trabajo = null
+			if (!visible && (!automatico || resultado.isSuccess)) Toast.makeText(context, mensaje, Toast.LENGTH_LONG).show()
+		}
+		trabajo = nuevo
+		nuevo.start()
+	}
+
+	fun primeraVez(item: UUID) = automaticos.add(item)
+}
+
+/**
+ * Finds subtitles when a video that isn't in Spanish doesn't have any, without asking.
+ */
+fun PlaybackController.buscarSubtitulosSolo(context: Context, casa: CasaApi) {
+	val item = currentlyPlayingItem ?: return
+	if (item.type != BaseItemKind.EPISODE && item.type != BaseItemKind.MOVIE || !casa.conectada.value) return
+	ProcessLifecycleOwner.get().lifecycleScope.launch {
+		delay(ESPERA_AUTOMATICA)
+		val source = currentMediaSource ?: return@launch
+		if (!hasFragment() || currentlyPlayingItem?.id != item.id || !SubtituloInicial.faltan(source, audioStreamIndex)) return@launch
+		if (!TrabajoSubtitulos.primeraVez(item.id)) return@launch
+		TrabajoSubtitulos.empezar(context.applicationContext, automatico = true, BuscadorSubtitulos(context.applicationContext, casa, this@buscarSubtitulosSolo)::resolver)
 	}
 }
 
@@ -287,50 +428,38 @@ fun mostrarSubtitulos(context: Context, casa: CasaApi, controller: PlaybackContr
 
 @Composable
 private fun SubtitulosContenido(buscador: BuscadorSubtitulos, cerrar: () -> Unit) {
-	val scope = rememberCoroutineScope()
+	val context = LocalContext.current.applicationContext
 	val focusRequester = remember { FocusRequester() }
-	var trabajando by remember { mutableStateOf(false) }
-	var traducible by remember { mutableStateOf(false) }
-	var mensaje by remember { mutableStateOf("La reproducción continúa durante el proceso. Puede demorar unos minutos.") }
+	val trabajando = TrabajoSubtitulos.trabajo != null
 
-	LaunchedEffect(trabajando) { if (!trabajando) runCatching { focusRequester.requestFocus() } }
+	fun trabajo(block: suspend ((String) -> Unit) -> String) = TrabajoSubtitulos.empezar(context, automatico = false, block)
 
-	fun trabajo(block: suspend ((String) -> Unit) -> String) {
-		if (trabajando) return
-		trabajando = true
-		scope.launch {
-			mensaje = intentar { block { mensaje = it } }.fold(
-				{ it },
-				{ error ->
-					traducible = error is SinSubtitulosException
-					when (error) {
-						is SinSubtitulosException, is CasaException -> error.message.orEmpty()
-						else -> "Se produjo un error: ${error.message ?: error.javaClass.simpleName}"
-					}
-				},
-			)
-			trabajando = false
-		}
+	DisposableEffect(Unit) {
+		TrabajoSubtitulos.visible = true
+		trabajo(buscador::resolver)
+		onDispose { TrabajoSubtitulos.visible = false }
 	}
+	LaunchedEffect(trabajando) { runCatching { focusRequester.requestFocus() } }
 
 	Column(
 		modifier = Modifier
 			.padding(top = 24.dp)
-			.width(520.dp)
+			.width(620.dp)
 			.panelCasa(RoundedCornerShape(18.dp))
 			.padding(horizontal = 22.dp, vertical = 18.dp),
 		verticalArrangement = Arrangement.spacedBy(12.dp),
 	) {
-		Text("Buscar subtítulo", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+		Text("Buscar subtítulos", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
 		Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
 			if (trabajando) CircularProgressIndicator(Modifier.size(18.dp))
-			Text(mensaje, color = CasaColores.textoSuave, fontSize = 14.sp)
+			Text(TrabajoSubtitulos.mensaje, color = CasaColores.textoSuave, fontSize = 14.sp)
 		}
-		if (!trabajando) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-			if (traducible) CasaBoton("Traducir al español", { trabajo(buscador::traducir) }, Modifier.focusRequester(focusRequester))
-			else CasaBoton("Buscar en español", { trabajo(buscador::buscar) }, Modifier.focusRequester(focusRequester))
-			CasaBoton("Sincronizar el actual", { trabajo(buscador::sincronizar) })
-			CasaBoton("Cerrar", cerrar)
+		Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+			CasaBoton(if (trabajando) "Seguir viendo" else "Listo", cerrar, Modifier.focusRequester(focusRequester))
+			if (!trabajando) {
+				CasaBoton("Buscar otros", { trabajo(buscador::resolver) })
+				CasaBoton("Sincronizar", { trabajo(buscador::sincronizar) })
+			}
 		}
 	}
 }

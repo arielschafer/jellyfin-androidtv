@@ -11,6 +11,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.jellyfin.androidtv.casa.conIdioma
 import org.jellyfin.androidtv.ui.playback.segment.MediaSegmentAction
 import org.jellyfin.androidtv.ui.playback.segment.MediaSegmentRepository
 import org.jellyfin.androidtv.ui.playback.subtitle.getStoredSubtitleDelay
@@ -259,7 +260,7 @@ fun PlaybackController.setSubtitleIndex(index: Int, force: Boolean = false, extr
  */
 fun PlaybackController.reiniciarConSubtitulo(stream: MediaStream) {
 	val videoQueueManager by fragment.inject<VideoQueueManager>()
-	videoQueueManager.setLastPlayedSubtitleLanguageIsoCode(stream.language)
+	videoQueueManager.setLastPlayedSubtitleLanguageIsoCode(stream.conIdioma().language)
 
 	stop()
 	burningSubs = false

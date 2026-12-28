@@ -60,6 +60,11 @@ data class Bajada(
 	 */
 	val espera get() = vivo?.takeIf { estado != "paused" }?.let { it.espera(minOf(falta, it.total - it.listo)) }
 	val terminada get() = estado == "completed" || paso.startsWith("import")
+
+	/**
+	 * Complete, but it isn't the video. It stays like this until something is done.
+	 */
+	val fallida get() = terminada && aviso != null && (paso == "importPending" || paso == "importBlocked" || paso == "failedPending")
 }
 
 /**

@@ -81,7 +81,8 @@ private fun Bajada.texto(detenida: Boolean): String {
 			else -> "menos de 1 min restante"
 		}
 	}
-	if (terminada) return "Descarga completa · Importando…"
+	if (fallida) return "Esta versión no se puede reproducir"
+	if (terminada) return "Descarga completa · Preparando para reproducir…"
 	return when {
 		detenida -> listOfNotNull("En pausa", porcentaje, hecho)
 		estado == "queued" || estado == "delay" -> listOfNotNull("En cola", porcentaje, hecho)
@@ -161,6 +162,9 @@ fun DescargandoPantalla() {
 						eliminadas = eliminadas + bajada.hash
 						catalogo.vencerMiCine()
 						Toast.makeText(context, "${bajada.nombre}: descarga eliminada", Toast.LENGTH_LONG).show()
+					} else if (paso == "otra") {
+						eliminadas = eliminadas + bajada.hash
+						Toast.makeText(context, "${bajada.nombre}: buscando otra versión", Toast.LENGTH_LONG).show()
 					} else {
 						cambios = cambios + (bajada.hash to ((paso == "detener") to System.currentTimeMillis()))
 					}
@@ -196,7 +200,7 @@ fun DescargandoPantalla() {
 				.focusGroup(),
 		) {
 			if (fallas >= FALLAS_AVISO) item(key = "aviso") {
-				Text("Sin conexión con el servidor. Reintentando…", color = CasaColores.amarillo, fontSize = 14.sp)
+				Text("Sin conexión. Reintentando…", color = CasaColores.amarillo, fontSize = 14.sp)
 			}
 			items(visibles.orEmpty(), key = { it.hash }) { bajada ->
 				val detenida = cambios[bajada.hash]?.first ?: (bajada.estado == "paused")
@@ -214,6 +218,7 @@ fun DescargandoPantalla() {
 					},
 					onCambiar = { ejecutar(if (detenida) "seguir" else "detener", bajada) },
 					onEliminar = { ejecutar("eliminar", bajada) },
+					onOtra = { ejecutar("otra", bajada) },
 				)
 			}
 			items(agregando.values.map { it.first }, key = { "agregando-${it.hash}" }) { bajada ->
@@ -303,6 +308,7 @@ private fun FilaBajada(
 	onVer: () -> Unit,
 	onCambiar: () -> Unit,
 	onEliminar: () -> Unit,
+	onOtra: () -> Unit,
 ) {
 	var conFoco by remember { mutableStateOf(false) }
 	var confirmar by remember { mutableStateOf(false) }
@@ -361,11 +367,11 @@ private fun FilaBajada(
 		}
 		if (seVe) CasaBoton(texto = "Ver ahora", icono = R.drawable.ic_tv_play, onClick = onVer, modifier = Modifier.width(140.dp))
 		CasaBoton(
-			texto = if (detenida) "Reanudar" else "Pausar",
-			icono = if (detenida) R.drawable.ic_play else R.drawable.ic_pause,
-			onClick = { if (!ocupada && !bajada.terminada) onCambiar() },
+			texto = if (bajada.fallida) "Buscar otra" else if (detenida) "Reanudar" else "Pausar",
+			icono = if (bajada.fallida) R.drawable.ic_search else if (detenida) R.drawable.ic_play else R.drawable.ic_pause,
+			onClick = { if (!ocupada) if (bajada.fallida) onOtra() else if (!bajada.terminada) onCambiar() },
 			modifier = Modifier
-				.width(130.dp)
+				.width(if (bajada.fallida) 150.dp else 130.dp)
 				.then(if (requester != null) Modifier.focusRequester(requester) else Modifier),
 		)
 		CasaBoton(

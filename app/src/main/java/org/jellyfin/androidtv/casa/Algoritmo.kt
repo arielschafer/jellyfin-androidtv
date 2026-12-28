@@ -2,7 +2,9 @@ package org.jellyfin.androidtv.casa
 
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -26,7 +28,7 @@ private const val CLIENTE = "casa"
 private const val CAMPO_HUELLAS = "huellas"
 private const val CAMPO_PREGUNTADO = "preguntado"
 private const val VIGENCIA = 20 * 60_000L
-private const val MAX_HUELLAS = 200
+private const val MAX_HUELLAS = 500
 private const val MAX_CAPITULOS = 400
 private const val DETALLES_POR_VEZ = 14
 private const val ESPERA_DETALLES = 14_000L
@@ -43,8 +45,17 @@ private const val PARTE_VISTA = 60.0
 class Algoritmo(private val api: ApiClient, private val gustos: Gustos, private val compania: Compania) {
 	private val json = Json { ignoreUnknownKeys = true }
 	private val mutex = Mutex()
+	@Volatile
 	private var huellas: Map<String, Huella> = emptyMap()
+
+	// What was changed here and is not stored in the server yet
+	private val cambiadas = mutableSetOf<String>()
+
+	// Marks that are being stored, to hide the title immediately
+	private val marcando = ConcurrentHashMap<String, Long>()
+	@Volatile
 	private var leido = false
+	private var preparado = false
 	private var momento = 0L
 	private var preguntado = true
 
@@ -64,10 +75,13 @@ class Algoritmo(private val api: ApiClient, private val gustos: Gustos, private 
 	/**
 	 * There is nothing to learn from yet and the first question was not answered.
 	 */
-	val faltaPreguntar get() = leido && !preguntado && afinidad?.suficiente != true
+	val faltaPreguntar get() = preparado && !preguntado && afinidad?.suficiente != true
 
 	suspend fun usarPerfil() = mutex.withLock {
 		huellas = emptyMap()
+		cambiadas.clear()
+		marcando.clear()
+		preparado = false
 		recomendadoPor.clear()
 		otros = emptyList()
 		afinidad = null
@@ -81,8 +95,7 @@ class Algoritmo(private val api: ApiClient, private val gustos: Gustos, private 
 	 */
 	suspend fun preparar(biblioteca: Map<String, BaseItemDto>, detalles: suspend (String) -> JsonObject?) = mutex.withLock {
 		if (afinidad != null && System.currentTimeMillis() - momento < VIGENCIA) return@withLock
-		if (!leido) intentar { leer() }.onFailure { return@withLock }
-		val antes = huellas
+		intentar { leer() }.onFailure { if (!leido) return@withLock }
 		intentar { observar(biblioteca) }
 
 		val faltan = huellas.values.filter { it.rasgos.isEmpty() && it.valor != 0f }.sortedByDescending { kotlin.math.abs(it.valor) * 1000 + it.dia % 1000 }.take(DETALLES_POR_VEZ)
@@ -96,16 +109,25 @@ class Algoritmo(private val api: ApiClient, private val gustos: Gustos, private 
 				}.awaitAll().filterNotNull().forEach(::poner)
 			}
 		}
-		if (huellas != antes) intentar { guardar() }
+		if (cambiadas.isNotEmpty()) intentar { guardar() }
 		calcular()
 		otros = compania.actuales.value.mapNotNull { acompanante ->
 			val suyas = intentar { interpretar(pedir(acompanante.api).customPrefs[CAMPO_HUELLAS]) }.getOrNull() ?: return@mapNotNull null
-			Afinidad(suyas, LocalDate.now().toEpochDay()) to suyas.filter { it.visto != 0f || it.elegido || it.gusto < 0 }.map { it.clave }.toSet()
+			Afinidad(suyas, LocalDate.now().toEpochDay()) to suyas.filter { it.visto != 0f || it.elegido || it.gusto < 0 || it.vista != 0L }.map { it.clave }.toSet()
 		}
 		momento = System.currentTimeMillis()
+		preparado = true
+	}
+
+	/**
+	 * What was marked is needed for all lists, also when there are no recommendations.
+	 */
+	suspend fun cargar() {
+		if (!leido) mutex.withLock { if (!leido) intentar { leer() } }
 	}
 
 	private fun poner(huella: Huella) {
+		cambiadas += huella.clave
 		huellas = huellas + (huella.clave to huella)
 	}
 
@@ -160,20 +182,44 @@ class Algoritmo(private val api: ApiClient, private val gustos: Gustos, private 
 
 	// Actions
 
-	private suspend fun anotar(clave: String, nombre: String, cambio: (Huella) -> Huella) = mutex.withLock {
-		if (!leido) return@withLock
-		cambiar(clave, nombre, cambio = cambio)
-		calcular()
-		// Load the traits of the title the next time
-		momento = 0L
-		intentar { guardar() }
+	// Always finished, also when the screen is closed. Returns false when it could not be stored
+	private suspend fun anotar(clave: String, nombre: String, cambio: (Huella) -> Huella): Boolean = withContext(NonCancellable) {
+		mutex.withLock {
+			// Another device could have changed something
+			intentar { leer(salvo = clave) }.onFailure { if (!leido) return@withLock false }
+			cambiar(clave, nombre, cambio = cambio)
+			calcular()
+			// Load the traits of the title the next time
+			momento = 0L
+			intentar { guardar() }
+			true
+		}
 	}
 
 	suspend fun gusto(clave: String, nombre: String, gusta: Boolean?) = anotar(clave, nombre) { it.copy(gusto = if (gusta == null) 0 else if (gusta) 1 else -1) }
 	suspend fun pedido(clave: String, nombre: String) = anotar(clave, nombre) { it.copy(pedido = true) }
+	/**
+	 * Hides a title from the lists. The episodes are not marked as played, the server deletes those after some days.
+	 */
+	suspend fun marcarVista(clave: String, nombre: String, vista: Boolean): Boolean {
+		val marca = if (vista) System.currentTimeMillis() / 1000 else 0L
+		marcando[clave] = marca
+		return try {
+			anotar(clave, nombre) { it.copy(vista = marca, visto = if (vista || it.visto < 0f) it.visto else 0f) }
+		} finally {
+			marcando.remove(clave, marca)
+		}
+	}
+
+	/**
+	 * When it was marked as seen in seconds, zero if it was not.
+	 */
+	fun vista(clave: String): Long = marcando[clave] ?: huellas[clave]?.vista ?: 0L
+
 	suspend fun dejado(clave: String, nombre: String) = anotar(clave, nombre) { it.copy(visto = ABANDONADA) }
 
 	suspend fun elegidos(titulos: List<Titulo>) = mutex.withLock {
+		intentar { leer() }
 		preguntado = true
 		for (titulo in titulos) cambiar(titulo.clave, titulo.nombre) { it.copy(elegido = true) }
 		calcular()
@@ -189,24 +235,27 @@ class Algoritmo(private val api: ApiClient, private val gustos: Gustos, private 
 
 	private fun interpretar(texto: String?) = runCatching { json.decodeFromString<List<Huella>>(texto ?: "[]") }.getOrDefault(emptyList())
 
-	private suspend fun leer() {
+	private suspend fun leer(salvo: String? = null) {
 		val datos = pedir().customPrefs
-		huellas = interpretar(datos[CAMPO_HUELLAS]).associateBy { it.clave }
+		huellas = interpretar(datos[CAMPO_HUELLAS]).associateBy { it.clave } + huellas.filterKeys { it in cambiadas }
 		preguntado = datos[CAMPO_PREGUNTADO] == "true"
 		leido = true
-		// The likes from another television
-		for (huella in huellas.values) {
+		// The likes from another device
+		for (huella in huellas.values) if (huella.clave != salvo) {
 			val propio = gustos[huella.clave]
 			if (huella.gusto == 1 && propio != true) gustos.marcar(huella.clave, huella.nombre, true)
 			if (huella.gusto == -1 && propio != false) gustos.marcar(huella.clave, huella.nombre, false)
+			if (huella.gusto == 0 && propio != null) gustos.marcar(huella.clave, huella.nombre, null)
 		}
 	}
 
 	private suspend fun guardar() {
 		val datos = pedir()
-		// Another television could have added something
-		val otras = interpretar(datos.customPrefs[CAMPO_HUELLAS]).filter { it.clave !in huellas }
-		val todas = (huellas.values + otras).sortedByDescending { it.dia }.take(MAX_HUELLAS)
+		// Only replace what was changed here, another device could have added something
+		val enviadas = cambiadas.toSet()
+		val todas = (interpretar(datos.customPrefs[CAMPO_HUELLAS]).associateBy { it.clave } + huellas.filterKeys { it in enviadas }).values
+			.sortedWith(compareByDescending<Huella> { it.vista != 0L || it.gusto != 0 }.thenByDescending { it.dia })
+			.take(MAX_HUELLAS)
 		huellas = todas.associateBy { it.clave }
 		withContext(Dispatchers.IO) {
 			api.displayPreferencesApi.updateDisplayPreferences(
@@ -215,6 +264,7 @@ class Algoritmo(private val api: ApiClient, private val gustos: Gustos, private 
 				data = datos.copy(customPrefs = datos.customPrefs + mapOf(CAMPO_HUELLAS to json.encodeToString(todas), CAMPO_PREGUNTADO to preguntado.toString())),
 			)
 		}
+		cambiadas -= enviadas
 	}
 
 	// Results
@@ -253,7 +303,7 @@ class Algoritmo(private val api: ApiClient, private val gustos: Gustos, private 
 	/**
 	 * Already seen, or chosen as a known title the first time.
 	 */
-	fun visto(clave: String) = huellas[clave]?.let { it.visto != 0f || it.elegido } == true || otros.any { clave in it.second }
+	fun visto(clave: String) = huellas[clave]?.let { it.visto != 0f || it.elegido } == true || vista(clave) != 0L || otros.any { clave in it.second }
 
 	/**
 	 * A percentage and the reason, only for titles that match.

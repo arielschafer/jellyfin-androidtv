@@ -128,8 +128,9 @@ class Terminados(private val api: ApiClient, private val mutation: ItemMutationR
 			put("tipo", if (item.type == BaseItemKind.EPISODE) TipoTitulo.SERIE.ruta else TipoTitulo.PELICULA.ruta)
 			put("tmdb", tmdb)
 			if (item.type == BaseItemKind.EPISODE) {
-				put("temporada", item.parentIndexNumber ?: throw CasaException("Episodio no identificado. No se eliminó contenido"))
-				put("episodio", item.indexNumber ?: throw CasaException("Episodio no identificado. No se eliminó contenido"))
+				val (temporada, episodio) = numerosDelArchivo(api, item) ?: throw CasaException("Episodio no identificado. No se eliminó contenido")
+				put("temporada", temporada)
+				put("episodio", episodio)
 			}
 		}, timeout = ESPERA_BORRADO)
 		if (!respuesta.booleano("ok")) throw CasaException(respuesta.texto("mensaje") ?: "No se pudo eliminar")

@@ -43,7 +43,12 @@ L_=lambda t:print('LOG '+t,re.findall(r'(?:TrailerFrag[^:]*: |CONSOLE|START u0).
 
 
 
-k(R,w=1);k(L,L,w=.6);k(O,w=2);shot('gustos',10);k(B,w=2)
-k(U,U,U,w=.5);k(*[R]*5,w=.6);k(O,w=3);shot('panel',4);k(B,w=1);k(R,w=.6);k(O,w=2);shot('dadoya',.2);shot('dado',5);print('LOG dado',re.findall(r'text="([^"]+)"',dump())[:20]);k(R,w=.6);shot('dado2',1);k(D,w=.6);k(O,w=2);shot('otras',4);k(R,w=.6);k(O,w=2);shot('video',14);k(B,w=2);k(B,w=2);shot('fin',5)
+T=lambda:[x for x in re.findall(r'(?:text|content-desc)="([^"]+)"',dump())]
+def nom(): return [x for x in T() if x in ('Game of Thrones','The Simpsons','Los Simpson','Dune','Interstellar','Origen','Solo en casa','Home Alone',"Grey's Anatomy",'Dune: Part Two')]
+k(B,w=3);shot('home',6);print('LOG home',T()[:60],flush=True)
+k(D,w=1.5);shot('fila2',1);print('LOG fila',nom())
+k(O,w=9);shot('ficha',1);t=T();print('LOG ficha',t[:30]);titulo=t[0]
+tap('content-desc="Marcar como vista"');shot('marcada',.3);time.sleep(4);print('LOG marcada',T()[:30]);k(B,w=6);shot('vuelta',1);print('LOG vuelta',T()[:60])
+k(D,w=1);k(R,w=1);k(O,w=9);shot('ficha2',1);print('LOG ficha2',T()[:30]);tap('content-desc="Marcar como vista"');time.sleep(3);k(B,w=6);shot('vuelta2',1);print('LOG vuelta2',T()[:60])
 print('LOG',re.findall(r'TRADUCTOR.*(?:largo|error).*',a('logcat','-d').decode(errors='replace'))[-40:],flush=True)
 open('salida/log.txt','w').write('\n'.join(l for l in a('logcat','-d').decode(errors='replace').splitlines() if re.search(r'FATAL|AndroidRuntime|jellyfin|TrailerFrag|chromium|TRADUCTOR|Casa|Catalogo| E ',l))[-60000:])

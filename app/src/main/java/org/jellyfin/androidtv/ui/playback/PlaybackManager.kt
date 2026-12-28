@@ -6,6 +6,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.jellyfin.androidtv.data.compat.PlaybackException
+import org.jellyfin.androidtv.casa.conIdiomas
 import org.jellyfin.androidtv.data.compat.StreamInfo
 import org.jellyfin.androidtv.data.compat.VideoOptions
 import org.jellyfin.androidtv.util.apiclient.Response
@@ -27,7 +28,7 @@ private fun createStreamInfo(
 	} ?: response.mediaSources.firstOrNull()
 
 	itemId = options.itemId
-	mediaSource = source
+	mediaSource = source?.conIdiomas()
 	runTimeTicks = source?.runTimeTicks
 	playSessionId = response.playSessionId
 

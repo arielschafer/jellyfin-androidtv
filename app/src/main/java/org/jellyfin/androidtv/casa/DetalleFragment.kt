@@ -5,6 +5,10 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.ViewGroup
 import android.widget.Toast
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -88,6 +92,7 @@ import org.jellyfin.sdk.model.serializer.toUUIDOrNull
 import org.koin.compose.koinInject
 
 private const val ANCHO_4K = 3000
+private const val MAX_TEMPORADAS_4K = 8
 private const val ESPERA_VIDEO = 2_000L
 private val ASOMA = 58.dp
 const val REFRESCO = 20_000L
@@ -111,8 +116,17 @@ class DetalleFragment : Fragment() {
 	}
 }
 
+// The programs of the server are sometimes restarting
+private const val INTENTOS = 3
+private const val ESPERA_INTENTO = 2_000L
+
 suspend fun pedirTemporada(context: Context, catalogo: Catalogo, ficha: Ficha, temporada: Int?, sinEstrenar: Boolean, calidad: Calidad) {
-	val resultado = intentar { catalogo.descargar(ficha.tipo, ficha.tmdb ?: throw CasaException("Título no disponible en Seerr"), temporada, calidad) }
+	var resultado = Result.failure<Boolean>(CasaException("Título no disponible para descargar"))
+	if (ficha.tmdb != null) for (vez in 1..INTENTOS) {
+		if (vez > 1) delay(ESPERA_INTENTO * vez)
+		resultado = intentar { catalogo.descargar(ficha.tipo, ficha.tmdb, temporada, calidad) }
+		if (resultado.isSuccess) break
+	}
 	val mensaje = when {
 		resultado.isFailure -> resultado.exceptionOrNull()?.mensajeCasa()
 		resultado.getOrDefault(false) && sinEstrenar -> "Descarga programada al estreno"
@@ -130,8 +144,12 @@ private fun DetallePantalla(tipo: TipoTitulo, tmdb: Int?, item: java.util.UUID?)
 	var intento by remember { mutableIntStateOf(0) }
 
 	LaunchedEffect(intento) {
-		intentar { fichas.cargar(tipo, tmdb, item).collect { ficha = it } }
-			.onFailure { error = if (item != null && it !is CasaException) "Sin conexión con Jellyfin" else it.mensajeCasa() }
+		for (vez in 1..INTENTOS) {
+			val resultado = intentar { fichas.cargar(tipo, tmdb, item).collect { ficha = it } }
+			if (resultado.isSuccess || ficha != null) break
+			if (vez == INTENTOS) error = resultado.exceptionOrNull()?.mensajeCasa()
+			else delay(ESPERA_INTENTO * vez)
+		}
 	}
 
 	SeguirDescargas(ficha) { intento++ }
@@ -420,7 +438,8 @@ fun Iconos(ficha: Ficha, item: BaseItemDto?, modifier: Modifier = Modifier) {
 	val gustos = koinInject<Gustos>()
 	val scope = rememberCoroutineScope()
 	var enLista by remember(item) { mutableStateOf(item?.userData?.isFavorite == true) }
-	var visto by remember(item) { mutableStateOf(item?.userData?.played == true) }
+	var visto by remember(ficha.titulo.clave, item) { mutableStateOf(catalogo.estaVista(ficha.titulo)) }
+	val context = LocalContext.current
 	var nombre by remember { mutableStateOf("") }
 
 	val primero = remember { FocusRequester() }
@@ -441,8 +460,16 @@ fun Iconos(ficha: Ficha, item: BaseItemDto?, modifier: Modifier = Modifier) {
 			}
 		}
 		val textoVisto = if (visto) "Marcar como no vista" else "Marcar como vista"
-		if (item != null && ficha.tipo == TipoTitulo.PELICULA) BotonIcono(if (visto) R.drawable.ic_unwatch else R.drawable.ic_watch, textoVisto, { nombre = if (it) "visto" else "" }) {
-			scope.launch { intentar { mutation.setPlayed(item.id, !visto) }.onSuccess { visto = it.played } }
+		BotonIcono(if (visto) R.drawable.ic_unwatch else R.drawable.ic_watch, textoVisto, { nombre = if (it) "visto" else "" }, if (item == null) Modifier.focusRequester(primero) else Modifier, activo = visto) {
+			visto = !visto
+			scope.launch {
+				val guardado = intentar { catalogo.marcarVista(ficha.titulo.clave, ficha.titulo.nombre, visto, item?.id?.takeIf { ficha.tipo == TipoTitulo.PELICULA }) }.getOrDefault(false)
+				if (guardado) Toast.makeText(context, if (visto) "Oculta en los listados. Sigue disponible en el buscador" else "Volverá a aparecer en los listados", Toast.LENGTH_SHORT).show()
+				else {
+					visto = catalogo.estaVista(ficha.titulo)
+					Toast.makeText(context, "No se pudo guardar. Intente nuevamente", Toast.LENGTH_LONG).show()
+				}
+			}
 		}
 		val clave = ficha.titulo.clave
 		val gusto = gustos[clave]
@@ -454,7 +481,7 @@ fun Iconos(ficha: Ficha, item: BaseItemDto?, modifier: Modifier = Modifier) {
 				catalogo.recargar(todo = true)
 			}
 		}
-		BotonIcono(R.drawable.ic_casa_gusta, "Me gusta", { nombre = if (it) "gusta" else "" }, if (item == null) Modifier.focusRequester(primero) else Modifier, activo = gusto == true) { marcar(true) }
+		BotonIcono(R.drawable.ic_casa_gusta, "Me gusta", { nombre = if (it) "gusta" else "" }, activo = gusto == true) { marcar(true) }
 		BotonIcono(R.drawable.ic_casa_no_gusta, "No es para mí", { nombre = if (it) "nogusta" else "" }, activo = gusto == false) { marcar(false) }
 		if (item != null) BotonIcono(R.drawable.ic_more, "Más opciones", { nombre = if (it) "mas" else "" }) { navigation.navigate(Destinations.itemDetails(item.id)) }
 		Text(
@@ -569,6 +596,55 @@ private fun Acciones(ficha: Ficha, focusRequester: FocusRequester, actualizar: (
 	}
 	ficha.trailers.takeIf { it.isNotEmpty() }?.let { trailers ->
 		Accion("Tráiler", R.drawable.ic_trailer) { navigation.navigate(Destinations.trailer(trailers.joinToString(",") { it.clave })) }
+	}
+	Boton4K(ficha, actualizar)
+}
+
+// It takes a while, so it continues when the screen is closed
+private val buscando4K = mutableStateMapOf<String, Boolean>()
+
+/**
+ * Only shown when something of the library has less quality than 4K.
+ */
+@Composable
+private fun Boton4K(ficha: Ficha, actualizar: () -> Unit) {
+	val catalogo = koinInject<Catalogo>()
+	val casa = koinInject<CasaApi>()
+	val context = LocalContext.current
+	val tmdb = ficha.tmdb ?: ficha.item?.providerIds?.get("Tmdb")?.toIntOrNull() ?: return
+	val conectada by casa.conectada.collectAsState()
+	val temporadas = remember(ficha) { ficha.temporadas.filter { temporada -> temporada.numero > 0 && temporada.propios.any { it.sin4K() } } }
+	val mejorable = if (ficha.tipo == TipoTitulo.SERIE) temporadas.isNotEmpty() else ficha.item?.sin4K() == true
+	if (!conectada || !mejorable) return
+
+	val clave = "${ficha.tipo.ruta}:$tmdb"
+	fun buscar(cuales: List<Int?>) {
+		buscando4K[clave] = true
+		ProcessLifecycleOwner.get().lifecycleScope.launch {
+			// One season at a time, each search takes a while
+			val resultados = cuales.map { temporada -> temporada to intentar { catalogo.buscarEn4K(ficha.tipo, tmdb, temporada) } }
+			val encontradas = resultados.filter { it.second.isSuccess }
+			val mensaje = when {
+				resultados.size == 1 || encontradas.isEmpty() -> resultados.first().second.getOrElse { it.mensajeCasa() }
+				encontradas.size == resultados.size -> "Descargando en 4K"
+				else -> "Descargando en 4K: temporadas ${encontradas.map { it.first }.joinToString(", ")}. El resto no está disponible"
+			}
+			buscando4K.remove(clave)
+			Toast.makeText(context.applicationContext, "${ficha.titulo.nombre}: $mensaje", Toast.LENGTH_LONG).show()
+			actualizar()
+		}
+	}
+
+	Accion(if (clave in buscando4K) "Buscando en 4K…" else "Buscar en 4K", R.drawable.ic_select_quality) {
+		when {
+			clave in buscando4K -> Unit
+			temporadas.size > 1 -> mostrarMenuTitulo(
+				context,
+				"Buscar en 4K",
+				temporadas.takeLast(MAX_TEMPORADAS_4K).map { it.nombre to { buscar(listOf(it.numero)) } } + ("Todas las temporadas" to { buscar(temporadas.map { it.numero }) }),
+			)
+			else -> buscar(listOf(temporadas.firstOrNull()?.numero))
+		}
 	}
 }
 

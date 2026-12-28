@@ -72,12 +72,14 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import org.jellyfin.androidtv.R
+import org.jellyfin.androidtv.ui.InteractionTrackerViewModel
 import org.jellyfin.androidtv.ui.base.CircularProgressIndicator
 import org.jellyfin.androidtv.ui.base.Icon
 import org.jellyfin.androidtv.ui.base.JellyfinTheme
 import org.jellyfin.androidtv.ui.base.Text
 import org.jellyfin.androidtv.ui.navigation.NavigationRepository
 import org.koin.android.ext.android.inject
+import org.koin.androidx.viewmodel.ext.android.activityViewModel
 import timber.log.Timber
 
 /**
@@ -101,6 +103,9 @@ class VivoFragment : Fragment() {
 		private const val PAUSA_SUBTITULO = 80L
 		private const val SUBTITULOS_ARRIBA = 0.34f
 
+		private const val MAX_FALLAS = 6
+		private const val ESPERA_FALLA = 3_000L
+		private const val FALLA_NUEVA = 90_000L
 		private const val ESPERA_BUSQUEDA = 70_000
 		private val IMAGENES = listOf("pgs", "vobsub", "dvbsubs")
 
@@ -113,6 +118,10 @@ class VivoFragment : Fragment() {
 	private var player: ExoPlayer? = null
 	private val casa by inject<CasaApi>()
 	private val preferences by inject<UserPreferences>()
+	private val interaccion by activityViewModel<InteractionTrackerViewModel>()
+	private var salvapantallas: (() -> Unit)? = null
+	private var fallas = 0
+	private var ultimaFalla = 0L
 	private var conEstilo = false
 
 	// What is shown: a track of the file, the same track translated, or a file found on the internet
@@ -220,6 +229,7 @@ class VivoFragment : Fragment() {
 		super.onViewCreated(view, savedInstanceState)
 		view.requestFocus()
 		mostrarControles()
+		bloquearSalvapantallas(player?.playWhenReady == true)
 		requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, volver)
 		viewLifecycleOwner.lifecycleScope.launch {
 			var vuelta = 0
@@ -278,6 +288,7 @@ class VivoFragment : Fragment() {
 	}
 
 	override fun onDestroyView() {
+		bloquearSalvapantallas(false)
 		player?.let {
 			posiciones[direccion] = it.currentPosition
 			it.release()
@@ -289,6 +300,15 @@ class VivoFragment : Fragment() {
 		traductor?.cerrar()
 		traductor = null
 		super.onDestroyView()
+	}
+
+	/**
+	 * The screensaver only sees the remote control, so it has to know that a video is playing.
+	 */
+	private fun bloquearSalvapantallas(activo: Boolean) {
+		if (activo == (salvapantallas != null)) return
+		salvapantallas?.invoke()
+		salvapantallas = if (activo) interaccion.addLifecycleLock(lifecycle) else null
 	}
 
 	private val listener = object : Player.Listener {
@@ -303,6 +323,7 @@ class VivoFragment : Fragment() {
 
 		override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
 			pausado = !playWhenReady
+			bloquearSalvapantallas(playWhenReady)
 		}
 
 		override fun onTracksChanged(tracks: Tracks) {
@@ -326,6 +347,18 @@ class VivoFragment : Fragment() {
 
 		override fun onPlayerError(error: PlaybackException) {
 			Timber.w(error, "Unable to play unfinished download")
+			// It usually works again when more of the video is available
+			val ahora = System.currentTimeMillis()
+			if (ahora - ultimaFalla > FALLA_NUEVA) fallas = 0
+			ultimaFalla = ahora
+			if (view != null && ++fallas <= MAX_FALLAS) {
+				esperando = true
+				viewLifecycleOwner.lifecycleScope.launch {
+					delay(ESPERA_FALLA * fallas)
+					player?.prepare()
+				}
+				return
+			}
 			context?.let { Toast.makeText(it, "Reproducción no disponible. Intente nuevamente en unos minutos", Toast.LENGTH_LONG).show() }
 			cerrar()
 		}
@@ -422,7 +455,7 @@ class VivoFragment : Fragment() {
 		if (tocado) return@launch
 		if (!distinto || opcion == Opcion.Ninguno) {
 			usar(Opcion.Encontrado)
-			aviso(if (distinto) "Subtítulo de Subdivx para otra versión. Se puede sincronizar en Audio y subtítulos" else "Subtítulo de Subdivx")
+			aviso(if (distinto) "Subtítulos de otra versión. Se pueden sincronizar en Audio y subtítulos" else "Subtítulos en español activados")
 		}
 	}
 
@@ -452,7 +485,7 @@ class VivoFragment : Fragment() {
 		val traducible = propias.firstOrNull { it.idioma() != null }
 		return buildList {
 			add(Opcion.Ninguno to "Desactivados")
-			if (encontrado != null) add(Opcion.Encontrado to "Español (Subdivx)")
+			if (encontrado != null) add(Opcion.Encontrado to "Español (descargado)")
 			val (castellano, otros) = propias.partition { it.formato().language.esEspanol() }
 			for (grupo in castellano) add(Opcion.DelArchivo(grupo.mediaTrackGroup.id) to nombreSubtitulo(grupo.formato()))
 			if (traducible != null) {

@@ -689,6 +689,10 @@ public class PlaybackController implements PlaybackControllerNotifiable {
             Integer spanishIndex = SubtituloInicial.elegir(response.getMediaSource(), mDefaultAudioIndex);
             if (spanishIndex != null) mCurrentOptions.setSubtitleStreamIndex(spanishIndex);
         }
+        if (lastSubtitleLanguage == null) {
+            Integer fileIndex = SubtituloInicial.masRapido(response.getMediaSource(), mCurrentOptions.getSubtitleStreamIndex());
+            if (fileIndex != null) mCurrentOptions.setSubtitleStreamIndex(fileIndex);
+        }
         Integer replacementIndex = SubtituloInicial.reemplazoDeImagen(response.getMediaSource(), mCurrentOptions.getSubtitleStreamIndex());
         if (replacementIndex != null) mCurrentOptions.setSubtitleStreamIndex(replacementIndex == -1 ? null : replacementIndex);
         Timber.i("default audio index set to %s remote default %s", mDefaultAudioIndex, response.getMediaSource().getDefaultAudioStreamIndex());
@@ -1278,7 +1282,7 @@ public class PlaybackController implements PlaybackControllerNotifiable {
 
             mPlaybackState = PlaybackState.PLAYING;
             interactionTracker.notifyStart(getCurrentlyPlayingItem());
-            CasaReproductor.alEmpezar(mFragment, getCurrentlyPlayingItem());
+            CasaReproductor.alEmpezar(mFragment, getCurrentlyPlayingItem(), this);
             mCurrentTranscodeStartTime = mCurrentStreamInfo.getPlayMethod() == PlayMethod.TRANSCODE ? Instant.now().toEpochMilli() : 0;
             startReportLoop();
         }

@@ -21,6 +21,7 @@ import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.ImageType
 import org.jellyfin.sdk.model.api.ItemFields
+import org.jellyfin.sdk.model.api.MediaStreamType
 import java.time.LocalDate
 import java.util.UUID
 
@@ -29,13 +30,23 @@ private const val SEASON_PENDING = 2
 private const val SEASON_PARTIAL = 4
 private const val TICKS_PER_MINUTE = 600_000_000L
 
+private const val ANCHO_4K = 3000
+
+/**
+ * Whether it is known that the video has less quality than 4K.
+ */
+fun BaseItemDto.sin4K(): Boolean {
+	val ancho = width ?: mediaSources?.firstOrNull()?.mediaStreams?.firstOrNull { it.type == MediaStreamType.VIDEO }?.width ?: return false
+	return ancho in 1 until ANCHO_4K
+}
+
 /**
  * A file that is being downloaded, one for each episode.
  */
 data class Descarga(val temporada: Int?, val episodio: Int?, val progreso: Float, val faltan: Int?) {
 	val texto get() = when {
 		progreso <= 0f && faltan == null -> "En cola para descargar"
-		progreso >= 1f -> "Descarga completa · Importando…"
+		progreso >= 1f -> "Descarga completa · Preparando para reproducir…"
 		faltan == null -> "Descargando, ${(progreso * 100).toInt()}%"
 		faltan == 0 -> "Descargando, ${(progreso * 100).toInt()}%, menos de 1 min restante"
 		faltan >= 60 -> "Descargando, ${(progreso * 100).toInt()}%, ${faltan / 60} h ${faltan % 60} min restantes"
@@ -154,7 +165,7 @@ class Fichas(
 		api.tvShowsApi.getEpisodes(
 			seriesId = serie,
 			isMissing = false,
-			fields = setOf(ItemFields.OVERVIEW),
+			fields = setOf(ItemFields.OVERVIEW, ItemFields.WIDTH),
 			imageTypeLimit = 1,
 		).content.items
 	}

@@ -236,9 +236,10 @@ private fun Grilla(fila: String, filtro: Filtro) {
 	val focusRequester = remember { FocusRequester() }
 	val clave = "$fila/${filtro.name}"
 	val estado = remember { guardado?.takeIf { it.clave == clave && it.vigente } ?: EstadoVerTodo(clave).also { guardado = it } }
-	val focoInicial = remember { estado.foco }
 
-	var titulos by remember { mutableStateOf(estado.titulos) }
+	// Something could have been marked as seen in the previous screen
+	var titulos by remember { mutableStateOf(catalogo.visibles(fila, estado.titulos).also { estado.titulos = it }) }
+	val focoInicial = remember { estado.foco?.takeIf { foco -> titulos.any { it.clave == foco } }.also { estado.foco = it } }
 	var cargando by remember { mutableStateOf(false) }
 	var error by remember { mutableStateOf<String?>(null) }
 	val filas = remember(titulos) { titulos.chunked(COLUMNAS) }
@@ -301,7 +302,7 @@ private fun Grilla(fila: String, filtro: Filtro) {
 							onClick = { abrir(titulo) },
 							onLongClick = { mantener(titulo) },
 							onFocus = { estado.foco = titulo.clave },
-							mostrarVisto = true,
+							mostrarVisto = titulo.item?.userData?.played == true || catalogo.estaVista(titulo),
 							modifier = if (titulo.clave == primero) Modifier.focusRequester(focusRequester) else Modifier,
 						)
 					}

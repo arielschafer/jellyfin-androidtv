@@ -379,6 +379,9 @@ fun rememberAbrirTitulo(): Pair<(Titulo) -> Unit, (Titulo) -> Unit> {
 					}
 					catalogo.recargar(todo = false)
 				},
+				(if (item.type == BaseItemKind.EPISODE) "Marcar la serie como vista" else "Marcar como vista") to {
+					scope.launch { intentar { catalogo.marcarVista(catalogo.claveDe(item), titulo.nombre, true, item.id.takeIf { item.type == BaseItemKind.MOVIE }) } }
+				},
 			))
 			item?.type == BaseItemKind.EPISODE && item.seriesId != null -> navigation.navigate(Destinations.detalle(TipoTitulo.SERIE, null, item.seriesId))
 			item != null && titulo.tipo != null -> navigation.navigate(Destinations.detalle(titulo.tipo, titulo.tmdb, item.id))
@@ -429,7 +432,7 @@ fun CinePantalla(seccion: Seccion) {
 				filas = catalogo.ultimas(seccion)
 			}
 			if (resultado.isSuccess) break
-			if (filas.isEmpty()) error = "Sin conexión con Jellyfin. Reintentando…"
+			if (filas.isEmpty()) error = "Sin conexión. Reintentando…"
 			delay(RETRY_DELAY)
 		}
 	}
@@ -1027,7 +1030,7 @@ fun AficheGrilla(
 				.padding(10.dp),
 		)
 		Insignia(titulo, Modifier.align(Alignment.TopEnd))
-		if (mostrarVisto && titulo.item?.userData?.played == true) Box(
+		if (mostrarVisto) Box(
 			modifier = Modifier
 				.align(Alignment.TopEnd)
 				.padding(6.dp)
