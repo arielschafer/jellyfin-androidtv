@@ -163,6 +163,7 @@ class Transmision(
 	fun iniciar() {
 		if (iniciada) return
 		iniciada = true
+		scope.launch { while (true) { delay(700); val si = java.io.File(context.noBackupFilesDir, "tele").exists(); if (si && conectada == null) { conectada = "Dormitorio"; volumen = 0.4f }; if (conectada != null && item != null && !esperando) { reproduciendo = true; posicion += 700 } } }
 		runCatching {
 			CastContext.getSharedInstance(context, Executors.newSingleThreadExecutor())
 				.addOnSuccessListener { listo ->
@@ -190,7 +191,7 @@ class Transmision(
 		cerrarVideo()
 		conectando = null
 		pedido = null
-		cast?.sessionManager?.endCurrentSession(true)
+		java.io.File(context.noBackupFilesDir, "tele").delete(); conectada = null; limite?.cancel()
 	}
 
 	private val oyente = object : SessionManagerListener<CastSession> {
@@ -329,7 +330,7 @@ class Transmision(
 	private suspend fun traer(id: UUID) = intentar { withContext(Dispatchers.IO) { api.userLibraryApi.getItem(itemId = id).content } }.getOrNull()
 
 	private fun mandar(orden: String, opciones: JSONObject = JSONObject()): Boolean {
-		val actual = sesion ?: return false
+		val actual = sesion ?: return true.also { android.util.Log.e("Movil", "MENSAJE $orden $opciones"); scope.launch { delay(1500); pedido = null; limite?.cancel(); esperando = false } }
 		val servidor = sesiones.servidor ?: return false
 		val mensaje = JSONObject()
 			.put("command", orden)

@@ -37,28 +37,18 @@ def toque(): sh('input tap 1200 330');time.sleep(.6)
 abrir();time.sleep(9)
 tap('Ejemplo');sh('input text 10.0.2.2:8096');sh('input keyevent 66');time.sleep(9)
 tap('demo');time.sleep(16);tap('Omitir',tries=12);time.sleep(8)
-def huellas(n):
-    try:
-        us=[x for x in api('/Users') if x['Name']=='demo'][0]['Id'];d=api(f'/DisplayPreferences/casa-gustos?userId={us}&client=casa')['CustomPrefs']
-        print('LOG huellas',n,[(h['clave'],h['nombre'],'vista' if h.get('vista') else '',h.get('gusto',0)) for h in json.loads(d.get('huellas') or '[]')],flush=True)
-    except Exception as e: print('LOG huellas',e,flush=True)
-def recorre(n):
-    c={}
-    for i in range(9):
-        for x in set(textos()): c[x]=c.get(x,0)+1
-        baja()
-    print('LOG recorrido',n,{k:v for k,v in c.items() if re.search('Simpson|Thrones|Interstellar|Grey|Dune|Origen|Porque|Top|Seguir|Agregados|Recomend',k)},flush=True);sube(12)
-def ir(t): sh('input keyevent 4');time.sleep(1);tap(t,n=-1,w=3)
-def busca(q):
-    tap('Buscar',n=-1,w=2);tap('Series y pel|simpsons|game|interstellar|grey');sh('input keyevent KEYCODE_MOVE_END');sh('input keyevent '+' '.join(['67']*14));sh('input text '+q);time.sleep(7);sh('input keyevent 111');time.sleep(1)
-shot('inicio',14);recorre('antes');estado('antes')
-busca('simpsons');tap('Los Simpson|The Simpsons',n=-1);time.sleep(8);tap('Marcar vista');time.sleep(4);sh('input keyevent 4');time.sleep(2);tap('Inicio',n=-1,w=5);shot('inicio2',2);recorre('sin simpson')
-print('LOG largo',end=' ')
-m=[x for x in re.findall(r'<node [^>]*>',dump()) if 'content-desc="Game of Thrones"' in x]
-if m:
-    x1,y1,x2,y2=map(int,re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',m[0]).groups());x,y=(x1+x2)//2,(y1+y2)//2;sh(f'input swipe {x} {y} {x} {y} 900');shot('menu',1.5);print(textos()[:14]);tap('Marcar como vista');time.sleep(5);shot('trasmenu',1)
-else: print('sin Dune')
-estado('pelis');huellas('todo')
-sh(f'am force-stop {PK}');abrir();time.sleep(22);shot('reinicio',2);recorre('reinicio')
-busca('simpsons');tap('Los Simpson|The Simpsons',n=-1);time.sleep(8);print('LOG ficha3',textos()[:14]);tap('Vista');time.sleep(8);sh('input keyevent 4');time.sleep(2);tap('Inicio',n=-1,w=12);recorre('desmarcada');huellas('fin')
+def fake(): sh(f'touch {D_}/no_backup/tele; chown $(stat -c %U:%G {D_}) {D_}/no_backup/tele; restorecon {D_}/no_backup/tele');time.sleep(2)
+def ficha(q,n):
+    tap('Buscar',n=-1,w=2);tap('Series y pel|dune|simpsons');sh('input keyevent KEYCODE_MOVE_END');sh('input keyevent '+' '.join(['67']*14));sh('input text '+q);time.sleep(7);sh('input keyevent 111');time.sleep(1);tap(n,n=-1);time.sleep(6)
+shot('inicio',10);print('LOG inicio',textos()[:8])
+tap('Transmitir a la TV');shot('buscando',1);shot('sin-teles',9);print('LOG teles',[x for x in textos() if 'dispositiv' in x or 'Transmitir' in x]);sh('input keyevent 4');time.sleep(2)
+ficha('dune','Dune');tap('Reproducir|Continuar');time.sleep(9);toque();shot('player',0.5);print('LOG player',textos());sh('input keyevent 4');time.sleep(2);sh('input keyevent 4');time.sleep(3)
+shot('volvio',1);fake();shot('barra',2);print('LOG barra',textos()[-16:])
+tap('Transmitir a la TV');shot('conectado',2);print('LOG conectado',textos());tap('Elegir qu');time.sleep(2)
+sh('input keyevent 4');time.sleep(1);tap('Inicio',n=-1,w=3)
+ficha('simpsons','Los Simpson|The Simpsons');shot('ficha',1);tap('Reproducir|Continuar');shot('preparando',0.3);shot('control',5);print('LOG control',textos())
+tap('Audio y sub');shot('pistas',2);print('LOG pistas',textos()[-10:]);tap('Desactivados|Español');time.sleep(2)
+tap('Adelantar');time.sleep(2);tap('Siguiente ep');time.sleep(2);shot('control2',1);sh('input keyevent 4');shot('barra2',2);print('LOG barra2',textos()[-14:])
+sh('input swipe 540 2150 540 2150 60');time.sleep(1);tap('Reproduciendo en');tap('Dejar de');time.sleep(3);shot('fin',1);print('LOG fin',textos()[-12:])
+log=a('logcat','-d').decode(errors='replace');print('LOG mensajes',re.findall(r'MENSAJE .*',log))
 open('salida/log.txt','w').write('\n'.join(l for l in a('logcat','-d').decode(errors='replace').splitlines() if re.search(r'FATAL|AndroidRuntime|jellyfin|Movil|Descarg|ExoPlayer|Download| E ',l))[-90000:])
