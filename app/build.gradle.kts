@@ -5,7 +5,13 @@ plugins {
 	alias(libs.plugins.kotlin.serialization)
 }
 
+// The app for phones shares everything but the manifest: ./gradlew assembleRelease -Pmovil
+val movil = findProperty("movil") != null
+val sufijo = if (movil) ".movil" else ".debug"
+
 android {
+	if (movil) sourceSets["main"].manifest.srcFile("src/movil/AndroidManifest.xml")
+
 	namespace = "org.jellyfin.androidtv"
 	compileSdk = libs.versions.android.compileSdk.get().toInt()
 
@@ -58,7 +64,7 @@ android {
 			proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
 
 			// Personal build: keep the id of the first installs so it can be updated, and never clash with the official app
-			applicationIdSuffix = ".debug"
+			applicationIdSuffix = sufijo
 
 			// Set package names used in various XML files
 			resValue("string", "app_id", namespace + applicationIdSuffix)
@@ -75,7 +81,7 @@ android {
 
 		debug {
 			// Use different application id to run release and debug at the same time
-			applicationIdSuffix = ".debug"
+			applicationIdSuffix = sufijo
 
 			// Use a fixed signature when available so new builds can be installed as update
 			signingConfigs.findByName("release")?.let { signingConfig = it }
@@ -161,6 +167,7 @@ dependencies {
 	implementation(libs.androidx.startup)
 	implementation(libs.bundles.androidx.compose)
 	implementation(libs.accompanist.permissions)
+	implementation(libs.androidx.compose.material3)
 
 	// Dependency Injection
 	implementation(libs.bundles.koin)

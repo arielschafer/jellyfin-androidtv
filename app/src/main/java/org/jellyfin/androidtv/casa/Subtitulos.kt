@@ -50,6 +50,7 @@ import org.jellyfin.sdk.api.client.extensions.subtitleApi
 import org.jellyfin.sdk.api.client.extensions.userLibraryApi
 import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.BaseItemKind
+import org.jellyfin.sdk.model.api.MediaSourceInfo
 import org.jellyfin.sdk.model.api.MediaStream
 import org.jellyfin.sdk.model.api.MediaStreamType
 import org.jellyfin.sdk.model.api.MetadataRefreshMode
@@ -76,17 +77,34 @@ private val IDIOMAS_TRADUCIBLES = mapOf("en" to "inglés", "fr" to "francés", "
 // The versions that were already used for each video, to continue with the next one
 private val probadas = mutableMapOf<UUID, Int>()
 
-private data class ArchivoSubtitulo(val idioma: String, val path: String, val peso: Int) {
+internal data class ArchivoSubtitulo(val idioma: String, val path: String, val peso: Int) {
 	val nombre get() = path.substringAfterLast('/')
+}
+
+/**
+ * The video that needs subtitles, it doesn't matter which player is used.
+ */
+internal interface VideoConSubtitulos {
+	val item: BaseItemDto?
+	val fuente: MediaSourceInfo?
+	val subtitulo: Int
+	fun usar(stream: MediaStream)
+}
+
+private class VideoDelControlador(private val controller: PlaybackController) : VideoConSubtitulos {
+	override val item get() = controller.currentlyPlayingItem
+	override val fuente get() = controller.currentMediaSource
+	override val subtitulo get() = controller.subtitleStreamIndex
+	override fun usar(stream: MediaStream) = controller.reiniciarConSubtitulo(stream)
 }
 
 /**
  * Searches subtitles using Bazarr (through Home Assistant) and waits until Jellyfin knows about them.
  */
-private class BuscadorSubtitulos(
+internal class BuscadorSubtitulos(
 	private val context: Context,
 	private val casa: CasaApi,
-	private val controller: PlaybackController,
+	private val controller: VideoConSubtitulos,
 ) : KoinComponent {
 	private val api by inject<ApiClient>()
 
@@ -138,7 +156,7 @@ private class BuscadorSubtitulos(
 	private suspend fun subtitulosJellyfin(item: BaseItemDto): List<MediaStream> = withContext(Dispatchers.IO) {
 		api.userLibraryApi.getItem(itemId = item.id).content
 	}.mediaSources.orEmpty()
-		.firstOrNull { it.id == controller.currentMediaSource?.id }
+		.firstOrNull { it.id == controller.fuente?.id }
 		?.mediaStreams.orEmpty()
 		.filter { it.type == MediaStreamType.SUBTITLE && it.isExternal }
 
@@ -156,7 +174,7 @@ private class BuscadorSubtitulos(
 			}
 		}
 		if (stream == null) throw CasaException("Subtítulos descargados. Estarán disponibles en unos minutos")
-		if (controller.currentlyPlayingItem?.id == item.id) controller.reiniciarConSubtitulo(stream)
+		if (controller.item?.id == item.id) controller.usar(stream)
 	}
 
 	/**
@@ -178,7 +196,7 @@ private class BuscadorSubtitulos(
 	 * for this version, then the ones of other versions, and at last a translation.
 	 */
 	suspend fun resolver(avisar: (String) -> Unit): String {
-		val item = controller.currentlyPlayingItem ?: throw CasaException("No hay un video en reproducción")
+		val item = controller.item ?: throw CasaException("No hay un video en reproducción")
 		avisar("Buscando subtítulos en español…")
 		val video = datosVideo(item)
 		val iniciales = llamar(video, "estado").archivos()
@@ -248,7 +266,7 @@ private class BuscadorSubtitulos(
 			}
 			return archivo to false
 		}
-		if ((controller.currentMediaSource?.size ?: 0L) > MAXIMO_AUDIO) return archivo to null
+		if ((controller.fuente?.size ?: 0L) > MAXIMO_AUDIO) return archivo to null
 		return archivo to sincronizarArchivo(video, archivo).takeIf { it }
 	}
 
@@ -264,7 +282,7 @@ private class BuscadorSubtitulos(
 	 * A complete subtitle of the video itself, in any language.
 	 */
 	private suspend fun referencia(item: BaseItemDto): List<LineaSubtitulo>? {
-		val fuente = controller.currentMediaSource?.id ?: return null
+		val fuente = controller.fuente?.id ?: return null
 		val stream = subtitulos(item)
 			.filter { it.isTextSubtitleStream && !it.isExternal && !it.isForced && "forced" !in it.title.orEmpty().lowercase() && "forzado" !in it.title.orEmpty().lowercase() }
 			.minByOrNull { if (it.language == "eng") 0 else if (it.language.esEspanol()) 1 else 2 } ?: return null
@@ -292,7 +310,7 @@ private class BuscadorSubtitulos(
 	private suspend fun subtitulos(item: BaseItemDto): List<MediaStream> = withContext(Dispatchers.IO) {
 		api.userLibraryApi.getItem(itemId = item.id).content
 	}.mediaSources.orEmpty()
-		.firstOrNull { it.id == controller.currentMediaSource?.id }
+		.firstOrNull { it.id == controller.fuente?.id }
 		?.mediaStreams.orEmpty()
 		.filter { it.type == MediaStreamType.SUBTITLE }
 
@@ -305,8 +323,8 @@ private class BuscadorSubtitulos(
 	 * Translates a subtitle in another language, which is downloaded first when the video doesn't have one.
 	 */
 	suspend fun traducir(avisar: (String) -> Unit): String {
-		val item = controller.currentlyPlayingItem ?: throw CasaException("No hay un video en reproducción")
-		val fuente = requireNotNull(controller.currentMediaSource?.id) { "Missing media source" }
+		val item = controller.item ?: throw CasaException("No hay un video en reproducción")
+		val fuente = requireNotNull(controller.fuente?.id) { "Missing media source" }
 		avisar("Buscando subtítulos para traducir…")
 
 		val video = datosVideo(item)
@@ -363,12 +381,12 @@ private class BuscadorSubtitulos(
 	}.isSuccess
 
 	suspend fun sincronizar(avisar: (String) -> Unit): String {
-		val item = controller.currentlyPlayingItem ?: throw CasaException("No hay un video en reproducción")
+		val item = controller.item ?: throw CasaException("No hay un video en reproducción")
 		avisar("Sincronizando…")
 		val video = datosVideo(item)
 		val archivos = llamar(video, "estado").archivos()
-		val actual = controller.currentMediaSource?.mediaStreams
-			?.firstOrNull { it.type == MediaStreamType.SUBTITLE && it.index == controller.subtitleStreamIndex }
+		val actual = controller.fuente?.mediaStreams
+			?.firstOrNull { it.type == MediaStreamType.SUBTITLE && it.index == controller.subtitulo }
 			?.path?.replace('\\', '/')?.substringAfterLast('/')
 		val archivo = archivos.firstOrNull { it.nombre == actual }
 			?: IDIOMAS.firstNotNullOfOrNull { idioma -> archivos.firstOrNull { it.idioma == idioma } }
@@ -417,14 +435,14 @@ fun PlaybackController.buscarSubtitulosSolo(context: Context, casa: CasaApi) {
 		val source = currentMediaSource ?: return@launch
 		if (!hasFragment() || currentlyPlayingItem?.id != item.id || !SubtituloInicial.faltan(source, audioStreamIndex)) return@launch
 		if (!TrabajoSubtitulos.primeraVez(item.id)) return@launch
-		TrabajoSubtitulos.empezar(context.applicationContext, automatico = true, BuscadorSubtitulos(context.applicationContext, casa, this@buscarSubtitulosSolo)::resolver)
+		TrabajoSubtitulos.empezar(context.applicationContext, automatico = true, BuscadorSubtitulos(context.applicationContext, casa, VideoDelControlador(this@buscarSubtitulosSolo))::resolver)
 	}
 }
 
 fun mostrarSubtitulos(context: Context, casa: CasaApi, controller: PlaybackController) = dialogoCasa(
 	context = context,
 	gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL,
-) { cerrar -> SubtitulosContenido(remember { BuscadorSubtitulos(context.applicationContext, casa, controller) }, cerrar) }.apply { show() }
+) { cerrar -> SubtitulosContenido(remember { BuscadorSubtitulos(context.applicationContext, casa, VideoDelControlador(controller)) }, cerrar) }.apply { show() }
 
 @Composable
 private fun SubtitulosContenido(buscador: BuscadorSubtitulos, cerrar: () -> Unit) {

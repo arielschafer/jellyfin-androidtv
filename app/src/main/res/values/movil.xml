@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="movil_descargas" translatable="false">Descargas</string>
+    <string name="movil_descargas_descripcion" translatable="false">Progreso de las descargas en el celular</string>
+
+    <style name="Theme.Movil" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:colorBackground">@android:color/black</item>
+        <item name="android:colorAccent">#8E5BFF</item>
+    </style>
+</resources>
