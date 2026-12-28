@@ -39,12 +39,13 @@ tap('Ejemplo');sh('input text 10.0.2.2:8096');sh('input keyevent 66');time.sleep
 tap('demo');time.sleep(16);tap('Omitir',tries=3);time.sleep(4)
 import uuid;ep=[str(uuid.UUID(x['Id'])) for x in api('/Items?recursive=true&includeItemTypes=Episode&sortBy=SortName')['Items']];print('LOG ids',ep)
 R_=f'am start -n {PK}/org.jellyfin.androidtv.movil.ReproductorActivity --es video '
-print(sh(R_+ep[0]));time.sleep(9)
-toque();sh('input tap 420 930');shot('pistas',1.5);print('LOG pistas',textos())
-tap('Desactivados');time.sleep(3);shot('sinsub',.5)
-toque();sh('input tap 420 930');time.sleep(1.5);tap('Español|Latino');shot('consub',4)
-toque();sh('input tap 1830 80');shot('bloqueado',.5);time.sleep(5);toque();shot('bloqueado2',.3);tap('Desbloq',tries=1,w=.2);time.sleep(5)
-toque();sh('input tap 1960 880');shot('casi',5);print('LOG casi',textos());tap('Siguiente',tries=2);shot('siguiente',9);print('LOG sig',textos())
-toque();sh('input tap 2040 80');shot('ampliado',.5)
-sh('input keyevent 3');shot('ventana',5);print('LOG vent',sh('dumpsys activity activities | grep -iE "pinned|mWindowingMode=pinned|ReproductorActivity" | head -5'))
+def menu(n):
+    for _ in range(4):
+        sh('input tap 1200 330; sleep 0.5; input tap 600 993');time.sleep(1.5)
+        x=textos()
+        if 'Desactivados' in x: break
+    shot(n,.5);print('LOG',n,x,flush=True)
+sh(R_+ep[0]);time.sleep(9);menu('pistas')
+tap('Desactivados',tries=1);shot('sinsub',2.5);menu('pistas2');tap('Español',tries=1);shot('consub',4);menu('pistas3');tap('\\+',tries=1);tap('\\+',tries=1);shot('retraso',1)
+tap('Buscar otros',tries=1);shot('buscando',.5);shot('buscando2',6)
 open('salida/log.txt','w').write('\n'.join(l for l in a('logcat','-d').decode(errors='replace').splitlines() if re.search(r'FATAL|AndroidRuntime|jellyfin|Movil|Descarg|ExoPlayer|Download| E ',l))[-90000:])
