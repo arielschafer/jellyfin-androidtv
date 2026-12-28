@@ -282,7 +282,7 @@ private fun Iconos(ficha: Ficha, onEleccion: (Eleccion) -> Unit, actualizar: () 
 		item { BotonIconoMovil(R.drawable.ic_casa_gusta, "Me gusta", activo = gusto == true) { marcar(true) } }
 		item { BotonIconoMovil(R.drawable.ic_casa_no_gusta, "No me gusta", activo = gusto == false) { marcar(false) } }
 		ficha.trailers.firstOrNull()?.let { trailer -> item { BotonIconoMovil(R.drawable.ic_trailer, "Tráiler") { onTrailer(trailer.clave) } } }
-		if (item != null) item { BotonIconoMovil(if (visto) R.drawable.ic_watch else R.drawable.ic_unwatch, if (visto) "Vista" else "Marcar vista", activo = visto) {
+		if (item != null) item { BotonIconoMovil(R.drawable.ic_watch, if (visto) "Vista" else "Marcar vista", activo = visto) {
 			scope.launch {
 				intentar { mutation.setPlayed(item.id, !visto) }.onSuccess {
 					visto = it.played
