@@ -41,6 +41,7 @@ def script(n,b):
         if b['paso']=='eliminar': GONE.add(b['hash'])
         print('DESC',b,flush=True);return {'ok':True}
     if n=='cine_capitulo':
+        if b['paso']=='pedir': print('PEDIDO',b,flush=True)
         if b['paso']=='pedir': PED.add((b['temporada'],b['episodio']));return {'ok':True}
         return {'ok':True,'bajadas':[{'size':1000,'sizeLeft':580,'timeLeft':'00:07:10','episode':{'seasonNumber':3,'episodeNumber':1}}],'buscando':[{'temporada':t,'episodio':e} for t,e in PED]}
     if n=='cine_seerr':

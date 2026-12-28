@@ -48,7 +48,13 @@ def nom(): return [x for x in T() if x in ('Game of Thrones','The Simpsons','Los
 k(B,w=3);shot('home',6);print('LOG home',T()[:60],flush=True)
 k(D,w=1.5);shot('fila2',1);print('LOG fila',nom())
 k(O,w=9);shot('ficha',1);t=T();print('LOG ficha',t[:30]);titulo=t[0]
-tap('content-desc="Marcar como vista"');shot('marcada',.3);time.sleep(4);print('LOG marcada',T()[:30]);k(B,w=6);shot('vuelta',1);print('LOG vuelta',T()[:60])
-k(D,w=1);k(R,w=1);k(O,w=9);shot('ficha2',1);print('LOG ficha2',T()[:30]);tap('content-desc="Marcar como vista"');time.sleep(3);k(B,w=6);shot('vuelta2',1);print('LOG vuelta2',T()[:60])
+tap('Episodios');shot('episodios',4);print('LOG episodios',T()[:60])
+for _ in range(9):
+    k(D,w=1)
+    if any('focused="true"' in x and 'Descargar' in x for x in re.findall(r'<node [^>]*>',dump())): break
+shot('lista',1);k(O,w=2);print('LOG menu',T()[-14:]);shot('menu',1)
+if 'Audio' in T():
+    k(U,w=.7);k(O,w=.7);k(U,w=.7);k(R,w=.7);k(U,w=.7);k(R,w=.7);shot('elegido',1);print('LOG elegido',T()[-14:]);k(D,D,D,w=.7);shot('foco',.5);k(O,w=1);shot('pedido',1)
+print('LOG casa',[l for l in open('casa.log',errors='replace') if 'PEDIDO' in l][-4:])
 print('LOG',re.findall(r'TRADUCTOR.*(?:largo|error).*',a('logcat','-d').decode(errors='replace'))[-40:],flush=True)
 open('salida/log.txt','w').write('\n'.join(l for l in a('logcat','-d').decode(errors='replace').splitlines() if re.search(r'FATAL|AndroidRuntime|jellyfin|TrailerFrag|chromium|TRADUCTOR|Casa|Catalogo| E ',l))[-60000:])
