@@ -120,11 +120,11 @@ class DetalleFragment : Fragment() {
 private const val INTENTOS = 3
 private const val ESPERA_INTENTO = 2_000L
 
-suspend fun pedirTemporada(context: Context, catalogo: Catalogo, ficha: Ficha, temporada: Int?, sinEstrenar: Boolean, calidad: Calidad) {
+suspend fun pedirTemporada(context: Context, catalogo: Catalogo, ficha: Ficha, temporada: Int?, sinEstrenar: Boolean, opciones: OpcionesDescarga) {
 	var resultado = Result.failure<Boolean>(CasaException("Título no disponible para descargar"))
 	if (ficha.tmdb != null) for (vez in 1..INTENTOS) {
 		if (vez > 1) delay(ESPERA_INTENTO * vez)
-		resultado = intentar { catalogo.descargar(ficha.tipo, ficha.tmdb, temporada, calidad) }
+		resultado = intentar { catalogo.descargar(ficha.tipo, ficha.tmdb, temporada, opciones) }
 		if (resultado.isSuccess) break
 	}
 	val mensaje = when {
@@ -533,10 +533,10 @@ private fun Acciones(ficha: Ficha, focusRequester: FocusRequester, actualizar: (
 
 	fun pedir(temporada: Int?, sinEstrenar: Boolean) {
 		if (pidiendo) return
-		elegirCalidad(context, ficha.titulo.nombre) { calidad ->
+		elegirDescarga(context, ficha.titulo.nombre) { opciones ->
 			pidiendo = true
 			scope.launch {
-				pedirTemporada(context, catalogo, ficha, temporada, sinEstrenar, calidad)
+				pedirTemporada(context, catalogo, ficha, temporada, sinEstrenar, opciones)
 				actualizar()
 				pidiendo = false
 			}

@@ -59,6 +59,7 @@ import coil3.compose.AsyncImage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.jellyfin.androidtv.R
+import org.jellyfin.androidtv.casa.ACLARACION_IDIOMA
 import org.jellyfin.androidtv.casa.BarraProgreso
 import org.jellyfin.androidtv.casa.Calidad
 import org.jellyfin.androidtv.casa.Capitulo
@@ -70,10 +71,12 @@ import org.jellyfin.androidtv.casa.Ficha
 import org.jellyfin.androidtv.casa.Fichas
 import org.jellyfin.androidtv.casa.Fila
 import org.jellyfin.androidtv.casa.Gustos
+import org.jellyfin.androidtv.casa.IdiomaAudio
 import org.jellyfin.androidtv.casa.LogoOrigen
 import org.jellyfin.androidtv.casa.Temporada
 import org.jellyfin.androidtv.casa.TipoTitulo
 import org.jellyfin.androidtv.casa.Titulo
+import org.jellyfin.androidtv.casa.UltimaDescarga
 import org.jellyfin.androidtv.casa.avance
 import org.jellyfin.androidtv.casa.enTexto
 import org.jellyfin.androidtv.casa.intentar
@@ -434,15 +437,24 @@ private fun Elecciones(eleccion: Eleccion?, ficha: Ficha, temporadas: List<Tempo
 			}
 		}
 
-		is Eleccion.ParaAgregar -> Hoja("Agregar a la biblioteca", onCerrar) {
-			Text("Se descarga en el servidor de la casa. Prioridad de audio: español latino, luego inglés.", color = Negros.suave, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 6.dp))
-			for ((calidad, detalle) in listOf(Calidad.AUTOMATICA to "La mejor disponible", Calidad.CUATRO_K to "Más calidad, tarda más", Calidad.FULL_HD to "Más rápida")) RenglonHoja(calidad.texto, detalle, R.drawable.ic_casa_nube) {
+		is Eleccion.ParaAgregar -> Hoja(if (eleccion.capitulo != null) "Descargar T${eleccion.temporada}: E${eleccion.capitulo}" else "Agregar a la biblioteca", onCerrar) {
+			var opciones by remember { mutableStateOf(UltimaDescarga.leer(context)) }
+			Text("Se descarga en el servidor de la casa. $ACLARACION_IDIOMA", color = Negros.suave, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 6.dp))
+			Alternativas("Audio", IdiomaAudio.entries, opciones.idioma, { it.texto }) { opciones = opciones.copy(idioma = it) }
+			Alternativas("Calidad", Calidad.entries, opciones.calidad, { it.texto }) { opciones = opciones.copy(calidad = it) }
+			if (eleccion.capitulo != null) {
+				Alternativas("Episodios", listOf(false, true), opciones.siguientes, { if (it) "Este y los siguientes" else "Solo este" }) { opciones = opciones.copy(siguientes = it) }
+				if (opciones.siguientes) Text("Incluye el resto de la temporada y los episodios que se estrenen.", color = Negros.suave, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp).padding(top = 8.dp))
+			}
+			BotonGrande("Descargar", R.drawable.ic_casa_nube, Modifier.padding(horizontal = 20.dp).padding(top = 20.dp, bottom = 8.dp), principal = true) {
+				val elegidas = opciones
+				UltimaDescarga.guardar(context, elegidas)
 				despues {
 					val tmdb = ficha.tmdb
 					if (eleccion.capitulo != null && eleccion.temporada != null && tmdb != null) {
-						val resultado = intentar { catalogo.descargarCapitulo(tmdb, eleccion.temporada, eleccion.capitulo, calidad) }
-						avisar(if (resultado.isSuccess) "Episodio solicitado" else resultado.exceptionOrNull()?.mensajeCasa())
-					} else pedirTemporada(context, catalogo, ficha, eleccion.temporada, eleccion.sinEstrenar, calidad)
+						val resultado = intentar { catalogo.descargarCapitulo(tmdb, eleccion.temporada, eleccion.capitulo, elegidas) }
+						avisar(if (resultado.isFailure) resultado.exceptionOrNull()?.mensajeCasa() else if (elegidas.siguientes) "Episodios solicitados" else "Episodio solicitado")
+					} else pedirTemporada(context, catalogo, ficha, eleccion.temporada, eleccion.sinEstrenar, elegidas)
 					actualizar()
 				}
 			}
@@ -469,6 +481,17 @@ private fun Elecciones(eleccion: Eleccion?, ficha: Ficha, temporadas: List<Tempo
 				} else RenglonHoja("Buscar ahora", icono = R.drawable.ic_select_quality) { buscar(listOf(conMenos.firstOrNull()?.numero)) }
 			}
 		}
+	}
+}
+
+/**
+ * A row with the values of a setting, all of them in sight.
+ */
+@Composable
+private fun <T> Alternativas(nombre: String, valores: List<T>, elegido: T, texto: (T) -> String, onCambio: (T) -> Unit) = Column(Modifier.padding(top = 12.dp)) {
+	Text(nombre, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 8.dp))
+	LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+		items(valores) { valor -> Pastilla(texto(valor), valor == elegido) { onCambio(valor) } }
 	}
 }
 
