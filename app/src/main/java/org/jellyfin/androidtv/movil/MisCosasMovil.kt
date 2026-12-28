@@ -81,7 +81,7 @@ import org.koin.compose.koinInject
 
 private const val REFRESCO_SERVIDOR = 5_000L
 
-private fun Context.avisar(texto: String?) = Toast.makeText(applicationContext, texto, Toast.LENGTH_LONG).show()
+internal fun Context.avisar(texto: String?) = Toast.makeText(applicationContext, texto, Toast.LENGTH_LONG).show()
 
 @Composable
 fun MisCosasPantalla(navegador: Navegador) {

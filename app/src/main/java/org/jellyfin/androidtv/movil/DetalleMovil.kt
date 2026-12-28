@@ -153,6 +153,9 @@ fun DetalleMovil(navegador: Navegador, pantalla: Pantalla.Detalle) {
 		if (tmdb != null) value = intentar { catalogo.recomendados(pantalla.tipo, tmdb) }.getOrDefault(emptyList())
 	}
 
+	val version by catalogo.version.collectAsState()
+	val parecidos = remember(version, similares) { catalogo.visibles("similares", similares) }
+
 	Box(Modifier.fillMaxSize()) {
 		LazyColumn(contentPadding = PaddingValues(bottom = 28.dp), modifier = Modifier.fillMaxSize()) {
 			item(key = "portada") { Portada(actual) }
@@ -163,7 +166,7 @@ fun DetalleMovil(navegador: Navegador, pantalla: Pantalla.Detalle) {
 			}
 			val elenco = actual.datos?.lista("elenco").orEmpty().mapNotNull { persona -> persona.texto("nombre")?.let { Triple(it, persona.texto("personaje").orEmpty(), persona.texto("foto")) } }
 			if (elenco.isNotEmpty()) item(key = "elenco") { Elenco(elenco) }
-			if (similares.isNotEmpty()) item(key = "similares") { FilaAfiches(Fila("similares", "Títulos similares", similares), navegador::abrir, { elegido = it }) }
+			if (parecidos.isNotEmpty()) item(key = "similares") { FilaAfiches(Fila("similares", "Títulos similares", parecidos), navegador::abrir, { elegido = it }) }
 		}
 		Box(Modifier.statusBarsPadding().padding(6.dp).background(Color.Black.copy(alpha = 0.55f), CircleShape)) { Icono(R.drawable.ic_movil_volver, "Volver", onClick = navegador::volver) }
 	}
@@ -265,7 +268,8 @@ private fun Iconos(ficha: Ficha, onEleccion: (Eleccion) -> Unit, actualizar: () 
 	val conectada by koinInject<CasaApi>().conectada.collectAsState()
 	val item = ficha.item
 	var enLista by remember(item) { mutableStateOf(item?.userData?.isFavorite == true) }
-	var visto by remember(item) { mutableStateOf(item?.userData?.played == true) }
+	var visto by remember(ficha.titulo.clave, item) { mutableStateOf(catalogo.estaVista(ficha.titulo)) }
+	val context = LocalContext.current
 	val gusto = gustos[ficha.titulo.clave]
 	fun marcar(gusta: Boolean) {
 		scope.launch { intentar { marcarGusto(gustos, catalogo, ficha.titulo, gusta) } }
@@ -282,12 +286,11 @@ private fun Iconos(ficha: Ficha, onEleccion: (Eleccion) -> Unit, actualizar: () 
 		item { BotonIconoMovil(R.drawable.ic_casa_gusta, "Me gusta", activo = gusto == true) { marcar(true) } }
 		item { BotonIconoMovil(R.drawable.ic_casa_no_gusta, "No me gusta", activo = gusto == false) { marcar(false) } }
 		ficha.trailers.firstOrNull()?.let { trailer -> item { BotonIconoMovil(R.drawable.ic_trailer, "Tráiler") { onTrailer(trailer.clave) } } }
-		if (item != null) item { BotonIconoMovil(R.drawable.ic_watch, if (visto) "Vista" else "Marcar vista", activo = visto) {
+		item { BotonIconoMovil(R.drawable.ic_watch, if (visto) "Vista" else "Marcar vista", activo = visto) {
+			visto = !visto
 			scope.launch {
-				intentar { mutation.setPlayed(item.id, !visto) }.onSuccess {
-					visto = it.played
-					actualizar()
-				}
+				if (!marcarVista(context, catalogo, ficha.titulo.clave, ficha.titulo.nombre, visto, item?.id?.takeIf { ficha.tipo == TipoTitulo.PELICULA })) visto = catalogo.estaVista(ficha.titulo)
+				else if (item != null) actualizar()
 			}
 		} }
 		val mejorable = if (ficha.tipo == TipoTitulo.SERIE) ficha.temporadas.any { it.numero > 0 && it.propios.any(BaseItemDto::sin4K) } else item?.sin4K() == true

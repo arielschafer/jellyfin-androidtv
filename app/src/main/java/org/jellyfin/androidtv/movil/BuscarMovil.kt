@@ -1,5 +1,6 @@
 package org.jellyfin.androidtv.movil
 
+import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -124,7 +125,8 @@ fun BuscarMovil(navegador: Navegador) {
 
 	Column(Modifier.fillMaxSize().statusBarsPadding().imePadding()) {
 		Caja(texto, { texto = it }, "Series y películas", ::recordar)
-		val sugeridos = remember { catalogo.recomendaciones() }
+		val version by catalogo.version.collectAsState()
+		val sugeridos = remember(version) { catalogo.recomendaciones() }
 		val visibles = if (texto.isBlank()) sugeridos else resultados
 		LazyVerticalGrid(
 			columns = columnas(),
@@ -160,7 +162,7 @@ fun BuscarMovil(navegador: Navegador) {
 				)
 			}
 			items(visibles, key = { it.clave }) { titulo ->
-				AficheMovil(titulo, Modifier.fillMaxWidth(), onLargo = { elegido = titulo }) {
+				AficheMovil(titulo, Modifier.fillMaxWidth(), vista = catalogo.estaVista(titulo), onLargo = { elegido = titulo }) {
 					if (texto.isNotBlank()) recordar()
 					navegador.abrir(titulo)
 				}
@@ -248,7 +250,8 @@ private fun Titulos(navegador: Navegador, clave: String, buscarEn: String?, carg
 	}
 
 	if (buscarEn != null) Caja(texto, { texto = it }, "Buscar en esta sección", {})
-	val visibles = encontrados ?: titulos
+	val version by catalogo.version.collectAsState()
+	val visibles = encontrados ?: remember(version, titulos) { if (buscarEn == null) titulos else catalogo.visibles(buscarEn, titulos) }
 	LazyVerticalGrid(
 		columns = columnas(),
 		state = estado,
@@ -257,7 +260,7 @@ private fun Titulos(navegador: Navegador, clave: String, buscarEn: String?, carg
 		verticalArrangement = Arrangement.spacedBy(8.dp),
 		modifier = Modifier.fillMaxSize(),
 	) {
-		items(visibles, key = { it.clave }) { titulo -> AficheMovil(titulo, Modifier.fillMaxWidth(), onLargo = { elegido = titulo }) { navegador.abrir(titulo) } }
+		items(visibles, key = { it.clave }) { titulo -> AficheMovil(titulo, Modifier.fillMaxWidth(), vista = catalogo.estaVista(titulo), onLargo = { elegido = titulo }) { navegador.abrir(titulo) } }
 		item(key = "pie", span = { GridItemSpan(maxLineSpan) }) {
 			when {
 				cargando && encontrados == null || texto.isNotBlank() && encontrados == null -> Cargando(Modifier.fillMaxWidth().height(110.dp))
@@ -279,6 +282,8 @@ fun PlataformaMovil(navegador: Navegador, pantalla: Pantalla.Plataforma) {
 	var error by remember { mutableStateOf<String?>(null) }
 	var cargando by remember { mutableStateOf(true) }
 	var elegido by remember { mutableStateOf<Titulo?>(null) }
+	val version by catalogo.version.collectAsState()
+	LaunchedEffect(version) { catalogo.ultimasPlataforma(pantalla.fila, tipos.tipos).let { if (it.isNotEmpty()) filas = it } }
 	LaunchedEffect(tipos) {
 		cargando = true
 		error = null
