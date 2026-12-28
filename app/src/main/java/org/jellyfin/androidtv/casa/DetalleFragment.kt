@@ -609,10 +609,17 @@ private fun Boton4K(ficha: Ficha, actualizar: () -> Unit) {
 	if (!conectada || !mejorable) return
 
 	val clave = "${ficha.tipo.ruta}:$tmdb"
-	fun buscar(temporada: Int?) {
+	fun buscar(cuales: List<Int?>) {
 		buscando4K[clave] = true
 		ProcessLifecycleOwner.get().lifecycleScope.launch {
-			val mensaje = intentar { catalogo.buscarEn4K(ficha.tipo, tmdb, temporada) }.getOrElse { it.mensajeCasa() }
+			// One season at a time, each search takes a while
+			val resultados = cuales.map { temporada -> temporada to intentar { catalogo.buscarEn4K(ficha.tipo, tmdb, temporada) } }
+			val encontradas = resultados.filter { it.second.isSuccess }
+			val mensaje = when {
+				resultados.size == 1 || encontradas.isEmpty() -> resultados.first().second.getOrElse { it.mensajeCasa() }
+				encontradas.size == resultados.size -> "Descargando en 4K"
+				else -> "Descargando en 4K: temporadas ${encontradas.map { it.first }.joinToString(", ")}. El resto no está disponible"
+			}
 			buscando4K.remove(clave)
 			Toast.makeText(context.applicationContext, "${ficha.titulo.nombre}: $mensaje", Toast.LENGTH_LONG).show()
 			actualizar()
@@ -625,9 +632,9 @@ private fun Boton4K(ficha: Ficha, actualizar: () -> Unit) {
 			temporadas.size > 1 -> mostrarMenuTitulo(
 				context,
 				"Buscar en 4K",
-				temporadas.takeLast(MAX_TEMPORADAS_4K).map { it.nombre to { buscar(it.numero) } } + ("Todas las temporadas" to { buscar(null) }),
+				temporadas.takeLast(MAX_TEMPORADAS_4K).map { it.nombre to { buscar(listOf(it.numero)) } } + ("Todas las temporadas" to { buscar(temporadas.map { it.numero }) }),
 			)
-			else -> buscar(temporadas.firstOrNull()?.numero)
+			else -> buscar(listOf(temporadas.firstOrNull()?.numero))
 		}
 	}
 }

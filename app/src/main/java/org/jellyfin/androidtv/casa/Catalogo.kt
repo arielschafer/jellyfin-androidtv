@@ -391,7 +391,7 @@ class Catalogo(
 			put("tipo", tipo.ruta)
 			put("tmdb", tmdb)
 			if (temporada != null) put("temporada", temporada)
-		}, timeout = 240_000)
+		}, timeout = 360_000)
 		if (!respuesta.booleano("ok")) throw CasaException(respuesta.texto("mensaje") ?: "No disponible en 4K por el momento")
 		mutex.withLock { cache.clear() }
 		return respuesta.texto("mensaje") ?: "Descargando en 4K"
