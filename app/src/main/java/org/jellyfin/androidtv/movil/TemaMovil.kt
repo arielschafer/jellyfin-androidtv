@@ -262,7 +262,7 @@ fun Barra(progreso: Float, modifier: Modifier = Modifier, color: Color = CasaCol
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun AficheMovil(titulo: Titulo, modifier: Modifier = Modifier.width(ANCHO_AFICHE), onLargo: () -> Unit = {}, onClick: () -> Unit) = Box(
+fun AficheMovil(titulo: Titulo, modifier: Modifier = Modifier.width(ANCHO_AFICHE), vista: Boolean = false, onLargo: () -> Unit = {}, onClick: () -> Unit) = Box(
 	modifier
 		.clip(RoundedCornerShape(6.dp))
 		.background(Negros.superficie)
@@ -275,14 +275,15 @@ fun AficheMovil(titulo: Titulo, modifier: Modifier = Modifier.width(ANCHO_AFICHE
 		contentScale = ContentScale.Crop,
 		modifier = Modifier.fillMaxWidth().proporcionAfiche(),
 	)
-	if (titulo.estado != EstadoTitulo.DISPONIBLE) Box(
+	if (vista || titulo.estado != EstadoTitulo.DISPONIBLE) Box(
 		Modifier.align(Alignment.TopEnd).padding(5.dp).size(24.dp).background(Color.Black.copy(alpha = 0.65f), CircleShape),
 		contentAlignment = Alignment.Center,
 	) {
 		Icon(
-			painterResource(when (titulo.estado) {
-				EstadoTitulo.SIN_ESTRENAR, EstadoTitulo.AGENDADO -> R.drawable.ic_casa_calendario
-				EstadoTitulo.PEDIDO -> R.drawable.ic_time
+			painterResource(when {
+				vista -> R.drawable.ic_check
+				titulo.estado == EstadoTitulo.SIN_ESTRENAR || titulo.estado == EstadoTitulo.AGENDADO -> R.drawable.ic_casa_calendario
+				titulo.estado == EstadoTitulo.PEDIDO -> R.drawable.ic_time
 				else -> R.drawable.ic_casa_nube
 			}), null, Modifier.size(15.dp), tint = Color.White,
 		)

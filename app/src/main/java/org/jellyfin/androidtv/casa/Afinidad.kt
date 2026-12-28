@@ -36,6 +36,8 @@ data class Huella(
 	val gusto: Int = 0,
 	val pedido: Boolean = false,
 	val elegido: Boolean = false,
+	// When it was marked as seen, in seconds. It is not shown in the lists anymore
+	val vista: Long = 0L,
 	val rasgos: List<String> = emptyList(),
 ) {
 	val valor: Float
@@ -43,7 +45,7 @@ data class Huella(
 			gusto != 0 -> gusto.toFloat()
 			elegido -> maxOf(VALOR_ELEGIDO, visto)
 			visto != 0f -> visto
-			pedido -> VALOR_PEDIDO
+			pedido || vista != 0L -> VALOR_PEDIDO
 			else -> 0f
 		}
 }

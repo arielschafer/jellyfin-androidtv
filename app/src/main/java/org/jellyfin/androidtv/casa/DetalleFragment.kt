@@ -438,7 +438,8 @@ fun Iconos(ficha: Ficha, item: BaseItemDto?, modifier: Modifier = Modifier) {
 	val gustos = koinInject<Gustos>()
 	val scope = rememberCoroutineScope()
 	var enLista by remember(item) { mutableStateOf(item?.userData?.isFavorite == true) }
-	var visto by remember(item) { mutableStateOf(item?.userData?.played == true) }
+	var visto by remember(ficha.titulo.clave, item) { mutableStateOf(catalogo.estaVista(ficha.titulo)) }
+	val context = LocalContext.current
 	var nombre by remember { mutableStateOf("") }
 
 	val primero = remember { FocusRequester() }
@@ -459,8 +460,16 @@ fun Iconos(ficha: Ficha, item: BaseItemDto?, modifier: Modifier = Modifier) {
 			}
 		}
 		val textoVisto = if (visto) "Marcar como no vista" else "Marcar como vista"
-		if (item != null && ficha.tipo == TipoTitulo.PELICULA) BotonIcono(if (visto) R.drawable.ic_unwatch else R.drawable.ic_watch, textoVisto, { nombre = if (it) "visto" else "" }) {
-			scope.launch { intentar { mutation.setPlayed(item.id, !visto) }.onSuccess { visto = it.played } }
+		BotonIcono(if (visto) R.drawable.ic_unwatch else R.drawable.ic_watch, textoVisto, { nombre = if (it) "visto" else "" }, if (item == null) Modifier.focusRequester(primero) else Modifier, activo = visto) {
+			visto = !visto
+			scope.launch {
+				val guardado = intentar { catalogo.marcarVista(ficha.titulo.clave, ficha.titulo.nombre, visto, item?.id?.takeIf { ficha.tipo == TipoTitulo.PELICULA }) }.getOrDefault(false)
+				if (guardado) Toast.makeText(context, if (visto) "Oculta en los listados. Sigue disponible en el buscador" else "Volverá a aparecer en los listados", Toast.LENGTH_SHORT).show()
+				else {
+					visto = catalogo.estaVista(ficha.titulo)
+					Toast.makeText(context, "No se pudo guardar. Intente nuevamente", Toast.LENGTH_LONG).show()
+				}
+			}
 		}
 		val clave = ficha.titulo.clave
 		val gusto = gustos[clave]
@@ -472,7 +481,7 @@ fun Iconos(ficha: Ficha, item: BaseItemDto?, modifier: Modifier = Modifier) {
 				catalogo.recargar(todo = true)
 			}
 		}
-		BotonIcono(R.drawable.ic_casa_gusta, "Me gusta", { nombre = if (it) "gusta" else "" }, if (item == null) Modifier.focusRequester(primero) else Modifier, activo = gusto == true) { marcar(true) }
+		BotonIcono(R.drawable.ic_casa_gusta, "Me gusta", { nombre = if (it) "gusta" else "" }, activo = gusto == true) { marcar(true) }
 		BotonIcono(R.drawable.ic_casa_no_gusta, "No es para mí", { nombre = if (it) "nogusta" else "" }, activo = gusto == false) { marcar(false) }
 		if (item != null) BotonIcono(R.drawable.ic_more, "Más opciones", { nombre = if (it) "mas" else "" }) { navigation.navigate(Destinations.itemDetails(item.id)) }
 		Text(

@@ -1,5 +1,8 @@
 package org.jellyfin.androidtv.movil
 
+import org.jellyfin.androidtv.casa.TipoTitulo
+import java.util.UUID
+import android.content.Context
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -262,7 +265,8 @@ fun MenuTituloMovil(titulo: Titulo, navegador: Navegador, onCerrar: () -> Unit) 
 	val gustos = koinInject<Gustos>()
 	val scope = rememberCoroutineScope()
 	val item = titulo.item
-	fun hacer(accion: suspend () -> Unit) {
+	val context = LocalContext.current
+	fun hacer(accion: suspend () -> Any?) {
 		scope.launch {
 			intentar { accion() }
 			catalogo.vencerMiCine()
@@ -279,13 +283,34 @@ fun MenuTituloMovil(titulo: Titulo, navegador: Navegador, onCerrar: () -> Unit) 
 			val esta = item.userData?.isFavorite == true
 			RenglonHoja(if (esta) "Quitar de Mi lista" else "Agregar a Mi lista", icono = if (esta) R.drawable.ic_check else R.drawable.ic_add) { hacer { mutation.setFavorite(item.id, !esta) } }
 		}
-		if (item != null && item.type != BaseItemKind.SERIES) RenglonHoja("Marcar como visto", icono = R.drawable.ic_watch) { hacer { mutation.setPlayed(item.id, true) } }
+		if (item?.type == BaseItemKind.EPISODE) {
+			RenglonHoja("Marcar el episodio como visto", icono = R.drawable.ic_watch) { hacer { mutation.setPlayed(item.id, true) } }
+			RenglonHoja("Marcar la serie como vista", icono = R.drawable.ic_check) { hacer { marcarVista(context, catalogo, catalogo.claveDe(item), titulo.nombre, true) } }
+		} else if (titulo.tipo != null) {
+			val vista = catalogo.estaVista(titulo)
+			RenglonHoja(if (vista) "Marcar como no vista" else "Marcar como vista", icono = R.drawable.ic_watch) {
+				hacer { marcarVista(context, catalogo, titulo.clave, titulo.nombre, !vista, item?.id?.takeIf { titulo.tipo == TipoTitulo.PELICULA }) }
+			}
+		}
 		if (item?.type == BaseItemKind.EPISODE) RenglonHoja("Quitar de Seguir viendo", icono = R.drawable.ic_movil_cerrar) { hacer { gustos.ocultar(item) } }
 		if (titulo.tipo != null) {
 			RenglonHoja("Me gusta", icono = R.drawable.ic_casa_gusta) { hacer { marcarGusto(gustos, catalogo, titulo, true) } }
 			RenglonHoja("No me interesa", icono = R.drawable.ic_casa_no_gusta) { hacer { marcarGusto(gustos, catalogo, titulo, false) } }
 		}
 	}
+}
+
+/**
+ * Seen titles are only found by searching.
+ */
+suspend fun marcarVista(context: Context, catalogo: Catalogo, clave: String, nombre: String, vista: Boolean, pelicula: UUID? = null): Boolean {
+	val guardado = intentar { catalogo.marcarVista(clave, nombre, vista, pelicula) }.getOrDefault(false)
+	context.avisar(when {
+		!guardado -> "No se pudo guardar. Intente nuevamente"
+		vista -> "Oculta en los listados. Sigue disponible en el buscador"
+		else -> "Volverá a aparecer en los listados"
+	})
+	return guardado
 }
 
 suspend fun marcarGusto(gustos: Gustos, catalogo: Catalogo, titulo: Titulo, gusta: Boolean) {
