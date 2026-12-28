@@ -36,7 +36,7 @@ def estado(n):
 def toque(): sh('input tap 1200 330');time.sleep(.6)
 abrir();time.sleep(9)
 tap('Ejemplo');sh('input text 10.0.2.2:8096');sh('input keyevent 66');time.sleep(9)
-tap('demo');time.sleep(16);tap('Omitir',tries=3);time.sleep(4)
+tap('demo');time.sleep(16);tap('Omitir',tries=12);time.sleep(8)
 def huellas(n):
     try:
         us=[x for x in api('/Users') if x['Name']=='demo'][0]['Id'];d=api(f'/DisplayPreferences/casa-gustos?userId={us}&client=casa')['CustomPrefs']
@@ -52,19 +52,13 @@ def ir(t): sh('input keyevent 4');time.sleep(1);tap(t,n=-1,w=3)
 def busca(q):
     tap('Buscar',n=-1,w=2);tap('Series y pel|simpsons|game|interstellar|grey');sh('input keyevent KEYCODE_MOVE_END');sh('input keyevent '+' '.join(['67']*14));sh('input text '+q);time.sleep(7);sh('input keyevent 111');time.sleep(1)
 shot('inicio',14);recorre('antes');estado('antes')
-busca('simpsons');shot('busca1',1);tap('Los Simpson|The Simpsons',n=-1);time.sleep(8);shot('ficha',1);tap('Marcar vista');shot('marcada',.4);time.sleep(4);print('LOG ficha',textos()[:14]);estado('serie');huellas('serie')
-sh('input keyevent 4');time.sleep(2);tap('Inicio',n=-1,w=5);shot('inicio2',2);recorre('sin simpson')
-busca('simpsons');shot('busca2',1);print('LOG busca2',textos()[:12])
-busca('interstellar');tap('Interstellar',n=-1);time.sleep(8);tap('Marcar vista');time.sleep(4);shot('peli',.5);sh('input keyevent 4');time.sleep(2)
-busca('grey');tap('Grey',n=-1);time.sleep(8);tap('No me gusta');time.sleep(4);shot('nogusta',.5);sh('input keyevent 4');time.sleep(2)
-tap('Inicio',n=-1,w=4)
+busca('simpsons');tap('Los Simpson|The Simpsons',n=-1);time.sleep(8);tap('Marcar vista');time.sleep(4);sh('input keyevent 4');time.sleep(2);tap('Inicio',n=-1,w=5);shot('inicio2',2);recorre('sin simpson')
 print('LOG largo',end=' ')
-m=[x for x in re.findall(r'<node [^>]*>',dump()) if 'content-desc="Dune"' in x]
+m=[x for x in re.findall(r'<node [^>]*>',dump()) if 'content-desc="Game of Thrones"' in x]
 if m:
     x1,y1,x2,y2=map(int,re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',m[0]).groups());x,y=(x1+x2)//2,(y1+y2)//2;sh(f'input swipe {x} {y} {x} {y} 900');shot('menu',1.5);print(textos()[:14]);tap('Marcar como vista');time.sleep(5);shot('trasmenu',1)
 else: print('sin Dune')
 estado('pelis');huellas('todo')
 sh(f'am force-stop {PK}');abrir();time.sleep(22);shot('reinicio',2);recorre('reinicio')
-tap('Mi Jellyfin',n=-1,w=5);baja();shot('mio',2);print('LOG mio',textos()[:30])
 busca('simpsons');tap('Los Simpson|The Simpsons',n=-1);time.sleep(8);print('LOG ficha3',textos()[:14]);tap('Vista');time.sleep(8);sh('input keyevent 4');time.sleep(2);tap('Inicio',n=-1,w=12);recorre('desmarcada');huellas('fin')
 open('salida/log.txt','w').write('\n'.join(l for l in a('logcat','-d').decode(errors='replace').splitlines() if re.search(r'FATAL|AndroidRuntime|jellyfin|Movil|Descarg|ExoPlayer|Download| E ',l))[-90000:])
