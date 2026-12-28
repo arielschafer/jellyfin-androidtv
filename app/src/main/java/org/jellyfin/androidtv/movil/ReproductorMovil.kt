@@ -66,6 +66,7 @@ import org.jellyfin.sdk.model.api.PlaybackProgressInfo
 import org.jellyfin.sdk.model.api.PlaybackStartInfo
 import org.jellyfin.sdk.model.api.PlaybackStopInfo
 import org.jellyfin.sdk.model.api.RepeatMode
+import org.jellyfin.sdk.model.serializer.toUUIDOrNull
 import org.koin.core.Koin
 import timber.log.Timber
 
@@ -157,6 +158,13 @@ internal class ReproductorMovil(
 
 	val conRetraso get() = propio != null
 	val enCelular get() = local != null
+
+	/**
+	 * What the television needs to continue, the tracks of a stored video are not the same as in the server.
+	 */
+	val identificador get() = item?.id ?: local?.id?.toUUIDOrNull()
+	val audioElegido get() = audio.takeIf { item != null }
+	val subtituloElegido get() = subtitulo.takeIf { item != null }
 	val haySiguiente get() = siguiente != null || siguienteLocal != null
 	val nombreSiguiente get() = siguiente?.let { "T${it.parentIndexNumber}:E${it.indexNumber} ${it.name.orEmpty()}" } ?: siguienteLocal?.let { "${it.codigo.orEmpty()} ${it.nombre}" }
 	val cercaDelFinal get() = haySiguiente && duracion > 0 && duracion - posicion < FINAL_CAPITULO

@@ -136,6 +136,7 @@ class MovilActivity : ComponentActivity() {
 
 	private val imagenes by inject<ImageLoader>()
 	private val descargas by inject<DescargasMovil>()
+	private val tele by inject<Transmision>()
 	private val navegador = Navegador()
 	private val permiso = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
@@ -144,6 +145,7 @@ class MovilActivity : ComponentActivity() {
 		enableEdgeToEdge(SystemBarStyle.dark(android.graphics.Color.TRANSPARENT), SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
 		SingletonImageLoader.setSafe { imagenes }
 		abrirDescargas(intent)
+		tele.iniciar()
 		setContent { TemaMovil { Raiz(navegador) } }
 	}
 
@@ -237,6 +239,7 @@ private fun Principal(navegador: Navegador) {
 					}
 				}
 			}
+			BarraTele()
 			Solapas(navegador)
 		}
 		// The content goes below the clock

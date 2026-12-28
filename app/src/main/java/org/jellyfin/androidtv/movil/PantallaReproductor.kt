@@ -80,7 +80,7 @@ private enum class MenuVideo { PISTAS, CALIDAD }
 
 @OptIn(UnstableApi::class)
 @Composable
-internal fun PantallaReproductor(reproductor: ReproductorMovil, enVentana: Boolean, onVentana: () -> Unit, onCerrar: () -> Unit) {
+internal fun PantallaReproductor(reproductor: ReproductorMovil, enVentana: Boolean, onVentana: () -> Unit, onTele: () -> Unit, onCerrar: () -> Unit) {
 	var controles by remember { mutableStateOf(true) }
 	var bloqueado by remember { mutableStateOf(false) }
 	var menu by remember { mutableStateOf<MenuVideo?>(null) }
@@ -192,6 +192,7 @@ internal fun PantallaReproductor(reproductor: ReproductorMovil, enVentana: Boole
 				onMenu = { menu = it },
 				onBloquear = { bloqueado = true },
 				onVentana = onVentana,
+				onTele = onTele,
 				onCerrar = onCerrar,
 				onUso = { toques++ },
 			)
@@ -294,6 +295,7 @@ private fun Controles(
 	onMenu: (MenuVideo) -> Unit,
 	onBloquear: () -> Unit,
 	onVentana: () -> Unit,
+	onTele: () -> Unit,
 	onCerrar: () -> Unit,
 	onUso: () -> Unit,
 ) = Box(Modifier.fillMaxSize()) {
@@ -307,6 +309,7 @@ private fun Controles(
 				Text(reproductor.titulo, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
 				if (reproductor.detalle.isNotBlank()) Text(reproductor.detalle, color = Negros.suave, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
 			}
+			if (reproductor.identificador != null) BotonTransmitir(onElegir = onTele)
 			Icono(R.drawable.ic_movil_bloquear, "Bloquear la pantalla", onClick = onBloquear)
 			Icono(R.drawable.ic_movil_ventana, "Ver en ventana", onClick = onVentana)
 			Icono(R.drawable.ic_aspect_ratio, if (ampliado) "Ajustar a la pantalla" else "Ampliar", tint = if (ampliado) CasaColores.violeta else Color.White, onClick = onAmpliar)

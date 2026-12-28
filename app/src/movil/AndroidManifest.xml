@@ -78,6 +78,16 @@
             android:screenOrientation="sensorLandscape"
             android:supportsPictureInPicture="true" />
 
+        <activity
+            android:name=".movil.TeleActivity"
+            android:configChanges="density|screenSize|smallestScreenSize|screenLayout|orientation|keyboard|keyboardHidden|navigation|uiMode"
+            android:exported="false"
+            android:launchMode="singleTask" />
+
+        <meta-data
+            android:name="com.google.android.gms.cast.framework.OPTIONS_PROVIDER_CLASS_NAME"
+            android:value="org.jellyfin.androidtv.movil.OpcionesTransmision" />
+
         <service
             android:name=".movil.ServicioDescargas"
             android:exported="false"

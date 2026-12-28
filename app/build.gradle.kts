@@ -146,6 +146,10 @@ dependencies {
 	// Translate subtitles on the device
 	implementation(libs.mlkit.translate)
 
+	// Play on a Chromecast
+	implementation(libs.android.cast)
+	implementation(libs.androidx.mediarouter)
+
 	// Android(x)
 	implementation(libs.androidx.core)
 	implementation(libs.androidx.activity)
