@@ -213,6 +213,24 @@ enum class Calidad(val texto: String, val codigo: String) {
 	FULL_HD("1080p", "1080"),
 }
 
+/**
+ * The language that is searched first. When it's not available the best of the others is downloaded.
+ */
+enum class IdiomaAudio(val texto: String, val codigo: String) {
+	LATINO("Español latino", "latino"),
+	ESPANA("Español (España)", "espana"),
+	INGLES("Inglés", "ingles"),
+}
+
+/**
+ * What was chosen in the download menu. With [siguientes] the rest of the season and the new episodes are downloaded too.
+ */
+data class OpcionesDescarga(
+	val calidad: Calidad = Calidad.AUTOMATICA,
+	val idioma: IdiomaAudio = IdiomaAudio.LATINO,
+	val siguientes: Boolean = false,
+)
+
 // Names for the genre ids of TMDB
 private val NOMBRES_GENEROS = mapOf(
 	28 to "Acción", 12 to "Aventura", 16 to "Animación", 35 to "Comedia", 80 to "Crimen", 99 to "Documental", 18 to "Drama",
@@ -443,12 +461,13 @@ class Catalogo(
 		return lista
 	}
 
-	suspend fun descargar(tipo: TipoTitulo, tmdb: Int, temporada: Int?, calidad: Calidad): Boolean {
+	suspend fun descargar(tipo: TipoTitulo, tmdb: Int, temporada: Int?, opciones: OpcionesDescarga): Boolean {
 		val respuesta = casa.script("cine_descargar", buildJsonObject {
 			put("tipo", tipo.ruta)
 			put("tmdb", tmdb)
 			if (temporada != null) put("temporada", temporada)
-			put("calidad", calidad.codigo)
+			put("calidad", opciones.calidad.codigo)
+			put("idioma", opciones.idioma.codigo)
 		})
 		// The state of the title changed, so ask for it again
 		if (respuesta.booleano("ok")) {
@@ -478,10 +497,14 @@ class Catalogo(
 	}
 
 	/**
-	 * Downloads a single episode, without the rest of the season.
+	 * Downloads a single episode, or that one and all the following ones.
 	 */
-	suspend fun descargarCapitulo(tmdb: Int, temporada: Int, episodio: Int, calidad: Calidad) {
-		val respuesta = casa.script("cine_capitulo", JsonObject(datosCapitulo(tmdb, temporada, episodio, "pedir") + ("calidad" to JsonPrimitive(calidad.codigo))), timeout = 120_000)
+	suspend fun descargarCapitulo(tmdb: Int, temporada: Int, episodio: Int, opciones: OpcionesDescarga) {
+		val respuesta = casa.script("cine_capitulo", JsonObject(datosCapitulo(tmdb, temporada, episodio, "pedir") + mapOf(
+			"calidad" to JsonPrimitive(opciones.calidad.codigo),
+			"idioma" to JsonPrimitive(opciones.idioma.codigo),
+			"siguientes" to JsonPrimitive(opciones.siguientes),
+		)), timeout = 120_000)
 		if (!respuesta.booleano("ok")) throw CasaException(respuesta.texto("mensaje") ?: "No se pudo solicitar")
 	}
 

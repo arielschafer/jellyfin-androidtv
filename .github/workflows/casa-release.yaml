@@ -45,11 +45,11 @@ jobs:
             echo "SIGNING_KEY_ALIAS=casa"
             echo "SIGNING_KEY_PASSWORD=$password"
           } >> "$GITHUB_ENV"
-      - name: Assemble debug APKs
-        run: ./gradlew assembleDebug
+      - name: Assemble release APK
+        run: ./gradlew assembleRelease
       - name: Collect APK
         run: |
-          mapfile -t apks < <(find app/build/outputs/apk/debug -name "*.apk")
+          mapfile -t apks < <(find app/build/outputs/apk/release -name "*.apk")
           printf '%s\n' "${apks[@]}"
           test "${#apks[@]}" -eq 1
           mv "${apks[0]}" cine.apk
@@ -61,6 +61,6 @@ jobs:
           gh release create "casa-${{ github.run_number }}" cine.apk
           --repo "$GITHUB_REPOSITORY"
           --target "$GITHUB_SHA"
-          --title "Cine en casa ${{ github.run_number }}"
+          --title "Jellyfin personal ${{ github.run_number }}"
           --notes "Compilación personal basada en Jellyfin para Android TV. No es una versión oficial de Jellyfin."
           --latest

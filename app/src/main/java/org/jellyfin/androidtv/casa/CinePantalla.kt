@@ -363,7 +363,7 @@ fun rememberAbrirTitulo(): Pair<(Titulo) -> Unit, (Titulo) -> Unit> {
 	val mantener: (Titulo) -> Unit = { titulo ->
 		val item = titulo.item
 		when {
-			titulo.estado == EstadoTitulo.DESCARGABLE || titulo.estado == EstadoTitulo.SIN_ESTRENAR -> elegirCalidad(context, titulo.nombre) { calidad -> scope.launch { pedirTitulo(context, catalogo, titulo, calidad) } }
+			titulo.estado == EstadoTitulo.DESCARGABLE || titulo.estado == EstadoTitulo.SIN_ESTRENAR -> elegirDescarga(context, titulo.nombre) { opciones -> scope.launch { pedirTitulo(context, catalogo, titulo, opciones) } }
 			item != null && (item.type == BaseItemKind.EPISODE || titulo.progreso != null) -> mostrarMenuTitulo(context, titulo.nombre, listOf(
 				"Ver la ficha" to {
 					val serie = item.seriesId
@@ -392,10 +392,10 @@ fun rememberAbrirTitulo(): Pair<(Titulo) -> Unit, (Titulo) -> Unit> {
 	return abrir to mantener
 }
 
-suspend fun pedirTitulo(context: Context, catalogo: Catalogo, titulo: Titulo, calidad: Calidad): Boolean {
+suspend fun pedirTitulo(context: Context, catalogo: Catalogo, titulo: Titulo, opciones: OpcionesDescarga): Boolean {
 	val tipo = titulo.tipo ?: return false
 	val tmdb = titulo.tmdb ?: return false
-	val resultado = intentar { catalogo.descargar(tipo, tmdb, if (tipo == TipoTitulo.SERIE) 1 else null, calidad) }
+	val resultado = intentar { catalogo.descargar(tipo, tmdb, if (tipo == TipoTitulo.SERIE) 1 else null, opciones) }
 	val ok = resultado.getOrDefault(false)
 	val mensaje = when {
 		resultado.isFailure -> resultado.exceptionOrNull()?.mensajeCasa()
