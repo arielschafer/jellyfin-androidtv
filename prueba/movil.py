@@ -22,44 +22,43 @@ def sube(n=1):
     for _ in range(n): sh('input swipe 540 700 540 1900 300');time.sleep(.8)
 apk=[f'{d}/{f}' for d,_,fs in os.walk('app/build/outputs/apk/release') for f in fs if f.endswith('.apk')][0]
 print('LOG apk',os.path.getsize(apk)>>20,'MB',a('install','-r','-g',apk,t=300))
-a('root');time.sleep(4);D_=f'/data/data/{PK}'
+sh('settings put secure immersive_mode_confirmations confirmed');a('root');time.sleep(4);D_=f'/data/data/{PK}'
 sh(f'mkdir -p {D_}/no_backup');open('/tmp/casa.json','w').write('{"url":"http://10.0.2.2:8123","refresh_token":"r"}');a('push','/tmp/casa.json',f'{D_}/no_backup/casa.json')
 sh(f'chown -R $(stat -c %U:%G {D_}) {D_}/no_backup; restorecon -R {D_}');sh(f'cmd locale set-app-locales {PK} --locales es-AR')
 def abrir(): sh(f'am start -n {PK}/org.jellyfin.androidtv.movil.MovilActivity')
-abrir();shot('servidor',9)
-tap('Ejemplo');sh('input text 10.0.2.2:8096');sh('input keyevent 66');shot('perfiles',9)
-tap('demo');shot('gustos',14)
-tap('Omitir');shot('inicio',9)
-baja();shot('inicio2');baja(2);shot('inicio3');sube(5)
-tap('Series');shot('series',5);tap('Todo')
-tap('Buscar');tap('Series y pel');sh('input text dune');shot('buscar',6);sh('input keyevent 4')
-tap('Mi Jellyfin');shot('mio',5);tap('Descargas del servidor');shot('enservidor',5);sh('input keyevent 4');time.sleep(1)
-tap('Ajustes');shot('ajustes',2);sh('input keyevent 4');time.sleep(1)
-baja();print('LOG mio',textos()[:40])
-tap('Mis series',tries=2);shot('grilla',5)
-tap('Los Simpson|The Simpsons');shot('ficha',9);baja();shot('episodios',3);baja(2);shot('ficha3');sube(4)
-tap('Descargar T1|Descargar ');shot('calidad',4);tap('Estándar|Ahorro|Original');shot('bajando',6)
-sh('input keyevent 4');tap('Descargas');shot('descargas',4)
-for i in range(40):
+def api(c):
+    t=open('/tmp/jt').read();return json.loads(u.urlopen(u.Request('http://127.0.0.1:8096'+c,headers={'Authorization':f'MediaBrowser Token="{t}"'}),timeout=20).read())
+def estado(n):
+    try:
+        us=[x for x in api('/Users') if x['Name']=='demo'][0]['Id']
+        print('LOG servidor',n,[(x['Name'],x['UserData']['PlaybackPositionTicks']//10**7,x['UserData']['Played']) for x in api(f'/Items?userId={us}&recursive=true&includeItemTypes=Episode,Movie&sortBy=SortName')['Items']],flush=True)
+    except Exception as e: print('LOG servidor',e)
+def toque(): sh('input tap 1200 330');time.sleep(.6)
+abrir();time.sleep(9)
+tap('Ejemplo');sh('input text 10.0.2.2:8096');sh('input keyevent 66');time.sleep(9)
+tap('demo');shot('gustos',16);tap('Omitir');shot('inicio',9);tap('Sorpr');shot('sorpresa',5);sh('input keyevent 4');time.sleep(1)
+tap('Mi Jellyfin');time.sleep(4);baja();tap('Los Simpson|The Simpsons',n=1);time.sleep(8)
+tap('Reproducir T1');shot('video',12);toque();shot('controles',.6)
+tap('Audio y sub');shot('pistas',2);tap('Desactivados');toque();tap('Calidad');shot('calidades',2);tap('Media');shot('transcodificado',14);toque();shot('trans2',.5);print('LOG trans',textos())
+sh('input swipe 1900 800 1900 400 400');shot('volumen',.2)
+toque();tap('Volver');time.sleep(3);estado('tras ver');shot('reanudar',4)
+sh('input swipe 540 700 540 1500 300')
+tap('Descargar T1');tap('Estándar',w=4);sh('input keyevent 4');tap('Descargas')
+for i in range(50):
     t=textos()
     if any('Estándar' in x and 'min' in x for x in t) or any('No se pudo' in x for x in t): break
     time.sleep(5)
-print('LOG descarga',i,t);shot('descargado',1)
-# en linea
-tap('Inicio');time.sleep(2);tap('Buscar');tap('Borrar',tries=1);tap('Series y pel',tries=1);sh('input text inception');time.sleep(5);sh('input keyevent 4');tap('Inception|El origen|Origen',n=0);shot('peli',8)
-tap('Reproducir');shot('video',12)
-sh('input tap 1200 500');shot('controles',1)
-tap('Audio y sub');shot('pistas',2);sh('input keyevent 4');time.sleep(1);sh('input tap 1200 500');time.sleep(1)
-tap('Calidad');shot('calidades',2);tap('Media');shot('transcodificado',14)
-print('LOG texto',textos());sh('input keyevent 4');time.sleep(3)
-# sin conexion
-sh('cmd connectivity airplane-mode enable');sh(f'am force-stop {PK}');time.sleep(3);abrir();shot('sinconexion',9)
-print('LOG sin',textos())
-tap('T1:E1|T1');shot('local',8);sh('input tap 1200 500');shot('local2',1);tap('Adelantar',w=.3);tap('Adelantar',w=.3);shot('local3',6);print('LOG local',textos());time.sleep(8);sh('input keyevent 4');shot('trasver',3)
-sh('cmd connectivity airplane-mode disable');time.sleep(14);shot('volvio',3)
-try:
-    t=open('/tmp/jt').read();q=u.Request('http://127.0.0.1:8096/Users',headers={'Authorization':f'MediaBrowser Token="{t}"'});us=[x for x in json.loads(u.urlopen(q).read()) if x['Name']=='demo'][0]['Id']
-    q=u.Request(f'http://127.0.0.1:8096/Users/{us}/Items/Resume',headers={'Authorization':f'MediaBrowser Token="{t}"'});print('LOG servidor',[(x['Name'],x['UserData']['PlaybackPositionTicks']//10**7) for x in json.loads(u.urlopen(q).read())['Items']])
-except Exception as e: print('LOG servidor',e)
-tap('Mi Jellyfin');tap('demo');shot('cambiar',5)
+print('LOG descarga',i,t)
+sh('cmd connectivity airplane-mode enable');sh(f'am force-stop {PK}');time.sleep(3);abrir();shot('sinconexion',8)
+tap('T1:E1|T1');shot('local',7);toque();shot('local2',.6)
+sh('input tap 2020 860');shot('casifin',5);print('LOG casi',textos())
+time.sleep(35);shot('terminado',1);print('LOG terminado',textos())
+sh('cmd connectivity airplane-mode disable');time.sleep(20);abrir();shot('volvio',3);tap('Descargas');shot('renovado',6);print('LOG renovado',textos());estado('tras sincronizar')
+for i in range(12):
+    t=textos()
+    if any('E2' in x for x in t): break
+    time.sleep(5)
+shot('renovado2',10);print('LOG renovado2',textos())
+tap('Mi Jellyfin');tap('demo');shot('cambiar',5);tap('Ver juntos');tap('ana');shot('juntos',2);tap('Continuar');shot('conana',5);print('LOG ana',textos()[:12])
+tap('demo');time.sleep(3);tap('seba');shot('seba',14);print('LOG seba',textos()[:14])
 open('salida/log.txt','w').write('\n'.join(l for l in a('logcat','-d').decode(errors='replace').splitlines() if re.search(r'FATAL|AndroidRuntime|jellyfin|Movil|Descarg|ExoPlayer|Download| E ',l))[-90000:])

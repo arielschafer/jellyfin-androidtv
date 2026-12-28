@@ -46,7 +46,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -209,9 +208,9 @@ private fun Destacado(original: Titulo, navegador: Navegador) {
 			.clickable { navegador.abrir(titulo) }
 	) {
 		AsyncImage(model = titulo.afiche?.replace("/w342/", "/w780/")?.replace("fillWidth=342", "fillWidth=780"), contentDescription = titulo.nombre, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-		Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(210.dp).background(sombraAbajo()))
+		Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(150.dp).background(sombraAbajo()))
 		Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(14.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-			Text(titulo.nombre, fontSize = 23.sp, lineHeight = 27.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+			// The name is part of the poster
 			Text(titulo.datos.joinToString("  •  "), color = Negros.suave, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
 			Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
 				if (titulo.estado == EstadoTitulo.DISPONIBLE) BotonGrande("Reproducir", R.drawable.ic_play, Modifier.weight(1f), principal = true) {
