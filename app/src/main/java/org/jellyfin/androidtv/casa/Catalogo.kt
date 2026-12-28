@@ -383,6 +383,21 @@ class Catalogo(
 	}
 
 	/**
+	 * Searches in 4K what is in the library with less quality. The current video stays until the new one is complete.
+	 * Returns the result to show.
+	 */
+	suspend fun buscarEn4K(tipo: TipoTitulo, tmdb: Int, temporada: Int?): String {
+		val respuesta = casa.script("cine_mejorar", buildJsonObject {
+			put("tipo", tipo.ruta)
+			put("tmdb", tmdb)
+			if (temporada != null) put("temporada", temporada)
+		}, timeout = 240_000)
+		if (!respuesta.booleano("ok")) throw CasaException(respuesta.texto("mensaje") ?: "No disponible en 4K por el momento")
+		mutex.withLock { cache.clear() }
+		return respuesta.texto("mensaje") ?: "Descargando en 4K"
+	}
+
+	/**
 	 * Downloads a single episode, without the rest of the season.
 	 */
 	suspend fun descargarCapitulo(tmdb: Int, temporada: Int, episodio: Int, calidad: Calidad) {

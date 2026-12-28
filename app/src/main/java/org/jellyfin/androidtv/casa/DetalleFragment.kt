@@ -5,6 +5,10 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.ViewGroup
 import android.widget.Toast
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -88,6 +92,7 @@ import org.jellyfin.sdk.model.serializer.toUUIDOrNull
 import org.koin.compose.koinInject
 
 private const val ANCHO_4K = 3000
+private const val MAX_TEMPORADAS_4K = 8
 private const val ESPERA_VIDEO = 2_000L
 private val ASOMA = 58.dp
 const val REFRESCO = 20_000L
@@ -582,6 +587,48 @@ private fun Acciones(ficha: Ficha, focusRequester: FocusRequester, actualizar: (
 	}
 	ficha.trailers.takeIf { it.isNotEmpty() }?.let { trailers ->
 		Accion("Tráiler", R.drawable.ic_trailer) { navigation.navigate(Destinations.trailer(trailers.joinToString(",") { it.clave })) }
+	}
+	Boton4K(ficha, actualizar)
+}
+
+// It takes a while, so it continues when the screen is closed
+private val buscando4K = mutableStateMapOf<String, Boolean>()
+
+/**
+ * Only shown when something of the library has less quality than 4K.
+ */
+@Composable
+private fun Boton4K(ficha: Ficha, actualizar: () -> Unit) {
+	val catalogo = koinInject<Catalogo>()
+	val casa = koinInject<CasaApi>()
+	val context = LocalContext.current
+	val tmdb = ficha.tmdb ?: ficha.item?.providerIds?.get("Tmdb")?.toIntOrNull() ?: return
+	val conectada by casa.conectada.collectAsState()
+	val temporadas = remember(ficha) { ficha.temporadas.filter { temporada -> temporada.numero > 0 && temporada.propios.any { it.sin4K() } } }
+	val mejorable = if (ficha.tipo == TipoTitulo.SERIE) temporadas.isNotEmpty() else ficha.item?.sin4K() == true
+	if (!conectada || !mejorable) return
+
+	val clave = "${ficha.tipo.ruta}:$tmdb"
+	fun buscar(temporada: Int?) {
+		buscando4K[clave] = true
+		ProcessLifecycleOwner.get().lifecycleScope.launch {
+			val mensaje = intentar { catalogo.buscarEn4K(ficha.tipo, tmdb, temporada) }.getOrElse { it.mensajeCasa() }
+			buscando4K.remove(clave)
+			Toast.makeText(context.applicationContext, "${ficha.titulo.nombre}: $mensaje", Toast.LENGTH_LONG).show()
+			actualizar()
+		}
+	}
+
+	Accion(if (clave in buscando4K) "Buscando en 4K…" else "Buscar en 4K", R.drawable.ic_select_quality) {
+		when {
+			clave in buscando4K -> Unit
+			temporadas.size > 1 -> mostrarMenuTitulo(
+				context,
+				"Buscar en 4K",
+				temporadas.takeLast(MAX_TEMPORADAS_4K).map { it.nombre to { buscar(it.numero) } } + ("Todas las temporadas" to { buscar(null) }),
+			)
+			else -> buscar(temporadas.firstOrNull()?.numero)
+		}
 	}
 }
 
