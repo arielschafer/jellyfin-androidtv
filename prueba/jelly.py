@@ -27,4 +27,10 @@ for i in range(40):
     if i in (8,18,28) and len(x)<4: p('POST','/Library/Refresh',None,t)
 print('LOG biblioteca',i,[(y['Name'],y.get('ProviderIds')) for y in x])
 
-z=r('GET','/Items?recursive=true&includeItemTypes=Series,Episode&fields=ProviderIds',None,t)['Items'];print('LOG series',[(y['Name'],y['Type'],y.get('ProviderIds',{}).get('Tmdb')) for y in z])
+for i in range(50):
+    z=r('GET','/Items?recursive=true&includeItemTypes=Series,Episode&fields=ProviderIds',None,t)['Items']
+    if len([y for y in z if y['Type']=='Episode'])>=3 and any(y['Type']=='Series' and y.get('ProviderIds',{}).get('Tmdb') for y in z): break
+    if i%10==5: p('POST','/Library/Refresh',None,t)
+    time.sleep(4)
+print('LOG series',i,[(y['Name'],y['Type'],y.get('ProviderIds',{}).get('Tmdb')) for y in z],flush=True)
+time.sleep(5)

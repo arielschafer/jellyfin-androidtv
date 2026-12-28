@@ -15,7 +15,7 @@ def tap(pat,n=0,tries=5,w=1.5):
         if len(m)>n:
             x1,y1,x2,y2=map(int,re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',m[n]).groups());sh(f'input tap {(x1+x2)//2} {(y1+y2)//2}');time.sleep(w);return True
         time.sleep(2)
-    print('LOG no está',pat,textos()[:40],flush=True);return False
+    print('LOG no está',pat,textos()[:12],flush=True);return False
 def baja(n=1,d=1100):
     for _ in range(n): sh(f'input swipe 540 1700 540 {1700-d} 350');time.sleep(1.2)
 def sube(n=1):
