@@ -37,7 +37,7 @@ def toque(): sh('input tap 1200 330');time.sleep(.6)
 abrir();time.sleep(9)
 tap('Ejemplo');sh('input text 10.0.2.2:8096');sh('input keyevent 66');time.sleep(9)
 tap('demo');time.sleep(16);tap('Omitir',tries=3);time.sleep(4)
-ep=[x['Id'] for x in api('/Items?recursive=true&includeItemTypes=Episode&sortBy=SortName')['Items']];print('LOG ids',ep)
+import uuid;ep=[str(uuid.UUID(x['Id'])) for x in api('/Items?recursive=true&includeItemTypes=Episode&sortBy=SortName')['Items']];print('LOG ids',ep)
 R_=f'am start -n {PK}/org.jellyfin.androidtv.movil.ReproductorActivity --es video '
 print(sh(R_+ep[0]));time.sleep(9)
 toque();sh('input tap 420 930');shot('pistas',1.5);print('LOG pistas',textos())
