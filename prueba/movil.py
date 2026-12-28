@@ -41,14 +41,13 @@ def fake(): sh(f'touch {D_}/no_backup/tele; chown $(stat -c %U:%G {D_}) {D_}/no_
 def ficha(q,n):
     tap('Buscar',n=-1,w=2);tap('Series y pel|dune|simpsons');sh('input keyevent KEYCODE_MOVE_END');sh('input keyevent '+' '.join(['67']*14));sh('input text '+q);time.sleep(7);sh('input keyevent 111');time.sleep(1);tap(n,n=-1);time.sleep(6)
 shot('inicio',10);print('LOG inicio',textos()[:8])
-tap('Transmitir a la TV');shot('buscando',1);shot('sin-teles',9);print('LOG teles',[x for x in textos() if 'dispositiv' in x or 'Transmitir' in x]);sh('input keyevent 4');time.sleep(2)
-ficha('dune','Dune');tap('Reproducir|Continuar');time.sleep(9);toque();shot('player',0.5);print('LOG player',textos());sh('input keyevent 4');time.sleep(2);sh('input keyevent 4');time.sleep(3)
-shot('volvio',1);fake();shot('barra',2);print('LOG barra',textos()[-16:])
-tap('Transmitir a la TV');shot('conectado',2);print('LOG conectado',textos());tap('Elegir qu');time.sleep(2)
-sh('input keyevent 4');time.sleep(1);tap('Inicio',n=-1,w=3)
-ficha('simpsons','Los Simpson|The Simpsons');shot('ficha',1);tap('Reproducir|Continuar');shot('preparando',0.3);shot('control',5);print('LOG control',textos())
-tap('Audio y sub');shot('pistas',2);print('LOG pistas',textos()[-10:]);tap('Desactivados|Español');time.sleep(2)
-tap('Adelantar');time.sleep(2);tap('Siguiente ep');time.sleep(2);shot('control2',1);sh('input keyevent 4');shot('barra2',2);print('LOG barra2',textos()[-14:])
-sh('input swipe 540 2150 540 2150 60');time.sleep(1);tap('Reproduciendo en');tap('Dejar de');time.sleep(3);shot('fin',1);print('LOG fin',textos()[-12:])
+ficha('game','Game of Thrones|Juego de Tronos');shot('ficha',1);print('LOG ficha',textos())
+for _ in range(4):
+    if 'Agregar a la biblioteca' in textos(): break
+    sh('input swipe 540 1700 540 900 350');time.sleep(1.5)
+shot('capitulos',1);tap('desc="Agregar a la biblioteca"',n=1);shot('hoja',2);print('LOG hoja',textos()[-20:])
+tap('Español .España');tap('1080p');tap('Este y los');shot('elegida',1);tap('text="Descargar"',n=-1);shot('pedido',2);print('LOG pedido',textos()[-14:])
+tap('desc="Agregar a la biblioteca"',n=1);shot('hoja-otra',2);sh('input keyevent 4')
+print('LOG casa',[l for l in open('casa.log',errors='replace') if 'PEDIDO' in l][-4:])
 log=a('logcat','-d').decode(errors='replace');print('LOG mensajes',re.findall(r'MENSAJE .*',log))
 open('salida/log.txt','w').write('\n'.join(l for l in a('logcat','-d').decode(errors='replace').splitlines() if re.search(r'FATAL|AndroidRuntime|jellyfin|Movil|Descarg|ExoPlayer|Download| E ',l))[-90000:])
