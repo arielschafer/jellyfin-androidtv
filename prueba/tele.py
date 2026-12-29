@@ -19,6 +19,16 @@ def tap(pat,n=0,tries=6):
             x1,y1,x2,y2=map(int,re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',m[n]).groups());sh(f'input tap {(x1+x2)//2} {(y1+y2)//2}');time.sleep(2);return True
         time.sleep(2)
     print('no está',pat,flush=True);print(re.findall(r'(?:text|resource-id)="([^"]+)"',dump())[:40],flush=True);return False
+import json,urllib.request as u
+def api(c,m='GET'): return u.urlopen(u.Request('http://127.0.0.1:8096'+c,method=m,headers={'Authorization':'MediaBrowser Token="'+open('/tmp/jt').read().strip()+'"'}),timeout=20).read()
+for v in range(24):
+    try:
+        n=json.loads(api('/Items?recursive=true&includeItemTypes=Movie'))['TotalRecordCount']
+        if n>=4: break
+        if v%6==0: api('/Library/Refresh','POST')
+    except Exception as e: n=repr(e)
+    time.sleep(5)
+print('LOG peliculas',n,flush=True)
 apk=[f'{d}/{f}' for d,_,fs in os.walk('app/build/outputs/apk/release') for f in fs if f.endswith('.apk')][0]
 print(a('install','-r','-g',apk,t=300))
 print(a('root'));time.sleep(4);D_=f'/data/data/{PK}'
