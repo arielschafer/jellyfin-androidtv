@@ -44,6 +44,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -441,6 +442,10 @@ fun Iconos(ficha: Ficha, item: BaseItemDto?, modifier: Modifier = Modifier) {
 	var visto by remember(ficha.titulo.clave, item) { mutableStateOf(catalogo.estaVista(ficha.titulo)) }
 	val context = LocalContext.current
 	var nombre by remember { mutableStateOf("") }
+	val terminados = koinInject<Terminados>()
+	val conectada by koinInject<CasaApi>().conectada.collectAsState()
+	var visible by remember { mutableStateOf(true) }
+	DisposableEffect(Unit) { onDispose { visible = false } }
 
 	val primero = remember { FocusRequester() }
 	Row(
@@ -483,12 +488,16 @@ fun Iconos(ficha: Ficha, item: BaseItemDto?, modifier: Modifier = Modifier) {
 		}
 		BotonIcono(R.drawable.ic_casa_gusta, "Me gusta", { nombre = if (it) "gusta" else "" }, activo = gusto == true) { marcar(true) }
 		BotonIcono(R.drawable.ic_casa_no_gusta, "No es para mí", { nombre = if (it) "nogusta" else "" }, activo = gusto == false) { marcar(false) }
+		if (item != null && conectada && ficha.tmdb != null) BotonIcono(R.drawable.ic_casa_borrar, "Eliminar lo descargado", { nombre = if (it) "borrar" else "" }) {
+			terminados.preguntarEliminar(context, ficha) { if (visible) navigation.goBack() }
+		}
 		if (item != null) BotonIcono(R.drawable.ic_more, "Más opciones", { nombre = if (it) "mas" else "" }) { navigation.navigate(Destinations.itemDetails(item.id)) }
 		Text(
 			when (nombre) {
 				"lista" -> textoLista
 				"visto" -> textoVisto
 				"mas" -> "Más opciones"
+				"borrar" -> "Eliminar lo descargado"
 				"gusta" -> if (gusto == true) "Agregado a tus preferencias" else "Me gusta"
 				"nogusta" -> if (gusto == false) "Título ocultado de las recomendaciones" else "No es para mí"
 				else -> ""

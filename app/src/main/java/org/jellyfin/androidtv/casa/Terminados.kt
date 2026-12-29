@@ -23,6 +23,7 @@ import org.jellyfin.sdk.model.api.BaseItemKind
 private const val ESPERA_CIERRE = 1_500L
 private const val ESPERA_RESPUESTA = 25_000L
 private const val ESPERA_BORRADO = 60_000
+private const val ESPERA_BIBLIOTECA = 25_000L
 private const val PEDIDO_ACTIVO = 2
 
 // Pending, processing, partially available and available
@@ -142,6 +143,45 @@ class Terminados(private val api: ApiClient, private val mutation: ItemMutationR
 		val error = resultados.firstOrNull { it.isFailure }?.exceptionOrNull()?.mensajeCasa()
 		Toast.makeText(context, error ?: if (items.size == 1) "Contenido eliminado" else "Episodios eliminados", Toast.LENGTH_LONG).show()
 		if (resultados.any { it.isSuccess }) catalogo.recargar(todo = true)
+	}
+
+	/**
+	 * Deletes a complete series or movie after asking. Everything runs outside of the screen, so it also finishes when
+	 * the screen is closed. [onEliminado] is called once the title is gone.
+	 */
+	fun preguntarEliminar(context: Context, ficha: Ficha, onEliminado: () -> Unit) {
+		val tmdb = ficha.tmdb ?: return
+		val item = ficha.item ?: return
+		val serie = ficha.tipo == TipoTitulo.SERIE
+		val aclaracion = buildString {
+			append(if (serie) "Se eliminan todos los episodios descargados y no se descargan los próximos." else "Se elimina la película descargada.")
+			if (casa.hayPerfiles) append(" Se elimina para todos los perfiles.")
+			append(" Se puede volver a descargar más adelante.")
+		}
+		mostrarMenuTitulo(context, "¿Eliminar ${ficha.titulo.nombre}?", listOf(
+			"Cancelar" to {},
+			(if (serie) "Eliminar toda la serie" else "Eliminar la película") to { eliminar(context.applicationContext, ficha.tipo, tmdb, item, onEliminado) },
+		), aclaracion)
+	}
+
+	private fun eliminar(context: Context, tipo: TipoTitulo, tmdb: Int, item: BaseItemDto, onEliminado: () -> Unit) = ProcessLifecycleOwner.get().lifecycleScope.launch {
+		Toast.makeText(context, "Eliminando ${item.name.orEmpty()}…", Toast.LENGTH_SHORT).show()
+		val resultado = intentar {
+			val respuesta = casa.script("cine_eliminar", buildJsonObject {
+				put("tipo", tipo.ruta)
+				put("tmdb", tmdb)
+			}, timeout = ESPERA_BORRADO)
+			if (!respuesta.booleano("ok")) throw CasaException(respuesta.texto("mensaje") ?: "No se pudo eliminar")
+		}
+		if (resultado.isSuccess) {
+			// The library needs a moment to notice that the files are gone
+			withTimeoutOrNull(ESPERA_BIBLIOTECA) {
+				while (intentar { withContext(Dispatchers.IO) { api.userLibraryApi.getItem(itemId = item.id) } }.isSuccess) delay(2_000)
+			}
+			catalogo.recargar(todo = true)
+		}
+		Toast.makeText(context, resultado.exceptionOrNull()?.mensajeCasa() ?: "${item.name.orEmpty()}: contenido eliminado", Toast.LENGTH_LONG).show()
+		if (resultado.isSuccess) onEliminado()
 	}
 
 	private fun conservar(context: Context, items: List<BaseItemDto>) = ProcessLifecycleOwner.get().lifecycleScope.launch {
