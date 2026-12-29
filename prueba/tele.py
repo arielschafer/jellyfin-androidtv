@@ -58,11 +58,15 @@ def nom(): return [x for x in T() if x in ('Game of Thrones','The Simpsons','Los
 sh('settings put secure immersive_mode_confirmations confirmed')
 if any('Quién' in x for x in T()): k(O);time.sleep(8)
 if 'Omitir' in T(): tap('"Omitir"');time.sleep(8)
-shot('home',4);print('LOG home',T()[:40],flush=True);k(D,w=1.5);k(O,w=9);print('LOG ficha',T()[:14]);k(O,w=12);shot('video',1);k(R,R,R,R,R,R,w=1);time.sleep(16);shot('video2',1)
-for _ in range(3):
-    k(B,w=3)
-    if any(x in ('Marcar como vista','Reproducir','Reanudar') for x in T()): break
-shot('salio',1);print('LOG salio',T()[:14]);print('LOG guardado',sh(f'cat {D_}/shared_prefs/ultimo_minuto.xml').replace(chr(10),' '))
-k(O,w=9);k(U,w=.5);shot('retomar',.5);print('LOG posiciones',re.findall(r'(?:playback (?:started|stopped) at|Play called).{0,80}',a('logcat','-d').decode(errors='replace')))
+shot('home',4);print('LOG home',T()[:40],flush=True)
+def tacho(n):
+    print('LOG ficha',n,T()[:24],flush=True);shot('ficha-'+n,1)
+    k(U,R,R,R,R,w=1);shot('tacho-'+n,1);print('LOG foco',F(),flush=True)
+    if tap('Eliminar lo descargado',tries=2): shot('pregunta-'+n,1);print('LOG menu',T()[:12],flush=True)
+if tap('Game of Thrones',tries=3): time.sleep(8);tacho('serie');k(B,w=2)
+if tap('"Epis|"Ver episodios|emporada',tries=2):
+    time.sleep(7);tacho('episodios')
+    k(D,w=1);k(O,w=1);shot('aviso',.5);time.sleep(4);k(B,w=3)
+k(B,B,w=3);shot('vuelta',1);print('LOG vuelta',T()[:14],flush=True)
 print('LOG',re.findall(r'TRADUCTOR.*(?:largo|error).*',a('logcat','-d').decode(errors='replace'))[-40:],flush=True)
 open('salida/log.txt','w').write('\n'.join(l for l in a('logcat','-d').decode(errors='replace').splitlines() if re.search(r'FATAL|AndroidRuntime|jellyfin|TrailerFrag|chromium|TRADUCTOR|Casa|Catalogo| E ',l))[-60000:])

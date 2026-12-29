@@ -27,6 +27,7 @@ def script(n,b):
         elif a in luces: luces[a]=not luces[a]
         return None
     if n=='cine_plataformas': return dict(region='AR',plataformas=[dict(nombre='Disney+',id=337,red=2739),dict(nombre='HBO Max',id=1899,red=49)],excluir=[8])
+    if n=='cine_eliminar': print('PEDIDO',n,b,flush=True); return {'ok':False,'mensaje':'Esta serie ya no está descargada'}
     if n in ('cine_borrar','cine_dormir'): print('PEDIDO',n,b,flush=True); return {'ok':True}
     if n=='cine_descargar': return {'ok':True}
     if n=='cine_subtitulo': return {'ok':False,'mensaje':'No encontré este video en Bazarr'}
