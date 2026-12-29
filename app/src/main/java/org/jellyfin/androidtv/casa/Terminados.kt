@@ -150,18 +150,20 @@ class Terminados(private val api: ApiClient, private val mutation: ItemMutationR
 	 * the screen is closed. [onEliminado] is called once the title is gone.
 	 */
 	fun preguntarEliminar(context: Context, ficha: Ficha, onEliminado: () -> Unit) {
-		val tmdb = ficha.tmdb ?: return
-		val item = ficha.item ?: return
-		val serie = ficha.tipo == TipoTitulo.SERIE
-		val aclaracion = buildString {
-			append(if (serie) "Se eliminan todos los episodios descargados y no se descargan los próximos." else "Se elimina la película descargada.")
-			if (casa.hayPerfiles) append(" Se elimina para todos los perfiles.")
-			append(" Se puede volver a descargar más adelante.")
-		}
 		mostrarMenuTitulo(context, "¿Eliminar ${ficha.titulo.nombre}?", listOf(
 			"Cancelar" to {},
-			(if (serie) "Eliminar toda la serie" else "Eliminar la película") to { eliminar(context.applicationContext, ficha.tipo, tmdb, item, onEliminado) },
-		), aclaracion)
+			(if (ficha.tipo == TipoTitulo.SERIE) "Eliminar toda la serie" else "Eliminar la película") to { eliminar(context, ficha, onEliminado) },
+		), aclaracionEliminar(ficha))
+	}
+
+	fun aclaracionEliminar(ficha: Ficha) = buildString {
+		append(if (ficha.tipo == TipoTitulo.SERIE) "Se eliminan todos los episodios descargados y no se descargan los próximos." else "Se elimina la película descargada.")
+		if (casa.hayPerfiles) append(" Se elimina para todos los perfiles.")
+		append(" Se puede volver a descargar más adelante.")
+	}
+
+	fun eliminar(context: Context, ficha: Ficha, onEliminado: () -> Unit) {
+		eliminar(context.applicationContext, ficha.tipo, ficha.tmdb ?: return, ficha.item ?: return, onEliminado)
 	}
 
 	private fun eliminar(context: Context, tipo: TipoTitulo, tmdb: Int, item: BaseItemDto, onEliminado: () -> Unit) = ProcessLifecycleOwner.get().lifecycleScope.launch {
