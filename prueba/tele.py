@@ -64,9 +64,9 @@ def tacho(n):
     k(U,R,R,R,R,w=1);shot('tacho-'+n,1);print('LOG foco',F(),flush=True)
     if tap('Eliminar lo descargado',tries=2): shot('pregunta-'+n,1);print('LOG menu',T()[:12],flush=True)
 if tap('Juego de tronos',tries=3): time.sleep(8);tacho('serie');k(B,w=2)
-if tap('"Epis|"Ver episodios|emporada',tries=2):
+if tap('Episodios e informaci',tries=2):
     time.sleep(7);tacho('episodios')
-    k(D,w=1);k(O,w=1);shot('aviso',.5);time.sleep(4);k(B,w=3)
+    tap('Eliminar toda la serie',tries=2);shot('aviso',.5);time.sleep(4);k(B,w=3)
 k(B,B,w=3);shot('vuelta',1);print('LOG vuelta',T()[:14],flush=True)
 print('LOG',re.findall(r'TRADUCTOR.*(?:largo|error).*',a('logcat','-d').decode(errors='replace'))[-40:],flush=True)
 open('salida/log.txt','w').write('\n'.join(l for l in a('logcat','-d').decode(errors='replace').splitlines() if re.search(r'FATAL|AndroidRuntime|jellyfin|TrailerFrag|chromium|TRADUCTOR|Casa|Catalogo| E ',l))[-60000:])
