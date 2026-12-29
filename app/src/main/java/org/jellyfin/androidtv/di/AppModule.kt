@@ -27,6 +27,7 @@ import org.jellyfin.androidtv.casa.Gustos
 import org.jellyfin.androidtv.casa.Origenes
 import org.jellyfin.androidtv.casa.Perfiles
 import org.jellyfin.androidtv.casa.ReintentarImagenes
+import org.jellyfin.androidtv.casa.UltimoMinuto
 import org.jellyfin.androidtv.data.eventhandling.SocketHandler
 import org.jellyfin.androidtv.data.model.DataRefreshService
 import org.jellyfin.androidtv.data.repository.CustomMessageRepository
@@ -198,8 +199,9 @@ val appModule = module {
 	single { MarkdownRenderer(get()) }
 	single { ItemLauncher() }
 	single { KeyProcessor() }
-	single { ReportingHelper(get(), get(), get()) }
-	single<PlaybackHelper> { SdkPlaybackHelper(get(), get(), get(), get()) }
+	single { UltimoMinuto(androidContext(), get()) }
+	single { ReportingHelper(get(), get(), get(), get()) }
+	single<PlaybackHelper> { SdkPlaybackHelper(get(), get(), get(), get(), get()) }
 
 	factory { (context: Context) -> SearchFragmentDelegate(context, get(), get()) }
 }
