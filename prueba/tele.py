@@ -29,7 +29,7 @@ sh(f'monkey -p {PK} -c android.intent.category.LEANBACK_LAUNCHER 1');shot('arran
 tap('Ingrese direcci');time.sleep(2);sh('input text http://10.0.2.2:8096');time.sleep(1);shot('servidor');k('ENTER');shot('conectando',10)
 print(re.findall(r'(?:text|resource-id)="([^"]+)"',dump())[:40],flush=True)
 if 'id/username' not in dump():
-    tap('"demo"|"ana"');shot('usuarios',4)
+    k(O);shot('usuarios',4)
     print(re.findall(r'(?:text|resource-id)="([^"]+)"',dump())[:40],flush=True)
 if 'use_credentials' in dump() and 'id/username' not in dump(): tap('id/use_credentials')
 x=dump();print(re.findall(r'(?:text|resource-id)="([^"]+)"',x)[:40],flush=True)
@@ -46,7 +46,7 @@ L_=lambda t:print('LOG '+t,re.findall(r'(?:TrailerFrag[^:]*: |CONSOLE|START u0).
 T=lambda:[x for x in re.findall(r'(?:text|content-desc)="([^"]+)"',dump())]
 def nom(): return [x for x in T() if x in ('Game of Thrones','The Simpsons','Los Simpson','Dune','Interstellar','Origen','Solo en casa','Home Alone',"Grey's Anatomy",'Dune: Part Two')]
 sh('settings put secure immersive_mode_confirmations confirmed')
-if any('Quién' in x for x in T()): tap('"ana"|"demo"');time.sleep(8)
+if any('Quién' in x for x in T()): k(O);time.sleep(8)
 shot('home',4);print('LOG home',T()[:40],flush=True);tap('"Series"');time.sleep(5);shot('series',1);print('LOG series',nom());tap('"Game of Thrones"|"Juego de tronos"');time.sleep(3)
 if 'Temporada' not in ' '.join(T()): k(O,w=6)
 shot('ficha',3);print('LOG ficha',T()[:40])
