@@ -63,7 +63,7 @@ def tacho(n):
     print('LOG ficha',n,T()[:24],flush=True);shot('ficha-'+n,1)
     k(U,R,R,R,R,w=1);shot('tacho-'+n,1);print('LOG foco',F(),flush=True)
     if tap('Eliminar lo descargado',tries=2): shot('pregunta-'+n,1);print('LOG menu',T()[:12],flush=True)
-if tap('Game of Thrones',tries=3): time.sleep(8);tacho('serie');k(B,w=2)
+if tap('Juego de tronos',tries=3): time.sleep(8);tacho('serie');k(B,w=2)
 if tap('"Epis|"Ver episodios|emporada',tries=2):
     time.sleep(7);tacho('episodios')
     k(D,w=1);k(O,w=1);shot('aviso',.5);time.sleep(4);k(B,w=3)
