@@ -58,7 +58,7 @@ private const val ESPERA_COMIENZO = 15_000L
 private const val ESPERA_ERROR = 5_000L
 private const val MAX_VIDEOS = 3
 internal const val ANCHO_PAGINA = 1920
-private const val VOLUMEN = 60
+private const val VOLUMEN = 25
 private val HORAS_SONIDO = 8..21
 
 // Not zero, a view that is never drawn could stop playing
