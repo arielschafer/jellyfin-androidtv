@@ -429,10 +429,10 @@ private fun Calidad(item: BaseItemDto) {
 }
 
 /**
- * Small actions, the name is only shown for the focused one.
+ * Small actions, the name is only shown for the focused one. In a narrow column it is shown [abajo] of them.
  */
 @Composable
-fun Iconos(ficha: Ficha, item: BaseItemDto?, modifier: Modifier = Modifier) {
+fun Iconos(ficha: Ficha, item: BaseItemDto?, modifier: Modifier = Modifier, abajo: Boolean = false) {
 	val mutation = koinInject<ItemMutationRepository>()
 	val navigation = koinInject<NavigationRepository>()
 	val catalogo = koinInject<Catalogo>()
@@ -448,66 +448,63 @@ fun Iconos(ficha: Ficha, item: BaseItemDto?, modifier: Modifier = Modifier) {
 	DisposableEffect(Unit) { onDispose { visible = false } }
 
 	val primero = remember { FocusRequester() }
-	Row(
-		modifier = modifier
-			.focusRestorer(primero)
-			.focusGroup(),
-		horizontalArrangement = Arrangement.spacedBy(6.dp),
-		verticalAlignment = Alignment.CenterVertically,
-	) {
-		val textoLista = if (enLista) "Quitar de Mi lista" else "Agregar a Mi lista"
-		if (item != null) BotonIcono(if (enLista) R.drawable.ic_check else R.drawable.ic_add, textoLista, { nombre = if (it) "lista" else "" }, Modifier.focusRequester(primero)) {
-			scope.launch {
-				intentar { mutation.setFavorite(item.id, !enLista) }.onSuccess {
-					enLista = it.isFavorite
-					catalogo.vencerMiCine()
+	val textoLista = if (enLista) "Quitar de Mi lista" else "Agregar a Mi lista"
+	val textoVisto = if (visto) "Marcar como no vista" else "Marcar como vista"
+	val clave = ficha.titulo.clave
+	val gusto = gustos[clave]
+	val nombreEnfocado = when (nombre) {
+		"lista" -> textoLista
+		"visto" -> textoVisto
+		"mas" -> "Más opciones"
+		"borrar" -> "Eliminar lo descargado"
+		"gusta" -> if (gusto == true) "Agregado a tus preferencias" else "Me gusta"
+		"nogusta" -> if (gusto == false) "Título ocultado de las recomendaciones" else "No es para mí"
+		else -> ""
+	}
+	Column(modifier) {
+		Row(
+			modifier = Modifier
+				.focusRestorer(primero)
+				.focusGroup(),
+			horizontalArrangement = Arrangement.spacedBy(6.dp),
+			verticalAlignment = Alignment.CenterVertically,
+		) {
+			if (item != null) BotonIcono(if (enLista) R.drawable.ic_check else R.drawable.ic_add, textoLista, { nombre = if (it) "lista" else "" }, Modifier.focusRequester(primero)) {
+				scope.launch {
+					intentar { mutation.setFavorite(item.id, !enLista) }.onSuccess {
+						enLista = it.isFavorite
+						catalogo.vencerMiCine()
+					}
 				}
 			}
-		}
-		val textoVisto = if (visto) "Marcar como no vista" else "Marcar como vista"
-		BotonIcono(if (visto) R.drawable.ic_unwatch else R.drawable.ic_watch, textoVisto, { nombre = if (it) "visto" else "" }, if (item == null) Modifier.focusRequester(primero) else Modifier, activo = visto) {
-			visto = !visto
-			scope.launch {
-				val guardado = intentar { catalogo.marcarVista(ficha.titulo.clave, ficha.titulo.nombre, visto, item?.id?.takeIf { ficha.tipo == TipoTitulo.PELICULA }) }.getOrDefault(false)
-				if (guardado) Toast.makeText(context, if (visto) "Oculta en los listados. Sigue disponible en el buscador" else "Volverá a aparecer en los listados", Toast.LENGTH_SHORT).show()
-				else {
-					visto = catalogo.estaVista(ficha.titulo)
-					Toast.makeText(context, "No se pudo guardar. Intente nuevamente", Toast.LENGTH_LONG).show()
+			BotonIcono(if (visto) R.drawable.ic_unwatch else R.drawable.ic_watch, textoVisto, { nombre = if (it) "visto" else "" }, if (item == null) Modifier.focusRequester(primero) else Modifier, activo = visto) {
+				visto = !visto
+				scope.launch {
+					val guardado = intentar { catalogo.marcarVista(ficha.titulo.clave, ficha.titulo.nombre, visto, item?.id?.takeIf { ficha.tipo == TipoTitulo.PELICULA }) }.getOrDefault(false)
+					if (guardado) Toast.makeText(context, if (visto) "Oculta en los listados. Sigue disponible en el buscador" else "Volverá a aparecer en los listados", Toast.LENGTH_SHORT).show()
+					else {
+						visto = catalogo.estaVista(ficha.titulo)
+						Toast.makeText(context, "No se pudo guardar. Intente nuevamente", Toast.LENGTH_LONG).show()
+					}
 				}
 			}
-		}
-		val clave = ficha.titulo.clave
-		val gusto = gustos[clave]
-		fun marcar(gusta: Boolean) {
-			val nuevo = gusta.takeIf { it != gusto }
-			gustos.marcar(clave, ficha.titulo.nombre, nuevo)
-			scope.launch {
-				catalogo.algoritmo.gusto(clave, ficha.titulo.nombre, nuevo)
-				catalogo.recargar(todo = true)
+			fun marcar(gusta: Boolean) {
+				val nuevo = gusta.takeIf { it != gusto }
+				gustos.marcar(clave, ficha.titulo.nombre, nuevo)
+				scope.launch {
+					catalogo.algoritmo.gusto(clave, ficha.titulo.nombre, nuevo)
+					catalogo.recargar(todo = true)
+				}
 			}
+			BotonIcono(R.drawable.ic_casa_gusta, "Me gusta", { nombre = if (it) "gusta" else "" }, activo = gusto == true) { marcar(true) }
+			BotonIcono(R.drawable.ic_casa_no_gusta, "No es para mí", { nombre = if (it) "nogusta" else "" }, activo = gusto == false) { marcar(false) }
+			if (item != null && conectada && ficha.tmdb != null) BotonIcono(R.drawable.ic_casa_tacho, "Eliminar lo descargado", { nombre = if (it) "borrar" else "" }) {
+				terminados.preguntarEliminar(context, ficha) { if (visible) navigation.goBack() }
+			}
+			if (item != null) BotonIcono(R.drawable.ic_more, "Más opciones", { nombre = if (it) "mas" else "" }) { navigation.navigate(Destinations.itemDetails(item.id)) }
+			if (!abajo) Text(nombreEnfocado, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.padding(start = 6.dp))
 		}
-		BotonIcono(R.drawable.ic_casa_gusta, "Me gusta", { nombre = if (it) "gusta" else "" }, activo = gusto == true) { marcar(true) }
-		BotonIcono(R.drawable.ic_casa_no_gusta, "No es para mí", { nombre = if (it) "nogusta" else "" }, activo = gusto == false) { marcar(false) }
-		if (item != null && conectada && ficha.tmdb != null) BotonIcono(R.drawable.ic_casa_borrar, "Eliminar lo descargado", { nombre = if (it) "borrar" else "" }) {
-			terminados.preguntarEliminar(context, ficha) { if (visible) navigation.goBack() }
-		}
-		if (item != null) BotonIcono(R.drawable.ic_more, "Más opciones", { nombre = if (it) "mas" else "" }) { navigation.navigate(Destinations.itemDetails(item.id)) }
-		Text(
-			when (nombre) {
-				"lista" -> textoLista
-				"visto" -> textoVisto
-				"mas" -> "Más opciones"
-				"borrar" -> "Eliminar lo descargado"
-				"gusta" -> if (gusto == true) "Agregado a tus preferencias" else "Me gusta"
-				"nogusta" -> if (gusto == false) "Título ocultado de las recomendaciones" else "No es para mí"
-				else -> ""
-			},
-			color = Color.White,
-			fontSize = 13.sp,
-			fontWeight = FontWeight.Bold,
-			maxLines = 1,
-			modifier = Modifier.padding(start = 6.dp),
-		)
+		if (abajo) Text(nombreEnfocado, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.padding(start = 6.dp, top = 2.dp).height(18.dp))
 	}
 }
 
