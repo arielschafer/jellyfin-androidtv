@@ -45,9 +45,9 @@ ficha('game','Game of Thrones|Juego de Tronos');shot('ficha',1);print('LOG ficha
 for _ in range(4):
     if 'Agregar a la biblioteca' in textos(): break
     sh('input swipe 540 1700 540 900 350');time.sleep(1.5)
-shot('capitulos',1);tap('desc="Agregar a la biblioteca"',n=1);shot('hoja',2);print('LOG hoja',textos()[-20:])
-tap('Español .España');tap('1080p');tap('Este y los');shot('elegida',1);tap('text="Descargar"',n=-1);shot('pedido',2);print('LOG pedido',textos()[-14:])
-tap('desc="Agregar a la biblioteca"',n=1);shot('hoja-otra',2);sh('input keyevent 4')
+shot('capitulos',1);tap('Agregar a la biblioteca',n=1);shot('hoja',2);print('LOG hoja',textos()[-20:])
+tap('Español .España');tap('1080p');tap('Este y los');shot('elegida',1);tap('Descargar',n=-1);shot('pedido',2);print('LOG pedido',textos()[-14:])
+tap('Agregar a la biblioteca',n=1);shot('hoja-otra',2);sh('input keyevent 4')
 print('LOG casa',[l for l in open('casa.log',errors='replace') if 'PEDIDO' in l][-4:])
 log=a('logcat','-d').decode(errors='replace');print('LOG mensajes',re.findall(r'MENSAJE .*',log))
 open('salida/log.txt','w').write('\n'.join(l for l in a('logcat','-d').decode(errors='replace').splitlines() if re.search(r'FATAL|AndroidRuntime|jellyfin|Movil|Descarg|ExoPlayer|Download| E ',l))[-90000:])
