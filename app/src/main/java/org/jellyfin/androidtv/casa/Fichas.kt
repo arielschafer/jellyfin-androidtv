@@ -170,22 +170,6 @@ class Fichas(
 		).content.items
 	}
 
-	/**
-	 * The episode to continue with: the one that was started last, or the first one after the last watched episode.
-	 */
-	private fun siguiente(todos: List<BaseItemDto>): BaseItemDto? {
-		val capitulos = todos.filter { it.parentIndexNumber != 0 }.ifEmpty { todos }
-		val ultimo = capitulos
-			.filter { it.userData?.lastPlayedDate != null }
-			.maxByOrNull { requireNotNull(it.userData?.lastPlayedDate) }
-		if (ultimo == null) return capitulos.firstOrNull { it.userData?.played != true } ?: capitulos.firstOrNull()
-		if (ultimo.avance() != null) return ultimo
-		return capitulos.dropWhile { it.id != ultimo.id }.drop(1).firstOrNull { it.userData?.played != true }
-			?: capitulos.filter { it.avance() != null && it.userData?.lastPlayedDate != null }.maxByOrNull { requireNotNull(it.userData?.lastPlayedDate) }
-			?: capitulos.firstOrNull { it.userData?.played != true }
-			?: capitulos.firstOrNull()
-	}
-
 	private fun temporadas(propios: List<BaseItemDto>, datos: JsonObject?): List<Temporada> {
 		val media = datos?.objeto("mediaInfo")
 		val estados = media?.lista("seasons").orEmpty().associate { it.numero("seasonNumber") to (it.numero("status") ?: 0) }
@@ -261,7 +245,7 @@ class Fichas(
 			item.await() to capitulos.await()
 		}
 		// The complete item is required to know its streams
-		val siguiente = if (tipo == TipoTitulo.SERIE) siguiente(capitulos)?.let { item(it.id) } else item
+		val siguiente = if (tipo == TipoTitulo.SERIE) proximoCapitulo(capitulos)?.let { item(it.id) } else item
 		armar(item, capitulos, datos, siguiente)
 
 		val numero = tmdb ?: item.providerIds?.get("Tmdb")?.toIntOrNull()
@@ -338,4 +322,20 @@ class Fichas(
 			override fun onResponse(response: List<BaseItemDto>) = playbackLauncher.launch(context, response, 0)
 		},
 	)
+}
+
+/**
+ * The episode to continue with: the one that was left halfway last, or the first one after the last watched episode. An
+ * episode that was closed right after it started only counts when there is nothing else, and it is never skipped.
+ */
+internal fun proximoCapitulo(todos: List<BaseItemDto>): BaseItemDto? {
+	val capitulos = todos.filter { it.parentIndexNumber != 0 }.ifEmpty { todos }
+	fun List<BaseItemDto>.ultimo() = filter { it.userData?.lastPlayedDate != null }.maxByOrNull { requireNotNull(it.userData?.lastPlayedDate) }
+	val ultimo = capitulos.filter { it.userData?.played == true || it.avance() != null }.ultimo()
+		?: return capitulos.ultimo() ?: capitulos.firstOrNull { it.userData?.played != true } ?: capitulos.firstOrNull()
+	if (ultimo.avance() != null) return ultimo
+	return capitulos.dropWhile { it.id != ultimo.id }.drop(1).firstOrNull { it.userData?.played != true }
+		?: capitulos.filter { it.avance() != null }.ultimo()
+		?: capitulos.firstOrNull { it.userData?.played != true }
+		?: capitulos.firstOrNull()
 }
