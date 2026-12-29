@@ -26,8 +26,8 @@ jobs:
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
           (yes || true) | sdkmanager --licenses > /dev/null 2>&1 || true
           python3 -m pip install -q --break-system-packages pillow || true
-          sdkmanager "emulator" "platform-tools" "system-images;android-34;android-tv;x86" | tail -5
-          echo no | avdmanager create avd -n tele -k "system-images;android-34;android-tv;x86" -d tv_1080p --force
+          sdkmanager "emulator" "platform-tools" "system-images;android-34;google_apis;x86_64" | tail -5
+          echo no | avdmanager create avd -n tele -k "system-images;android-34;google_apis;x86_64" -d tv_1080p --force
           printf 'hw.ramSize=3072\nhw.cpu.ncore=4\nhw.keyboard=yes\n' >> "$ANDROID_AVD_HOME"/tele.avd/config.ini
           listo=0
           for intento in 1 2 3; do
