@@ -51,11 +51,11 @@ if 'Omitir' in T(): tap('"Omitir"');time.sleep(8)
 shot('home',4);print('LOG home',T()[:40],flush=True);tap('"Series"');time.sleep(5);shot('series',1);print('LOG series',nom());tap('"Game of Thrones"|"Juego de tronos"');time.sleep(3)
 if 'Temporada' not in ' '.join(T()): k(O,w=6)
 shot('ficha',3);print('LOG ficha',T()[:40])
-tap('pisodios');shot('episodios',4);print('LOG episodios',T()[:60])
-for _ in range(9):
-    k(D,w=1)
-    if any('focused="true"' in x and 'Descargar' in x for x in re.findall(r'<node [^>]*>',dump())): break
-shot('lista',1);k(O,w=2);print('LOG menu',T()[-14:]);shot('menu',1)
+k(D,D,O,w=1);shot('episodios',6);print('LOG episodios',T()[:60])
+for paso in (O,R,O,D,O,D,O,D,O):
+    k(paso,w=1.5)
+    if 'Audio' in T(): break
+print('LOG menu',T()[-14:]);shot('menu',1)
 if 'Audio' in T():
     k(U,w=.7);k(O,w=.7);k(U,w=.7);k(R,w=.7);k(U,w=.7);k(R,w=.7);shot('elegido',1);print('LOG elegido',T()[-14:]);k(D,D,D,w=.7);shot('foco',.5);k(O,w=1);shot('pedido',1)
 print('LOG casa',[l for l in open('casa.log',errors='replace') if 'PEDIDO' in l][-4:])
