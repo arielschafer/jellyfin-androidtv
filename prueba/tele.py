@@ -26,10 +26,10 @@ sh(f'mkdir -p {D_}/no_backup');open('/tmp/casa.json','w').write('{"url":"http://
 print(sh(f'chown -R $(stat -c %U:%G {D_}) {D_}/no_backup; restorecon -R {D_}; ls -laR {D_}/no_backup; cat {D_}/no_backup/casa.json'))
 sh(f'cmd locale set-app-locales {PK} --locales es-AR')
 sh(f'monkey -p {PK} -c android.intent.category.LEANBACK_LAUNCHER 1');shot('arranque',12)
-k(O);time.sleep(3);sh('input text http://10.0.2.2:8096');time.sleep(1);shot('servidor');k('ENTER');shot('conectando',10)
+tap('Ingrese direcci');time.sleep(2);sh('input text http://10.0.2.2:8096');time.sleep(1);shot('servidor');k('ENTER');shot('conectando',10)
 print(re.findall(r'(?:text|resource-id)="([^"]+)"',dump())[:40],flush=True)
 if 'id/username' not in dump():
-    k(O);shot('usuarios',4)
+    tap('"demo"|"ana"');shot('usuarios',4)
     print(re.findall(r'(?:text|resource-id)="([^"]+)"',dump())[:40],flush=True)
 if 'use_credentials' in dump() and 'id/username' not in dump(): tap('id/use_credentials')
 x=dump();print(re.findall(r'(?:text|resource-id)="([^"]+)"',x)[:40],flush=True)
@@ -37,7 +37,7 @@ if 'id/username' in x:
     pass
     tap('id/confirm"',tries=2)
 shot('entrando',10);shot('inicio',8)
-sh(f'am force-stop {PK}');k('HOME',L,R,w=1);print(sh(f'am start -a android.intent.action.MAIN -c android.intent.category.LEANBACK_LAUNCHER -n {PK}/org.jellyfin.androidtv.ui.startup.StartupActivity'));shot('frio',9);shot('frio2',14)
+print('LOG entro',re.findall(r'(?:text|content-desc)="([^"]+)"',dump())[:30],flush=True)
 F=lambda:[tuple(map(int,re.search(r'bounds="\[(\d+),(\d+)\]',x).groups())) for x in re.findall(r'<node [^>]*focused="true"[^>]*>',dump())]
 L_=lambda t:print('LOG '+t,re.findall(r'(?:TrailerFrag[^:]*: |CONSOLE|START u0).{0,230}',a('logcat','-d').decode(errors='replace'))[-14:],flush=True)
 
@@ -45,7 +45,8 @@ L_=lambda t:print('LOG '+t,re.findall(r'(?:TrailerFrag[^:]*: |CONSOLE|START u0).
 
 T=lambda:[x for x in re.findall(r'(?:text|content-desc)="([^"]+)"',dump())]
 def nom(): return [x for x in T() if x in ('Game of Thrones','The Simpsons','Los Simpson','Dune','Interstellar','Origen','Solo en casa','Home Alone',"Grey's Anatomy",'Dune: Part Two')]
-sh('settings put secure immersive_mode_confirmations confirmed');k(B,w=3);shot('home',4);tap('"Series"');time.sleep(5);shot('series',1);print('LOG series',nom());tap('"Game of Thrones"|"Juego de tronos"');time.sleep(3)
+sh('settings put secure immersive_mode_confirmations confirmed');if any('Quién' in x for x in T()): tap('"ana"|"demo"');time.sleep(8)
+shot('home',4);print('LOG home',T()[:40],flush=True);tap('"Series"');time.sleep(5);shot('series',1);print('LOG series',nom());tap('"Game of Thrones"|"Juego de tronos"');time.sleep(3)
 if 'Temporada' not in ' '.join(T()): k(O,w=6)
 shot('ficha',3);print('LOG ficha',T()[:40])
 tap('pisodios');shot('episodios',4);print('LOG episodios',T()[:60])
