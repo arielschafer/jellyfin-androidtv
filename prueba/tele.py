@@ -45,10 +45,10 @@ L_=lambda t:print('LOG '+t,re.findall(r'(?:TrailerFrag[^:]*: |CONSOLE|START u0).
 
 T=lambda:[x for x in re.findall(r'(?:text|content-desc)="([^"]+)"',dump())]
 def nom(): return [x for x in T() if x in ('Game of Thrones','The Simpsons','Los Simpson','Dune','Interstellar','Origen','Solo en casa','Home Alone',"Grey's Anatomy",'Dune: Part Two')]
-k(B,w=3);shot('home',6);print('LOG home',T()[:60],flush=True)
-k(D,w=1.5);shot('fila2',1);print('LOG fila',nom())
-k(O,w=9);shot('ficha',1);t=T();print('LOG ficha',t[:30]);titulo=t[0]
-tap('Episodios');shot('episodios',4);print('LOG episodios',T()[:60])
+k(B,w=3);shot('home',4);tap('"Series"');time.sleep(5);shot('series',1);print('LOG series',nom());tap('"Game of Thrones"|"Juego de tronos"');time.sleep(3)
+if 'Temporada' not in ' '.join(T()): k(O,w=6)
+shot('ficha',3);print('LOG ficha',T()[:40])
+tap('pisodios');shot('episodios',4);print('LOG episodios',T()[:60])
 for _ in range(9):
     k(D,w=1)
     if any('focused="true"' in x and 'Descargar' in x for x in re.findall(r'<node [^>]*>',dump())): break
