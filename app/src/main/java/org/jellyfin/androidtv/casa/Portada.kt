@@ -94,7 +94,7 @@ private class Intro(private val alFallar: () -> Unit) {
  * The video with the logo, the rows are already behind it when the camera gets to the end of the tunnel.
  */
 @Composable
-fun Portada(alTerminar: () -> Unit) {
+fun Portada(conSonido: Boolean = true, alTerminar: () -> Unit) {
 	var visible by remember { mutableStateOf(!vista) }
 	if (!visible) {
 		LaunchedEffect(Unit) { alTerminar() }
@@ -108,7 +108,7 @@ fun Portada(alTerminar: () -> Unit) {
 		TextureView(context).apply {
 			surfaceTextureListener = object : TextureView.SurfaceTextureListener {
 				override fun onSurfaceTextureAvailable(textura: SurfaceTexture, ancho: Int, alto: Int) =
-					intro.preparar(this@apply, textura, casa.sonidoInicio)
+					intro.preparar(this@apply, textura, conSonido && casa.sonidoInicio)
 
 				override fun onSurfaceTextureSizeChanged(textura: SurfaceTexture, ancho: Int, alto: Int) = intro.ajustar(this@apply)
 
