@@ -609,6 +609,9 @@ private fun Acciones(ficha: Ficha, focusRequester: FocusRequester, actualizar: (
 // It takes a while, so it continues when the screen is closed
 private val buscando4K = mutableStateMapOf<String, Boolean>()
 
+// The search takes a while and the message is easy to miss, so the result also stays in the button
+private val fallo4K = mutableStateMapOf<String, String>()
+
 /**
  * Only shown when something of the library has less quality than 4K.
  */
@@ -626,6 +629,7 @@ private fun Boton4K(ficha: Ficha, actualizar: () -> Unit) {
 	val clave = "${ficha.tipo.ruta}:$tmdb"
 	fun buscar(cuales: List<Int?>) {
 		buscando4K[clave] = true
+		fallo4K.remove(clave)
 		ProcessLifecycleOwner.get().lifecycleScope.launch {
 			// One season at a time, each search takes a while
 			val resultados = cuales.map { temporada -> temporada to intentar { catalogo.buscarEn4K(ficha.tipo, tmdb, temporada) } }
@@ -636,12 +640,13 @@ private fun Boton4K(ficha: Ficha, actualizar: () -> Unit) {
 				else -> "Descargando en 4K: temporadas ${encontradas.map { it.first }.joinToString(", ")}. El resto no está disponible"
 			}
 			buscando4K.remove(clave)
+			if (encontradas.isEmpty()) fallo4K[clave] = mensaje
 			Toast.makeText(context.applicationContext, "${ficha.titulo.nombre}: $mensaje", Toast.LENGTH_LONG).show()
 			actualizar()
 		}
 	}
 
-	Accion(if (clave in buscando4K) "Buscando en 4K…" else "Buscar en 4K", R.drawable.ic_select_quality) {
+	Accion(if (clave in buscando4K) "Buscando en 4K…" else fallo4K[clave] ?: "Buscar en 4K", R.drawable.ic_select_quality) {
 		when {
 			clave in buscando4K -> Unit
 			temporadas.size > 1 -> mostrarMenuTitulo(

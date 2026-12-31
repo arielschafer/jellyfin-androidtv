@@ -100,6 +100,9 @@ private const val ACTUALIZAR = 15_000L
 // It takes a while, so it continues when the screen is closed
 private val buscando4K = mutableStateMapOf<String, Boolean>()
 
+// The search takes a while and the message is easy to miss, so the result also stays in the button
+private val fallo4K = mutableStateMapOf<String, String>()
+
 /**
  * What the user has to choose before something starts.
  */
@@ -303,7 +306,7 @@ private fun Iconos(ficha: Ficha, onEleccion: (Eleccion) -> Unit, actualizar: () 
 			}
 		} }
 		val mejorable = if (ficha.tipo == TipoTitulo.SERIE) ficha.temporadas.any { it.numero > 0 && it.propios.any(BaseItemDto::sin4K) } else item?.sin4K() == true
-		if (mejorable && conectada) item { BotonIconoMovil(R.drawable.ic_select_quality, if (ficha.titulo.clave in buscando4K) "Buscando…" else "Buscar en 4K") { if (ficha.titulo.clave !in buscando4K) onEleccion(Eleccion.En4K) } }
+		if (mejorable && conectada) item { BotonIconoMovil(R.drawable.ic_select_quality, if (ficha.titulo.clave in buscando4K) "Buscando…" else if (ficha.titulo.clave in fallo4K) "Sin versión 4K" else "Buscar en 4K") { if (ficha.titulo.clave !in buscando4K) onEleccion(Eleccion.En4K) } }
 	}
 }
 
@@ -483,12 +486,16 @@ private fun Elecciones(eleccion: Eleccion?, ficha: Ficha, temporadas: List<Tempo
 				val tmdb = ficha.tmdb ?: ficha.titulo.tmdb ?: return@despues
 				val clave = ficha.titulo.clave
 				buscando4K[clave] = true
+				fallo4K.remove(clave)
 				val resultados = cuales.map { intentar { catalogo.buscarEn4K(ficha.tipo, tmdb, it) } }
 				buscando4K.remove(clave)
-				avisar("${ficha.titulo.nombre}: " + (resultados.firstNotNullOfOrNull { it.getOrNull() } ?: resultados.first().exceptionOrNull()?.mensajeCasa().orEmpty()))
+				val mensaje = resultados.firstNotNullOfOrNull { it.getOrNull() } ?: resultados.first().exceptionOrNull()?.mensajeCasa().orEmpty()
+				if (resultados.none { it.isSuccess }) fallo4K[clave] = mensaje
+				avisar("${ficha.titulo.nombre}: $mensaje")
 				actualizar()
 			}
 			Hoja("Buscar en 4K", onCerrar) {
+				fallo4K[ficha.titulo.clave]?.let { Text("Última búsqueda: $it", fontSize = 14.sp, modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 6.dp)) }
 				Text("La versión actual se conserva hasta que termine la nueva.", color = Negros.suave, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 6.dp))
 				if (conMenos.size > 1) {
 					for (temporada in conMenos.takeLast(8)) RenglonHoja(temporada.nombre, icono = R.drawable.ic_select_quality) { buscar(listOf(temporada.numero)) }
