@@ -241,6 +241,7 @@ private val NOMBRES_GENEROS = mapOf(
 
 private const val MAX_FILA = 24
 private const val PAGINAS_EXCLUIDAS = 5
+private const val CANDIDATOS_NETFLIX = 30
 private const val CACHE_MS = 30 * 60 * 1000L
 private const val VIGENCIA_MS = 10 * 60 * 1000L
 private const val STATUS_PENDING = 2
@@ -552,26 +553,26 @@ class Catalogo(
 	}.also { if (it.isNotEmpty()) excluidos = it }
 
 	/**
-	 * Titles that Netflix has in other countries but not here. The lists are sorted by popularity, so a title that is less
-	 * popular than the last one that was loaded for this country could still be available and is left out.
+	 * Titles that Netflix has in other countries and that no platform has here. The lists only give the candidates,
+	 * the details of each one tell where it can be watched.
 	 */
 	private suspend fun netflixDeAfuera(tipos: List<TipoTitulo>, region: String): List<Titulo> = coroutineScope {
 		val listas = tipos.map { tipo ->
 			async {
 				val filtro = "watchProviders=$NETFLIX&sortBy=popularity.desc&${desde(tipo, LocalDate.now().minusYears(3))}"
-				val locales = (1..PAGINAS_EXCLUIDAS).map { pagina ->
-					async { resultados("${tipo.descubrir}?page=$pagina&$filtro&watchRegion=$region") }
-				}.awaitAll()
-				// Without the local list everything would look unavailable
-				if (locales.first().isEmpty()) return@async emptyList()
-				val aqui = locales.flatten().mapNotNull { it.numero("id") }.toSet()
-				val limite = if (locales.last().isEmpty()) 0.0 else locales.last().minOf(::popularidad)
-				REGIONES_NETFLIX.filter { it != region }
-					.map { otra -> async { (1..2).flatMap { resultados("${tipo.descubrir}?page=$it&$filtro&watchRegion=$otra") } } }
-					.awaitAll().flatten()
+				suspend fun de(pais: String) = (1..PAGINAS_EXCLUIDAS).map { pagina ->
+					async { resultados("${tipo.descubrir}?page=$pagina&$filtro&watchRegion=$pais") }
+				}.awaitAll().flatten()
+
+				val aqui = de(region).mapNotNull { it.numero("id") }.toSet()
+				val otras = REGIONES_NETFLIX.filter { it != region }.map { de(it) }
+				(0 until (otras.maxOfOrNull { it.size } ?: 0))
+					.flatMap { index -> otras.mapNotNull { it.getOrNull(index) } }
 					.distinctBy { it.numero("id") }
-					.filter { it.numero("id") !in aqui && popularidad(it) > limite }
-					.sortedByDescending(::popularidad)
+					.filter { it.numero("id") !in aqui }
+					.take(CANDIDATOS_NETFLIX)
+					.map { datos -> async { datos.takeIf { sinPlataforma(tipo, it.numero("id")) } } }
+					.awaitAll().filterNotNull()
 					.mapNotNull { deSeerr(it, tipo) }
 			}
 		}.awaitAll()
@@ -581,7 +582,12 @@ class Catalogo(
 			.take(MAX_FILA)
 	}
 
-	private fun popularidad(datos: JsonObject) = datos.texto("popularity")?.toDoubleOrNull() ?: 0.0
+	private suspend fun sinPlataforma(tipo: TipoTitulo, tmdb: Int?): Boolean {
+		if (tmdb == null) return false
+		val donde = lugares(tipo, tmdb)
+		// It is only stored when the details could be loaded
+		return "${tipo.ruta}:$tmdb" in lugares.keys && donde.none { it.startsWith("plataforma-") }
+	}
 
 	private fun claveSeerr(tipo: TipoTitulo, id: Int?) = id?.let { "${tipo.ruta}:$it" }
 
