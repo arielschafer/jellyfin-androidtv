@@ -50,7 +50,10 @@ def script(n,b):
         if 'trending' in r: return {'ok':True,'datos':{'results':[x for i in range(9) for x in ([it(T[i],True)]+([it(M[i],False)] if i<len(M) else []))]}}
         m=re.match(r'(tv|movie)/(\d+)/(recommendations|similar)',r)
         if m: return {'ok':True,'datos':{'results':[it(x,m[1]=='tv') for x in (T if m[1]=='tv' else M)]}}
-        if q.get('watchProviders')==['8']: return {'ok':True,'datos':{'results':[]}}
+        if q.get('watchProviders')==['8']:
+            tv='/tv' in r;L=(T if tv else M);L=L[:2] if q.get('watchRegion')==['AR'] else L
+            if q.get('page',['1'])!=['1']: return {'ok':True,'datos':{'results':[]}}
+            return {'ok':True,'datos':{'results':[dict(it(x,tv),popularity=90.5-n) for n,x in enumerate(L)]}}
         m=re.match(r'tv/(\d+)/season/(\d+)$',r)
         if m:
             n=int(m[2]);return {'ok':True,'datos':{'seasonNumber':n,'episodes':[{'episodeNumber':i,'name':f'Capítulo de prueba {i}','overview':'Resumen del capítulo, con un par de renglones para ver cómo entra el texto al lado de la foto y si se corta bien.','stillPath':'https://image.tmdb.org/t/p/original//'+T[(n+i)%9][2]+'.jpg','airDate':'2027-02-0%d'%i if n==4 or (n==3 and i>6) else f'{2020+n}-01-0{i}'} for i in range(1,9)]}}
