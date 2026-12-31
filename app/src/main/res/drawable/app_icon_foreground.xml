@@ -1,19 +1,7 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <group android:pivotX="54" android:pivotY="55" android:scaleX="0.88" android:scaleY="0.88">
-    <path android:pathData="M54 24 C36.500 24 26 37 26 51.500 C26 56 29.500 58 33 56 C36 54.300 38 54.300 41 56.200 C45 58.700 48 58.700 51 56.500 C53 55 55 55 57 56.500 C60 58.700 63 58.700 67 56.200 C70 54.300 72 54.300 75 56 C78.500 58 82 56 82 51.500 C82 37 71.500 24 54 24Z">
-        <aapt:attr name="android:fillColor">
-            <gradient android:type="linear" android:startX="26" android:startY="24" android:endX="82" android:endY="58" android:startColor="#FF8B7BFF" android:endColor="#FFFF93C4" />
-        </aapt:attr>
-    </path>
-    <path android:fillColor="#16102b" android:pathData="M50 35.500 C50 33.700 52 32.700 53.500 33.700 L62.500 39.800 C63.800 40.700 63.800 42.500 62.500 43.400 L53.500 49.500 C52 50.500 50 49.500 50 47.700Z" />
-    <path android:pathData="M37 63 C32.500 69 41 73 36 81" android:strokeWidth="4.2" android:strokeColor="#8b7bff" android:strokeLineCap="round" />
-    <path android:pathData="M48.500 64 C44 71 53 76 47.500 86" android:strokeWidth="4.2" android:strokeColor="#b18cff" android:strokeLineCap="round" />
-    <path android:pathData="M60 64 C55.500 71 64.500 76 59 86" android:strokeWidth="4.2" android:strokeColor="#d88be8" android:strokeLineCap="round" />
-    <path android:pathData="M71 63 C66.500 69 75 73 70 81" android:strokeWidth="4.2" android:strokeColor="#ff93c4" android:strokeLineCap="round" />
-    </group>
+    <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd" android:pathData="M42,32.500 C36.500,32.500 34.500,36 34.500,41 V67 C34.500,72 36.500,75.500 42,75.500 C44,75.500 45.500,75 47,74 L69.500,61 C75.500,57.500 75.500,50.500 69.500,47 L47,34 C45.500,33 44,32.500 42,32.500Z M46,44.500 C44.500,43.700 43.500,44.500 43.500,46 V62 C43.500,63.500 44.500,64.300 46,63.500 L59.500,55.500 C60.800,54.700 60.800,53.300 59.500,52.500Z" />
 </vector>
