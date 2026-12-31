@@ -109,6 +109,7 @@ private const val OMITIR_VISIBLE = 9_000L
 private const val CUENTA_SIGUIENTE = 10_000L
 private const val FINAL_SIN_DATOS = 25_000L
 private const val FINAL_MARGEN = 5_000L
+private const val DESPUES_DE_CREDITOS = 30_000L
 private const val DURACION_MINIMA = 300_000L
 private const val AJUSTE = 500L
 private const val INGLES = "Inglés"
@@ -354,7 +355,7 @@ class ControlesCine(private val fragment: CustomPlaybackOverlayFragment, contene
 	private fun MediaSegmentDto.contiene(ms: Long) = ms >= start.inWholeMilliseconds && ms < end.inWholeMilliseconds - SALTO / 10
 
 	private fun actualizarSegmento() {
-		val actual = segmentos.firstOrNull { it.contiene(posicion) && !(it.type == MediaSegmentType.OUTRO && (haySiguiente || llegaAlFinal(it))) }
+		val actual = segmentos.firstOrNull { it.contiene(posicion) && !(it.type == MediaSegmentType.OUTRO && (haySiguiente && sonFinales(it) || llegaAlFinal(it))) }
 		if (actual?.id != omitible?.id) {
 			omitible = actual
 			omitirHasta = System.currentTimeMillis() + OMITIR_VISIBLE
@@ -364,8 +365,11 @@ class ControlesCine(private val fragment: CustomPlaybackOverlayFragment, contene
 	// There is nothing to see after the credits
 	private fun llegaAlFinal(segmento: MediaSegmentDto) = segmento.end.inWholeMilliseconds > duracion - FINAL_MARGEN
 
+	// Sometimes the credits, or what looks like them, are followed by more scenes
+	private fun sonFinales(creditos: MediaSegmentDto) = creditos.end.inWholeMilliseconds > duracion - DESPUES_DE_CREDITOS
+
 	private fun actualizarSiguiente(actual: PlaybackController) {
-		val creditos = segmentos.lastOrNull { it.type == MediaSegmentType.OUTRO }
+		val creditos = segmentos.lastOrNull { it.type == MediaSegmentType.OUTRO && sonFinales(it) }
 		val inicio = creditos?.start?.inWholeMilliseconds ?: (duracion - FINAL_SIN_DATOS)
 		if (cambiando) return
 		val corresponde = haySiguiente && Dormir.modo != Dormir.Modo.AL_TERMINAR && item?.type == BaseItemKind.EPISODE && duracion > DURACION_MINIMA && posicion >= inicio && buscando == null

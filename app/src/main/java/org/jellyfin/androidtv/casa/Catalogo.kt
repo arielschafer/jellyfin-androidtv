@@ -107,7 +107,7 @@ private data class Plataforma(val nombre: String, val id: Int?, val red: Int?) {
 }
 
 private const val NETFLIX = 8
-private val PRIMERAS = listOf(Plataforma("Netflix", NETFLIX, 213))
+private val REGIONES_NETFLIX = listOf("ES", "US")
 private val ULTIMAS = listOf(
 	Plataforma("Hulu", null, 453),
 	Plataforma("AMC", null, 174),
@@ -530,8 +530,8 @@ class Catalogo(
 					val plataforma = Plataforma(nombre, dato.numero("id"), dato.numero("red")).takeIf { it.id != null || it.red != null }
 					plataforma?.also { nueva -> dato.texto("logo")?.let { agregarLogo(nueva.clave, it) } }
 				}
-				.let { lista -> (PRIMERAS + lista + ULTIMAS).distinctBy { it.clave } },
-			excluir = (datos["excluir"] as? kotlinx.serialization.json.JsonArray).orEmpty().mapNotNull { it.toString().toIntOrNull() } - NETFLIX,
+				.let { lista -> (lista.filter { it.id != NETFLIX } + ULTIMAS).distinctBy { it.clave } },
+			excluir = (datos["excluir"] as? kotlinx.serialization.json.JsonArray).orEmpty().mapNotNull { it.toString().toIntOrNull() }.plus(NETFLIX).distinct(),
 		).also { plataformas = it }
 	}
 
@@ -550,6 +550,38 @@ class Catalogo(
 			}
 		}.awaitAll().flatten().toSet()
 	}.also { if (it.isNotEmpty()) excluidos = it }
+
+	/**
+	 * Titles that Netflix has in other countries but not here. The lists are sorted by popularity, so a title that is less
+	 * popular than the last one that was loaded for this country could still be available and is left out.
+	 */
+	private suspend fun netflixDeAfuera(tipos: List<TipoTitulo>, region: String): List<Titulo> = coroutineScope {
+		val listas = tipos.map { tipo ->
+			async {
+				val filtro = "watchProviders=$NETFLIX&sortBy=popularity.desc&${desde(tipo, LocalDate.now().minusYears(3))}"
+				val locales = (1..PAGINAS_EXCLUIDAS).map { pagina ->
+					async { resultados("${tipo.descubrir}?page=$pagina&$filtro&watchRegion=$region") }
+				}.awaitAll()
+				// Without the local list everything would look unavailable
+				if (locales.first().isEmpty()) return@async emptyList()
+				val aqui = locales.flatten().mapNotNull { it.numero("id") }.toSet()
+				val limite = if (locales.last().isEmpty()) 0.0 else locales.last().minOf(::popularidad)
+				REGIONES_NETFLIX.filter { it != region }
+					.map { otra -> async { (1..2).flatMap { resultados("${tipo.descubrir}?page=$it&$filtro&watchRegion=$otra") } } }
+					.awaitAll().flatten()
+					.distinctBy { it.numero("id") }
+					.filter { it.numero("id") !in aqui && popularidad(it) > limite }
+					.sortedByDescending(::popularidad)
+					.mapNotNull { deSeerr(it, tipo) }
+			}
+		}.awaitAll()
+		(0 until (listas.maxOfOrNull { it.size } ?: 0))
+			.flatMap { index -> listas.mapNotNull { it.getOrNull(index) } }
+			.filterNot(::oculta)
+			.take(MAX_FILA)
+	}
+
+	private fun popularidad(datos: JsonObject) = datos.texto("popularity")?.toDoubleOrNull() ?: 0.0
 
 	private fun claveSeerr(tipo: TipoTitulo, id: Int?) = id?.let { "${tipo.ruta}:$it" }
 
@@ -1224,6 +1256,7 @@ class Catalogo(
 						}
 					}), verMas = true)
 				}
+				agregar("netflix-afuera", "En Netflix de otros países", intentar { netflixDeAfuera(tipos, plataformas.region) }.getOrDefault(emptyList()))
 				if (TipoTitulo.SERIE in tipos) {
 					val proximas = plataformas.lista.mapNotNull { it.red }.flatMap { red ->
 						descubrir(listOf(TipoTitulo.SERIE), ocultos, rotar = false) { "network=$red&firstAirDateGte=${hoy.plusDays(1)}&sortBy=popularity.desc" }
