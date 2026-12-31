@@ -4,7 +4,6 @@ import android.Manifest
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
-import org.jellyfin.androidtv.casa.Portada
 import androidx.compose.runtime.remember
 import androidx.compose.foundation.Image
 import androidx.activity.ComponentActivity
