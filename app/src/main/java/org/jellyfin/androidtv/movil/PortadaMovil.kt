@@ -42,6 +42,8 @@ import kotlin.random.Random
 
 private const val FIN = 3.45f
 private const val SALIDA = 2.75f
+private const val PASO = 50L
+private const val MAXIMO = 6_000L
 private const val ANCHO_BASE = 360f
 private val NOCHE = Color(0xFF050409)
 private val AZULES = listOf(Color(0xFF1E8FFF), Color(0xFF35C8FF), Color(0xFF58E6FF))
@@ -189,7 +191,13 @@ fun PortadaMovil(alTerminar: () -> Unit) {
 		withFrameMillis { }
 		runCatching { sonido?.start() }
 		val inicio = withFrameMillis { it }
-		while (tiempo < FIN) tiempo = (withFrameMillis { it } - inicio) / 1000f
+		var anterior = inicio
+		while (tiempo < FIN && anterior - inicio < MAXIMO) {
+			val ahora = withFrameMillis { it }
+			// The home is loading behind it, after a slow frame it goes on from where it was
+			tiempo += (ahora - anterior).coerceAtMost(PASO) / 1000f
+			anterior = ahora
+		}
 		alTerminar()
 	}
 	Canvas(
