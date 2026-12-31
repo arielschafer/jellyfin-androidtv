@@ -22,7 +22,7 @@ fun DreamContentLogo() = Box(
 		.background(Color.Black),
 ) {
 	Image(
-		painter = painterResource(R.drawable.app_logo),
+		painter = painterResource(R.drawable.app_logo_casa),
 		contentDescription = stringResource(R.string.app_name),
 		modifier = Modifier
 			.align(Alignment.Center)

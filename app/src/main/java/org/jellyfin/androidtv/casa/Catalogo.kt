@@ -107,7 +107,7 @@ private data class Plataforma(val nombre: String, val id: Int?, val red: Int?) {
 }
 
 private const val NETFLIX = 8
-private val PRIMERAS = listOf(Plataforma("Netflix", NETFLIX, 213))
+private val REGIONES_NETFLIX = listOf("ES", "US")
 private val ULTIMAS = listOf(
 	Plataforma("Hulu", null, 453),
 	Plataforma("AMC", null, 174),
@@ -241,6 +241,7 @@ private val NOMBRES_GENEROS = mapOf(
 
 private const val MAX_FILA = 24
 private const val PAGINAS_EXCLUIDAS = 5
+private const val CANDIDATOS_NETFLIX = 30
 private const val CACHE_MS = 30 * 60 * 1000L
 private const val VIGENCIA_MS = 10 * 60 * 1000L
 private const val STATUS_PENDING = 2
@@ -530,8 +531,8 @@ class Catalogo(
 					val plataforma = Plataforma(nombre, dato.numero("id"), dato.numero("red")).takeIf { it.id != null || it.red != null }
 					plataforma?.also { nueva -> dato.texto("logo")?.let { agregarLogo(nueva.clave, it) } }
 				}
-				.let { lista -> (PRIMERAS + lista + ULTIMAS).distinctBy { it.clave } },
-			excluir = (datos["excluir"] as? kotlinx.serialization.json.JsonArray).orEmpty().mapNotNull { it.toString().toIntOrNull() } - NETFLIX,
+				.let { lista -> (lista.filter { it.id != NETFLIX } + ULTIMAS).distinctBy { it.clave } },
+			excluir = (datos["excluir"] as? kotlinx.serialization.json.JsonArray).orEmpty().mapNotNull { it.toString().toIntOrNull() }.plus(NETFLIX).distinct(),
 		).also { plataformas = it }
 	}
 
@@ -550,6 +551,43 @@ class Catalogo(
 			}
 		}.awaitAll().flatten().toSet()
 	}.also { if (it.isNotEmpty()) excluidos = it }
+
+	/**
+	 * Titles that Netflix has in other countries and that no platform has here. The lists only give the candidates,
+	 * the details of each one tell where it can be watched.
+	 */
+	private suspend fun netflixDeAfuera(tipos: List<TipoTitulo>, region: String): List<Titulo> = coroutineScope {
+		val listas = tipos.map { tipo ->
+			async {
+				val filtro = "watchProviders=$NETFLIX&sortBy=popularity.desc&${desde(tipo, LocalDate.now().minusYears(3))}"
+				suspend fun de(pais: String) = (1..PAGINAS_EXCLUIDAS).map { pagina ->
+					async { resultados("${tipo.descubrir}?page=$pagina&$filtro&watchRegion=$pais") }
+				}.awaitAll().flatten()
+
+				val aqui = de(region).mapNotNull { it.numero("id") }.toSet()
+				val otras = REGIONES_NETFLIX.filter { it != region }.map { de(it) }
+				(0 until (otras.maxOfOrNull { it.size } ?: 0))
+					.flatMap { index -> otras.mapNotNull { it.getOrNull(index) } }
+					.distinctBy { it.numero("id") }
+					.filter { it.numero("id") !in aqui }
+					.take(CANDIDATOS_NETFLIX)
+					.map { datos -> async { datos.takeIf { sinPlataforma(tipo, it.numero("id")) } } }
+					.awaitAll().filterNotNull()
+					.mapNotNull { deSeerr(it, tipo) }
+			}
+		}.awaitAll()
+		(0 until (listas.maxOfOrNull { it.size } ?: 0))
+			.flatMap { index -> listas.mapNotNull { it.getOrNull(index) } }
+			.filterNot(::oculta)
+			.take(MAX_FILA)
+	}
+
+	private suspend fun sinPlataforma(tipo: TipoTitulo, tmdb: Int?): Boolean {
+		if (tmdb == null) return false
+		val donde = lugares(tipo, tmdb)
+		// It is only stored when the details could be loaded
+		return "${tipo.ruta}:$tmdb" in lugares.keys && donde.none { it.startsWith("plataforma-") }
+	}
 
 	private fun claveSeerr(tipo: TipoTitulo, id: Int?) = id?.let { "${tipo.ruta}:$it" }
 
@@ -1224,6 +1262,7 @@ class Catalogo(
 						}
 					}), verMas = true)
 				}
+				agregar("netflix-afuera", "En Netflix de otros países", intentar { netflixDeAfuera(tipos, plataformas.region) }.getOrDefault(emptyList()))
 				if (TipoTitulo.SERIE in tipos) {
 					val proximas = plataformas.lista.mapNotNull { it.red }.flatMap { red ->
 						descubrir(listOf(TipoTitulo.SERIE), ocultos, rotar = false) { "network=$red&firstAirDateGte=${hoy.plusDays(1)}&sortBy=popularity.desc" }

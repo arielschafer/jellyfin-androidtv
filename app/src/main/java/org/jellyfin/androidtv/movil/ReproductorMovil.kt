@@ -33,6 +33,7 @@ import org.jellyfin.androidtv.casa.BuscadorSubtitulos
 import org.jellyfin.androidtv.casa.CasaApi
 import org.jellyfin.androidtv.casa.Catalogo
 import org.jellyfin.androidtv.casa.Compania
+import org.jellyfin.androidtv.casa.UltimoMinuto
 import org.jellyfin.androidtv.casa.SubtituloInicial
 import org.jellyfin.androidtv.casa.SubtituloPropio
 import org.jellyfin.androidtv.casa.VideoConSubtitulos
@@ -106,6 +107,7 @@ internal class ReproductorMovil(
 	private val casa = koin.get<CasaApi>()
 	private val catalogo = koin.get<Catalogo>()
 	private val compania = koin.get<Compania>()
+	private val ultimoMinuto = koin.get<UltimoMinuto>()
 	private val segmentos = koin.get<MediaSegmentRepository>()
 	private val descargas = koin.get<DescargasMovil>()
 
@@ -266,7 +268,7 @@ internal class ReproductorMovil(
 		val propia = completo.mediaSources?.firstOrNull()?.conIdiomas()
 		audio = propia?.let(SubtituloInicial::elegirAudio) ?: -1
 		subtitulo = propia?.let { SubtituloInicial.elegir(it, audio) } ?: -1
-		cargar(if (desdeElInicio) 0L else (completo.userData?.playbackPositionTicks ?: 0L) / TICKS)
+		cargar(if (desdeElInicio) 0L else ultimoMinuto.posicion(completo) / TICKS)
 
 		scope.launch {
 			partes = segmentos.getSegmentsForItem(completo).mapNotNull { parte ->
@@ -604,6 +606,7 @@ internal class ReproductorMovil(
 		}
 		val actual = item ?: return
 		val pausa = !player.isPlaying
+		if (ahora > 0) ultimoMinuto.guardar(actual.id, ahora * TICKS)
 		scope.launch {
 			intentar {
 				withContext(Dispatchers.IO) {
@@ -636,6 +639,7 @@ internal class ReproductorMovil(
 		val actual = item ?: return
 		val origen = fuente?.id
 		val reproduccion = sesion
+		if (ahora > 0) ultimoMinuto.guardar(actual.id, ahora * TICKS)
 		descargas.despues {
 			intentar {
 				withContext(Dispatchers.IO) {

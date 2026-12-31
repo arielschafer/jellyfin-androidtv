@@ -30,6 +30,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -74,6 +75,7 @@ import org.jellyfin.androidtv.casa.Gustos
 import org.jellyfin.androidtv.casa.IdiomaAudio
 import org.jellyfin.androidtv.casa.LogoOrigen
 import org.jellyfin.androidtv.casa.Temporada
+import org.jellyfin.androidtv.casa.Terminados
 import org.jellyfin.androidtv.casa.TipoTitulo
 import org.jellyfin.androidtv.casa.Titulo
 import org.jellyfin.androidtv.casa.UltimaDescarga
@@ -106,6 +108,7 @@ private sealed interface Eleccion {
 	class ParaCelular(val videos: List<BaseItemDto>, val nombre: String) : Eleccion
 	class Descargada(val id: String) : Eleccion
 	data object En4K : Eleccion
+	data object Eliminar : Eleccion
 	data object Temporadas : Eleccion
 }
 
@@ -117,6 +120,8 @@ fun DetalleMovil(navegador: Navegador, pantalla: Pantalla.Detalle) {
 	var error by remember { mutableStateOf<String?>(null) }
 	var intento by remember { mutableIntStateOf(0) }
 	var eleccion by remember { mutableStateOf<Eleccion?>(null) }
+	var visible by remember { mutableStateOf(true) }
+	DisposableEffect(Unit) { onDispose { visible = false } }
 	var elegido by remember { mutableStateOf<Titulo?>(null) }
 
 	LifecycleResumeEffect(Unit) {
@@ -175,7 +180,7 @@ fun DetalleMovil(navegador: Navegador, pantalla: Pantalla.Detalle) {
 	}
 
 	elegido?.let { MenuTituloMovil(it, navegador) { elegido = null } }
-	Elecciones(eleccion, actual, visibles, onTemporada = { temporada = it }, onCerrar = { eleccion = null }) { intento++ }
+	Elecciones(eleccion, actual, visibles, onTemporada = { temporada = it }, onCerrar = { eleccion = null }, onEliminado = { if (visible) navegador.volver() }) { intento++ }
 }
 
 @Composable
@@ -288,6 +293,7 @@ private fun Iconos(ficha: Ficha, onEleccion: (Eleccion) -> Unit, actualizar: () 
 		} }
 		item { BotonIconoMovil(R.drawable.ic_casa_gusta, "Me gusta", activo = gusto == true) { marcar(true) } }
 		item { BotonIconoMovil(R.drawable.ic_casa_no_gusta, "No me gusta", activo = gusto == false) { marcar(false) } }
+		if (item != null && conectada && ficha.tmdb != null) item { BotonIconoMovil(R.drawable.ic_casa_tacho, "Eliminar") { onEleccion(Eleccion.Eliminar) } }
 		ficha.trailers.firstOrNull()?.let { trailer -> item { BotonIconoMovil(R.drawable.ic_trailer, "Tráiler") { onTrailer(trailer.clave) } } }
 		item { BotonIconoMovil(R.drawable.ic_watch, if (visto) "Vista" else "Marcar vista", activo = visto) {
 			visto = !visto
@@ -410,8 +416,9 @@ private fun Elenco(elenco: List<Triple<String, String, String?>>) = Column(Modif
 }
 
 @Composable
-private fun Elecciones(eleccion: Eleccion?, ficha: Ficha, temporadas: List<Temporada>, onTemporada: (Int) -> Unit, onCerrar: () -> Unit, actualizar: () -> Unit) {
+private fun Elecciones(eleccion: Eleccion?, ficha: Ficha, temporadas: List<Temporada>, onTemporada: (Int) -> Unit, onCerrar: () -> Unit, onEliminado: () -> Unit, actualizar: () -> Unit) {
 	val context = LocalContext.current.applicationContext
+	val terminados = koinInject<Terminados>()
 	val catalogo = koinInject<Catalogo>()
 	val descargas = koinInject<DescargasMovil>()
 	fun avisar(mensaje: String?) = Toast.makeText(context, mensaje, Toast.LENGTH_LONG).show()
@@ -462,6 +469,14 @@ private fun Elecciones(eleccion: Eleccion?, ficha: Ficha, temporadas: List<Tempo
 
 		is Eleccion.ParaCelular -> ElegirCalidadCelular(eleccion.videos, eleccion.nombre, onCerrar)
 		is Eleccion.Descargada -> MenuDescarga(eleccion.id, onCerrar)
+		Eleccion.Eliminar -> Hoja("¿Eliminar ${ficha.titulo.nombre}?", onCerrar) {
+			Text(terminados.aclaracionEliminar(ficha), color = Negros.suave, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 6.dp))
+			RenglonHoja(if (ficha.tipo == TipoTitulo.SERIE) "Eliminar toda la serie" else "Eliminar la película", icono = R.drawable.ic_casa_tacho) {
+				onCerrar()
+				terminados.eliminar(context, ficha, onEliminado)
+			}
+			RenglonHoja("Cancelar", onClick = onCerrar)
+		}
 		Eleccion.En4K -> {
 			val conMenos = temporadas.filter { it.numero > 0 && it.propios.any(BaseItemDto::sin4K) }
 			fun buscar(cuales: List<Int?>) = despues {

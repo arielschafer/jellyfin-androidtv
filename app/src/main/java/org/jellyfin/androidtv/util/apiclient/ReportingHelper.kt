@@ -6,6 +6,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import org.jellyfin.androidtv.casa.Compania
+import org.jellyfin.androidtv.casa.UltimoMinuto
 import org.jellyfin.androidtv.data.compat.StreamInfo
 import org.jellyfin.androidtv.data.model.DataRefreshService
 import org.jellyfin.androidtv.ui.playback.PlaybackController
@@ -25,6 +26,7 @@ class ReportingHelper(
 	private val dataRefreshService: DataRefreshService,
 	private val api: ApiClient,
 	private val compania: Compania,
+	private val ultimoMinuto: UltimoMinuto,
 ) {
 	fun reportStart(
 		lifecycleOwner: LifecycleOwner,
@@ -84,6 +86,7 @@ class ReportingHelper(
 
 		lifecycleOwner.lifecycleScope.launch(Dispatchers.IO + NonCancellable) {
 			Timber.d("Reporting ${item.name} playback progress at $position")
+			if (position > 0) ultimoMinuto.guardar(item.id, position)
 			runCatching {
 				api.playStateApi.reportPlaybackProgress(info)
 			}.onFailure { error -> Timber.w(error, "Failed to report playback progress") }
@@ -103,6 +106,7 @@ class ReportingHelper(
 
 		lifecycleOwner.lifecycleScope.launch(Dispatchers.IO + NonCancellable) {
 			Timber.i("Reporting ${item.name} playback stopped at $position")
+			if (position != null && position > 0) ultimoMinuto.guardar(item.id, position)
 			runCatching {
 				api.playStateApi.reportPlaybackStopped(info)
 			}.onFailure { error -> Timber.e(error, "Failed to report stopped playback!") }

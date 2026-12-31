@@ -4,6 +4,8 @@ import android.Manifest
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import androidx.compose.runtime.remember
+import androidx.compose.foundation.Image
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -146,7 +148,16 @@ class MovilActivity : ComponentActivity() {
 		SingletonImageLoader.setSafe { imagenes }
 		abrirDescargas(intent)
 		tele.iniciar()
-		setContent { TemaMovil { Raiz(navegador) } }
+		val conIntro = savedInstanceState == null && !intent.getBooleanExtra(DESCARGAS, false)
+		setContent {
+			TemaMovil {
+				var intro by remember { mutableStateOf(conIntro) }
+				Box(Modifier.fillMaxSize()) {
+					Raiz(navegador)
+					if (intro) PortadaMovil { intro = false }
+				}
+			}
+		}
 	}
 
 	override fun onNewIntent(intent: Intent) {
@@ -190,7 +201,7 @@ private fun Raiz(navegador: Navegador) {
 
 @Composable
 private fun Bienvenida() = Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(28.dp, Alignment.CenterVertically)) {
-	Text("Jellyfin", color = CasaColores.violeta, fontSize = 40.sp, fontWeight = FontWeight.Bold)
+	Image(painterResource(R.drawable.app_logo_casa), null, Modifier.size(150.dp))
 	Cargando(Modifier.size(40.dp))
 }
 

@@ -325,12 +325,12 @@ private fun EpisodiosContenido(ficha: Ficha, actualizar: () -> Unit) {
 		) {
 			TituloFicha(ficha, 26)
 			Text(resumenDatos(ficha, corto = true), color = TEXTO_CLARO, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.padding(top = 8.dp))
-			if (ficha.item != null) Iconos(ficha, ficha.item, Modifier.padding(top = 10.dp))
+			if (ficha.item != null) Iconos(ficha, ficha.item, Modifier.padding(top = 10.dp), abajo = true)
 
 			val opciones = ficha.temporadas.map { it.numero } + listOfNotNull(TRAILERS.takeIf { ficha.trailers.isNotEmpty() })
 			LazyColumn(
 				modifier = Modifier
-					.padding(top = 14.dp)
+					.padding(top = 6.dp)
 					.onPreviewKeyEvent {
 						if (it.key != Key.DirectionRight) return@onPreviewKeyEvent false
 						if (it.type == KeyEventType.KeyDown) irALista()

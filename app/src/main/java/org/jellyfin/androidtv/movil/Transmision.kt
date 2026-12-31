@@ -33,6 +33,7 @@ import kotlinx.coroutines.withContext
 import org.jellyfin.androidtv.auth.repository.UserRepository
 import org.jellyfin.androidtv.casa.Catalogo
 import org.jellyfin.androidtv.casa.Compania
+import org.jellyfin.androidtv.casa.UltimoMinuto
 import org.jellyfin.androidtv.casa.SubtituloInicial
 import org.jellyfin.androidtv.casa.conIdiomas
 import org.jellyfin.androidtv.casa.esEspanol
@@ -85,6 +86,7 @@ class Transmision(
 	private val catalogo: Catalogo,
 	private val compania: Compania,
 	private val sesiones: SesionMovil,
+	private val ultimoMinuto: UltimoMinuto,
 ) {
 	private class Pedido(val item: UUID, val desde: Long?, val audio: Int?, val subtitulo: Int?)
 
@@ -294,7 +296,7 @@ class Transmision(
 		item = completo
 		audio = pista.takeIf { it >= 0 }
 		subtitulo = texto
-		posicion = nuevo.desde ?: ((completo.userData?.playbackPositionTicks ?: 0L) / TICKS)
+		posicion = nuevo.desde ?: (ultimoMinuto.posicion(completo) / TICKS)
 		duracion = (completo.runTimeTicks ?: 0L) / TICKS
 		reproduciendo = false
 
@@ -468,6 +470,7 @@ class Transmision(
 		val terminado = item ?: return
 		val hasta = posicion
 		scope.launch {
+			if (hasta > 0) ultimoMinuto.guardar(terminado.id, hasta * TICKS)
 			compania.detenido(terminado.id, hasta * TICKS, terminado.mediaSources?.firstOrNull()?.id)
 			catalogo.vencerMiCine()
 			catalogo.recargar(todo = false)

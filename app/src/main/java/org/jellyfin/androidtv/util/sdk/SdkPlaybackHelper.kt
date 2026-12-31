@@ -9,6 +9,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.jellyfin.androidtv.R
+import org.jellyfin.androidtv.casa.UltimoMinuto
 import org.jellyfin.androidtv.data.repository.ItemRepository
 import org.jellyfin.androidtv.preference.UserPreferences
 import org.jellyfin.androidtv.ui.playback.PlaybackControllerContainer
@@ -37,6 +38,7 @@ class SdkPlaybackHelper(
 	private val userPreferences: UserPreferences,
 	private val playbackLauncher: PlaybackLauncher,
 	private val playbackControllerContainer: PlaybackControllerContainer,
+	private val ultimoMinuto: UltimoMinuto,
 ) : PlaybackHelper {
 	companion object {
 		const val ITEM_QUERY_LIMIT = 150
@@ -269,7 +271,7 @@ class SdkPlaybackHelper(
 				response
 			}
 
-			val pos = item.userData?.playbackPositionTicks?.ticks?.minus(resumeSubtractDuration) ?: Duration.ZERO
+			val pos = (ultimoMinuto.posicion(item).ticks - resumeSubtractDuration).coerceAtLeast(Duration.ZERO)
 
 			val allowIntros = pos == Duration.ZERO && item.type == BaseItemKind.MOVIE
 			val items = getItems(item, allowIntros, shuffle)
@@ -299,9 +301,7 @@ class SdkPlaybackHelper(
 				response.items
 			}
 
-			val pos = position?.ticks ?: items[0].userData?.playbackPositionTicks?.ticks?.minus(
-				resumeSubtractDuration
-			) ?: Duration.ZERO
+			val pos = position?.ticks ?: (ultimoMinuto.posicion(items[0]).ticks - resumeSubtractDuration).coerceAtLeast(Duration.ZERO)
 
 			playbackLauncher.launch(
 				context,
