@@ -6,9 +6,7 @@ import android.os.Build
 import android.os.Bundle
 import org.jellyfin.androidtv.casa.Portada
 import androidx.compose.runtime.remember
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.Image
-import android.media.AudioManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -157,10 +155,7 @@ class MovilActivity : ComponentActivity() {
 				var intro by remember { mutableStateOf(conIntro) }
 				Box(Modifier.fillMaxSize()) {
 					Raiz(navegador)
-					// A tap skips it
-					if (intro) Box(Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, indication = null) { intro = false }) {
-						Portada(conSonido = getSystemService(AudioManager::class.java).ringerMode == AudioManager.RINGER_MODE_NORMAL) { intro = false }
-					}
+					if (intro) PortadaMovil { intro = false }
 				}
 			}
 		}
