@@ -191,7 +191,7 @@ private fun Conectar(navegador: Navegador) = Column(
 	verticalArrangement = Arrangement.spacedBy(10.dp),
 ) {
 	Text("Recomendaciones y plataformas", fontSize = 16.sp, fontWeight = FontWeight.Bold)
-	Text("Inicie sesión con el usuario de la casa para ver Netflix, Disney+ y las demás, y para agregar títulos nuevos.", color = Negros.suave, fontSize = 14.sp, lineHeight = 19.sp)
+	Text("Inicie sesión con el usuario de la casa para ver el catálogo completo.", color = Negros.suave, fontSize = 14.sp, lineHeight = 19.sp)
 	BotonGrande("Iniciar sesión", R.drawable.ic_house) { navegador.abrir(Pantalla.Casa) }
 }
 
